@@ -108,7 +108,8 @@ def one(im):
     return im[..., 0] if im is not None else np.full((SIZE, SIZE), 200, np.uint8)
 
 
-def stack(rows, folder, out_color, out_normal, alpha):
+def stack(rows, folder, out_color, out_normal, alpha, bumps):
+    """Colour goes out at full size. The bumps are stored `bumps` pixels a side, which is as much as shows."""
     folder.mkdir(parents=True, exist_ok=True)
     wide = 4
     high = -(-len(rows) // wide)
@@ -144,12 +145,13 @@ def stack(rows, folder, out_color, out_normal, alpha):
     cv2.imwrite(str(folder / "sheet.jpg"), np.vstack([np.hstack(thumbs[k : k + 6]) for k in range(0, len(thumbs), 6)])[..., ::-1])
     if "--look" not in sys.argv:
         cv2.imwrite(out_color, cv2.cvtColor(color, cv2.COLOR_RGBA2BGRA), [cv2.IMWRITE_WEBP_QUALITY, 88])
+        normal = cv2.resize(normal, (wide * bumps, high * bumps), interpolation=cv2.INTER_AREA)
         cv2.imwrite(out_normal, normal[..., ::-1], [cv2.IMWRITE_JPEG_QUALITY, 87, cv2.IMWRITE_JPEG_SAMPLING_FACTOR, cv2.IMWRITE_JPEG_SAMPLING_FACTOR_444])
 
 
 if __name__ == "__main__":
     what = [a for a in sys.argv[1:] if not a.startswith("--")] or ["ground", "town"]
     if "ground" in what:
-        stack(GROUND, Path("tools/cache/look/ground"), "art/ground_paint.webp", "art/ground_relief.jpg", "height")
+        stack(GROUND, Path("tools/cache/look/ground"), "art/ground_paint.webp", "art/ground_relief.jpg", "height", 1024)
     if "town" in what:
-        stack(TOWN, Path("tools/cache/look/town"), "art/town_paint.webp", "art/town_relief.jpg", "rough")
+        stack(TOWN, Path("tools/cache/look/town"), "art/town_paint.webp", "art/town_relief.jpg", "rough", 1024)
