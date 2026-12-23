@@ -72,32 +72,46 @@ void fragment() {
         if (i != a && i != b) third = max(third, w[i]);
     }
     vec2 uv = at.xz * tile;
+    vec2 dx = dFdx(uv);
+    vec2 dy = dFdy(uv);
     int ka = kind[a];
     int kb = kind[b];
-    vec4 one = texture(paint, vec3(uv, float(ka)));
-    vec4 two = texture(paint, vec3(uv, float(kb)));
-    float ha = (w[a] - third) * (.15 + one.a * one.a * 2.);
-    float hb = (w[b] - third) * (.15 + two.a * two.a * 2.);
-    float k = smoothstep(.25, .75, hb / max(ha + hb, .0001));
+    // Most ground is all one kind, and far off the bumps do not show: what is not needed is not read.
+    bool both = w[b] - third > .02 * (w[a] - third);
+    float fine = smoothstep(.020, .010, max(length(dx), length(dy)));
+    vec4 one = textureGrad(paint, vec3(uv, float(ka)), dx, dy);
+    vec4 two = one;
+    float k = 0.;
+    if (both) {
+        two = textureGrad(paint, vec3(uv, float(kb)), dx, dy);
+        float ha = (w[a] - third) * (.15 + one.a * one.a * 2.);
+        float hb = (w[b] - third) * (.15 + two.a * two.a * 2.);
+        k = smoothstep(.25, .75, hb / max(ha + hb, .0001));
+    }
     vec3 color = mix(one.rgb, two.rgb, k);
     // The same picture again, larger, hides the repeat.
     float broad = texture(paint, vec3(uv.yx * .137, 0.)).a;
     color *= .72 + .56 * broad;
-    vec3 bump = mix(texture(relief, vec3(uv, float(ka))).xyz, texture(relief, vec3(uv, float(kb))).xyz, k) * 2. - 1.;
-    n = normalize(n + vec3(bump.x, 0., -bump.y) * 1.1);
+    if (fine > 0.) {
+        vec3 bump = textureGrad(relief, vec3(uv, float(ka)), dx, dy).xyz;
+        if (both) bump = mix(bump, textureGrad(relief, vec3(uv, float(kb)), dx, dy).xyz, k);
+        bump = bump * 2. - 1.;
+        n = normalize(n + vec3(bump.x, 0., -bump.y) * 1.1 * fine);
+    }
     vec2 s = texture(light, UV).rg;
     color *= mix(FEET[ka], FEET[kb], k);
     vec3 c = color * lit(n, s.r, s.g, 0.);
 #ifdef MORE
     // Rain stands in the lowest parts of the mud, and the sky stands in the rain.
     float mud = ka == 7 ? 1. - k : (kb == 7 ? k : 0.);
-    float deep = smoothstep(.40, .12, mix(one.a, two.a, k) + (broad - .42) * 1.1) * mud;
-    float damp = mud * .5;
-    vec3 look = normalize(at - eye);
-    vec3 r = reflect(look, normalize(mix(n, vec3(0., 1., 0.), deep * .96)));
-    float f = .04 + .96 * pow(1. - max(0., -look.y), 5.);
-    vec3 above = texture(sky, vec2(atan(r.x, -r.z) / TAU + .5, 1. - (asin(clamp(r.y, 0., 1.)) / PI + .03) / .53), 2.).rgb * (.25 + .75 * s.g);
-    c = mix(c * (1. - .35 * deep), above, f * max(deep, damp * .35));
+    if (mud > .02) {
+        float deep = smoothstep(.40, .12, mix(one.a, two.a, k) + (broad - .42) * 1.1) * mud;
+        vec3 look = normalize(at - eye);
+        vec3 r = reflect(look, normalize(mix(n, vec3(0., 1., 0.), deep * .96)));
+        float f = .04 + .96 * pow(1. - max(0., -look.y), 5.);
+        vec3 above = textureLod(sky, vec2(atan(r.x, -r.z) / TAU + .5, 1. - (asin(clamp(r.y, 0., 1.)) / PI + .03) / .53), 0.).rgb * (.25 + .75 * s.g);
+        c = mix(c * (1. - .35 * deep), above, f * max(deep, mud * .18));
+    }
 #endif
     c = mix(c, mist.rgb, mist.a);
     ALBEDO = seen(c);

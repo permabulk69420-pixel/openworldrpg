@@ -1,0 +1,12 @@
+People (tools/people*.py, people/*)
+
+All source assets are CC0; no attribution is required.  Recorded for provenance.
+
+MakeHuman / MPFB2 data (CC0): base mesh hm08, morph targets, game_engine rig and skin weights, lip mask
+  https://github.com/makehumancommunity/mpfb2  (the data files are CC0; the add-on code, GPL, is not used or shipped)
+MakeHuman system assets (CC0): skin textures, eye mesh fit, eyebrow shapes
+  https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip
+Poly Haven textures (CC0), https://polyhaven.com : rough_linen, poly_wool_herringbone, brown_leather,
+  caban, fabric_leather_01, rusty_metal_02, oak_veneer_01
+
+Clothes, gear, hair, caps and all animation are made by the scripts in tools/ (no motion capture).

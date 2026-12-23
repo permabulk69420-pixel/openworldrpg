@@ -659,19 +659,17 @@ class Person:
         skull = np.abs(V[sel & (np.abs(z - 0.045) < 0.008), 0]).max()
         ear = sel & (z > -0.065) & (z < 0.04)
         V[ear, 0] = np.clip(V[ear, 0], -skull, skull)
-        tree = G.bvh(V, self.T)
         Vh, Fh = G.keep_faces(V, F, [True] * len(F))
-        Vh, Fh = subdivide(Vh, Fh, 1)
+        Vh, Fh = G.remesh(*self._capped(Vh, Fh), 0.005)          # one clean skull, nothing folded
+        Vh = G.smooth(Vh, Fh, 10, 0.6)
+        tree = G.bvh(Vh, Fh)
         Vh = Vh + G.vnormals(Vh, G.tris_of(Fh)) * off
-        Vh = G.smooth(Vh, Fh, 14, 0.6)
-        Vh = G.clearance(Vh, tree, off * 0.8)
-        Vh = G.smooth(Vh, Fh, 3, 0.5)
-        Vh = G.clearance(Vh, tree, off * 0.55)
-        near = np.where(value(Vh) < 0.016)[0]                  # the edge sits down on the skin
+        Vh = G.smooth(Vh, Fh, 6, 0.5)
+        near = np.where(value(Vh) < 0.016)[0]                    # the edge sits down on the skin
         k = sstep(0.016, 0.002, value(Vh[near]))
         for i, kk in zip(near, k):
             hit, n, _, _ = tree.find_nearest(Vector(Vh[i]))
-            Vh[i] = Vh[i] * (1 - kk) + (np.array(hit) + np.array(n) * 0.0028) * kk
+            Vh[i] = Vh[i] * (1 - kk) + (np.array(hit) + np.array(n) * 0.0034) * kk
         N = G.vnormals(Vh, G.tris_of(Fh))
         Vh = Vh + N * (G.fbm(Vh, 38, seed) * lumpy)[:, None]
         Vh, Fh = G.iso_clip(Vh, Fh, value(Vh))

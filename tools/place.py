@@ -331,6 +331,9 @@ def farmland(out):
     for kit, k in (("gravestone_a", q < 0.4), ("gravestone_b", (q >= 0.4) & (q < 0.65)), ("cross", q >= 0.65)):
         add(out, kit, rows(graves[k], lambda n: u(0.85, 1.12, n), 0.05, 0.6, yaw=E_() + u(-0.18, 0.18, int(k.sum()))))
     clutter(out)
+    # Keep the mage's tower in sight from his path.
+    a = out["apple"]
+    out["apple"] = a[np.hypot(a[:, 0] + 130, a[:, 2] - 354) > 9.5]
 
 
 def E_():

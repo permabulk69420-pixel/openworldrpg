@@ -1483,7 +1483,7 @@ def church(b):
 
 # smithy -------------------------------------------------------------------------------------
 def glowing(b, c, r, spot=AMBER, glow=1.0):
-    """A small ember: an octahedron painted with one spot of glowing paint."""
+    """A small ember: an octahedron. The game draws whatever glows and is not painted as red hot."""
     c = Vector(c)
     px = [c + Vector((r, 0, 0)), c + Vector((0, 0, -r)), c + Vector((-r, 0, 0)), c + Vector((0, 0, r))]
     u, v = spot
@@ -1491,7 +1491,7 @@ def glowing(b, c, r, spot=AMBER, glow=1.0):
     for i in range(4):
         for apex, order in ((c + Vector((0, r * 0.7, 0)), 1), (c - Vector((0, r * 0.4, 0)), -1)):
             tri = [px[i], px[(i + 1) % 4], apex][::order]
-            b.face(tri, "painted", uv=[(u - e, v - e), (u + e, v - e), (u, v + e)], glow=glow, tone=0.5)
+            b.face(tri, "straw", glow=glow, tone=0.5)
 
 
 def arch_strip(b, c, r, thick, a0, a1, n, mat="iron", tone=0.4):
@@ -1557,7 +1557,7 @@ def forge(b):
     else:
         u, v = AMBER
         b.face([(x - 0.35, 0.93, z + 0.2), (x + 0.35, 0.93, z + 0.2), (x + 0.35, 0.93, z - 0.2), (x - 0.35, 0.93, z - 0.2)],
-               "painted", uv=[(u, v), (u + 0.001, v), (u + 0.001, v + 0.001), (u, v + 0.001)], glow=1.0)
+               "straw", glow=1.0)
     # hood and stack, on two iron legs at the front
     taper(b, (x - 0.9, x + 0.9, z - 0.66, z + 0.55), (x - 0.34, x + 0.34, z - 0.62, z - 0.02), "daub", 1.85, 2.75,
           tone=0.35, grime=0.55)
@@ -1651,10 +1651,10 @@ def smithy_yard(b):
             x = 2.55 + i * 0.06
             rod(b, (x, 0, -0.7 - b.rng.random() * 0.15), (x + b.rng.uniform(-0.05, 0.08), 1.6 + b.rng.random() * 0.5, -1.03), 0.014)
         # charcoal heap and basket
-        for i in range(34):
-            r, a = abs(b.rng.gauss(0, 0.24)), b.rng.uniform(0, math.tau)
-            b.lump((-3.7 + math.cos(a) * r, max(0.03, 0.26 - r * 0.45), 0.85 + math.sin(a) * r * 0.8), b.rng.uniform(0.07, 0.11),
-                   "iron", tone=0.08, grime=0.55)
+        for i in range(90):
+            r, a = abs(b.rng.gauss(0, 0.2)), b.rng.uniform(0, math.tau)
+            b.lump((-3.7 + math.cos(a) * r, max(0.02, 0.22 - r * 0.55), 0.85 + math.sin(a) * r * 0.8), b.rng.uniform(0.03, 0.055),
+                   "iron", tone=0.14, grime=0.55)
         # a cart wheel waiting for its tyre
         wx, wy, wz2 = 3.75, 0.52, -0.82
         arch_strip(b, (wx, wy, wz2), 0.45, 0.075, 0, math.tau, 18, "beam", 0.5)

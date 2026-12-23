@@ -37,6 +37,9 @@ def finish(p, quick=False):
     highs = list({id(x.high): x.high for x in p.parts}.values())
     occ_parts = [(x.V, x.F) for x in main]
     B.occlusion(highs, G.join(*occ_parts), rays=16 if quick else 32)
+    for part in p.parts:                                 # pale linen: folds must not read as holes
+        if part.name in ("wimple", "wimplehem", "gorget", "throat", "kerchieffold", "hairband", "kerchief", "collar"):
+            part.high.ao = np.maximum(part.high.ao, 0.72)
     print("occlusion", round(time.time() - t0, 1))
     used = B.bake(main, size, os.path.join(stage, name + "_albedo.jpg"), os.path.join(stage, name + "_normal.jpg"))
     print("bake", round(time.time() - t0, 1), "atlas used %.0f%%" % (used * 100))
@@ -53,9 +56,9 @@ def finish(p, quick=False):
         m.use_backface_culling = True
         mats.append(m)
     lod0 = assemble(p, name + "_LOD0", p.parts, mats, arm)
-    ntri = len(lod0.data.polygons)
+    ntri = sum(len(f.vertices) - 2 for f in lod0.data.polygons)
     lod1 = lod_down(lod0, name + "_LOD1", p, mats, arm)
-    print("tris", ntri, len(lod1.data.polygons), "bones", len(arm.data.bones))
+    print("tris", ntri, sum(len(f.vertices) - 2 for f in lod1.data.polygons), "bones", len(arm.data.bones))
     A.bake_clips(arm, rig, p.clips)
     bpy.context.scene.render.fps = A.FPS
     bpy.ops.export_scene.gltf(

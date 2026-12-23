@@ -40,7 +40,7 @@ class Smith extends "res://people/person.gd":
             ring.position = Vector3(0, .85, .55)
             hand = skeleton.find_bone("hand_r")
             for m in paints:
-                m.set_shader_parameter("fire", to_global(Vector3(-1.9, 1., -1.2)).direction_to(to_global(Vector3.ZERO)) * -.55)
+                m.set_shader_parameter("fire", to_global(Vector3(-1.9, 1., -1.2)).direction_to(to_global(Vector3.ZERO)) * -.2)
         play("work")
         var y := skeleton.get_bone_global_pose(hand).origin.y
         var speed := (y - last.x) / maxf(delta, .001)
@@ -49,6 +49,8 @@ class Smith extends "res://people/person.gd":
             ring.stream = hits[0 if randf() < .7 else randi_range(1, 2)]
             ring.pitch_scale = randf_range(.96, 1.05)
             ring.play()
+            last = Vector2(y, 0.)
+            return
         last = Vector2(y, minf(speed, lerpf(last.y, 0., .2)))
 
 ## Drills on his own. When somebody comes up to him he lowers the sword and turns to them.

@@ -24,3 +24,29 @@ pine_tree_01     scanned pine tufts (2k diffuse, normal, alpha)
 bark_brown_02    bark_fir set
 pine_bark        bark_pine set
 Sky: kloofendal_38d_partly_cloudy_puresky
+
+The town's ground, walls and roofs are Poly Haven materials too:
+sparse_grass
+brown_mud_03
+brown_mud_rocks_01
+grassy_cobblestone
+farm_soil
+withered_grass
+worn_mossy_plasterwall
+rough_plaster_broken
+rough_wood
+brown_planks_03
+stone_wall
+medieval_blocks_03
+thatch_roof_angled
+grey_roof_01
+clay_roof_tiles_03
+brown_planks_09
+rust_coarse_01
+rough_linen
+
+The town's plants use the sources listed in source/green_credits.txt, all CC0. Its people are listed in source/people_credits.txt.
+
+The town's sounds:
+Hammer on anvil, sheep, dog, crows and creaking tree from opengameart.org, CC0: hammer-on-anvil, sheep-baa, dog-barking-mono, crows-singing, tree-creaking.
+Hens and rooster from Wikimedia Commons, public domain and CC0: Hen_announcing_shes_lain_an_egg.ogg, Hen_cluck.ogg, Medium_rooster_crowing.ogg.

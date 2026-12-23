@@ -195,6 +195,12 @@ def main():
                 e = Vector(orbit(1.0, ang, 1.65)) + Vector((h.x, h.y, 0))
                 tiles.append(("%d" % ang, look(sc, cam, e, (h.x, h.y, h.z + 0.055), 135, 480, 560, tmp)))
             sheet(tiles, os.path.join(SHOTS, "%s_face.jpg" % name), 3)
+        elif part[0] == "neck":                      # collar and scarf from 2 m, as the player sees them
+            pose(sc, arm, clip, 0.02)
+            h = bone_at(arm, "neck_01")
+            for ang in (-30, 0, 30):
+                tiles.append(("%d" % ang, look(sc, cam, orbit(2.0, ang, 1.65), (h.x, h.y, h.z + 0.02), 190, 480, 480, tmp)))
+            sheet(tiles, os.path.join(SHOTS, "%s_neck.jpg" % name), 3)
         elif part[0] == "body":
             pose(sc, arm, clip, 0.02)
             for ang in (0, 40, 90, 180):
