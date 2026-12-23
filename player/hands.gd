@@ -1,0 +1,42 @@
+extends Node3D
+## Both hands follow the controllers. Grip closes the fingers and the trigger bends the index.
+
+const Hand := preload("hand.gd")
+
+@onready var controllers: Array[XRController3D] = [$"../Left", $"../Right"]
+var hands: Array[Hand] = []
+var grip_to_forward: Array[Basis] = [Basis.IDENTITY, Basis.IDENTITY]
+
+func _ready() -> void:
+    for i in 2:
+        var hand := Hand.new()
+        add_child(hand)
+        hand.setup(i)
+        hand.visible = false
+        hands.append(hand)
+
+func _process(delta: float) -> void:
+    var ease := 1. - exp(-delta * 32.)
+    for i in 2:
+        _track(i)
+        if hands[i].visible:
+            var grip := clampf(controllers[i].get_float(&"grip"), 0., 1.)
+            var flex := clampf(controllers[i].get_float(&"trigger"), 0., 1.)
+            hands[i].pose(Vector3(.08 + .92 * flex, maxf(.12 + .48 * flex, grip), .14 + .86 * grip), ease)
+
+func _track(i: int) -> void:
+    var controller := controllers[i]
+    var hand := hands[i]
+    hand.visible = controller.get_has_tracking_data()
+    if not hand.visible:
+        return
+    # Keep the grip position. Its local axes are device dependent, whereas
+    # OpenXR's forward ray matches the -Z convention of these avatar assets.
+    # Both transforms are adjusted into the same XROrigin coordinate space.
+    var grip := controller.transform
+    var tracker := XRServer.get_tracker(controller.tracker) as XRPositionalTracker
+    var forward: XRPose = tracker.get_pose(&"aim") if tracker else null
+    if forward and forward.has_tracking_data:
+        grip_to_forward[i] = grip.basis.inverse() * forward.get_adjusted_transform().basis
+    # Retain the last controller-relative correction during a ray dropout.
+    hand.transform = Transform3D(grip.basis * grip_to_forward[i], grip.origin)

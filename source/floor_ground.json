@@ -1,0 +1,26 @@
+{
+ "0_needles": {
+  "asset": "forrest_ground_03",
+  "metres_per_tile": 2.0
+ },
+ "1_moss": {
+  "asset": "forest_leaves_02",
+  "metres_per_tile": 2.4
+ },
+ "2_grass": {
+  "asset": "leafy_grass",
+  "metres_per_tile": 2.0
+ },
+ "3_path": {
+  "asset": "forest_ground_04",
+  "metres_per_tile": 2.6
+ },
+ "4_pebbles": {
+  "asset": "ganges_river_pebbles",
+  "metres_per_tile": 1.8
+ },
+ "5_rock": {
+  "asset": "mossy_rock",
+  "metres_per_tile": 3.0
+ }
+}

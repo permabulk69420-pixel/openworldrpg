@@ -1,0 +1,30 @@
+{
+ "rows": [
+  {
+   "kit": "fir_a",
+   "height_m": 24.461,
+   "width_m": 12.231
+  },
+  {
+   "kit": "fir_b",
+   "height_m": 17.574,
+   "width_m": 8.787
+  },
+  {
+   "kit": "pine_a",
+   "height_m": 27.359,
+   "width_m": 13.679
+  },
+  {
+   "kit": "pine_b",
+   "height_m": 22.543,
+   "width_m": 11.271
+  }
+ ],
+ "cell_px": [
+  256,
+  512
+ ],
+ "columns": 8,
+ "views": "column k is seen by a viewer standing in direction (sin(k*45), 0, cos(k*45)) from the trunk (glTF axes, +Y up), looking back at it: column 0 from +Z looking to -Z, column 2 from +X looking to -X. Image right is the viewer's right."
+}

@@ -1,0 +1,178 @@
+extends Node3D
+## Keeps the world loaded round the player. Every chunk has three versions: `near` with all its
+## detail and collision, `mid` with plain land and simple models, and a tile of `far`, which is
+## always there. Files load on another thread and at most one joins the world each frame.
+
+const NEAR := [124., 146.] # load within the first distance, drop beyond the second
+const MID := [236., 262.]
+# Where one version of a chunk hands over to the next. tools/pack.gd sets the rest.
+const TREES_MID := 78.
+const TREES_FAR := 165.
+const LAND_MID := 92.
+const LAND_FAR := 215.
+
+@export var player: Node3D
+
+class Chunk:
+    var at: Vector2i
+    var near: Node3D
+    var mid: Node3D
+    var tile: Node3D
+
+var chunks: Dictionary[Vector2i, Chunk] = {}
+var far: Node3D
+var size := 64.
+var waiting := {} # path -> [chunk, is it near]
+var here := Vector2(1., 1.)
+var stream: PackedVector3Array
+@onready var brook: AudioStreamPlayer3D = $Brook
+
+func _ready() -> void:
+    far = load("res://world/far/far.scn").instantiate()
+    add_child(far)
+    size = far.get_meta("chunk")
+    stream = far.get_meta("stream")
+    var core: int = far.get_meta("core")
+    for z in range(-core, core):
+        for x in range(-core, core):
+            var c := Chunk.new()
+            c.at = Vector2i(x, z)
+            c.tile = far.get_node("tile_%d_%d" % [x, z])
+            chunks[c.at] = c
+    _edge(core * size - 12.)
+    player.global_position = far.get_meta("start") + Vector3.UP * .05
+    # Everything round the start has to be there before the first frame.
+    for c in _by_distance():
+        if _away(c) < NEAR[0]:
+            _join(c, true, load(_path(c, true)))
+        if _away(c) < MID[0]:
+            _join(c, false, load(_path(c, false)))
+
+func loaded() -> int:
+    return chunks.values().filter(func(c: Chunk): return c.near != null).size()
+
+func _path(c: Chunk, near: bool) -> String:
+    return "res://world/%s/%d_%d.scn" % ["near" if near else "mid", c.at.x, c.at.y]
+
+func _away(c: Chunk) -> float:
+    var p := player.global_position
+    return Vector2(p.x - (c.at.x + .5) * size, p.z - (c.at.y + .5) * size).length()
+
+func _by_distance() -> Array:
+    var all := chunks.values()
+    all.sort_custom(func(a: Chunk, b: Chunk): return _away(a) < _away(b))
+    return all
+
+func _process(delta: float) -> void:
+    _shade(delta)
+    _flow()
+    # One finished chunk a frame at most.
+    for path: String in waiting:
+        var state := ResourceLoader.load_threaded_get_status(path)
+        if state == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+            continue
+        var c: Chunk = waiting[path][0]
+        var near: bool = waiting[path][1]
+        waiting.erase(path)
+        if state == ResourceLoader.THREAD_LOAD_LOADED:
+            var scene := ResourceLoader.load_threaded_get(path)
+            if _away(c) < (NEAR if near else MID)[1]:
+                _join(c, near, scene)
+        return
+    for c: Chunk in chunks.values():
+        var away := _away(c)
+        if c.near and away > NEAR[1]:
+            c.near.queue_free()
+            c.near = null
+            _link(c)
+            return
+        if c.mid and away > MID[1]:
+            c.mid.queue_free()
+            c.mid = null
+            _link(c)
+            return
+    if waiting.size() < 2:
+        var best: Chunk
+        var near := false
+        var least := INF
+        for c: Chunk in chunks.values():
+            var away := _away(c)
+            if not c.near and away < NEAR[0] and away < least and not waiting.has(_path(c, true)):
+                best = c
+                near = true
+                least = away
+            elif not c.mid and away < MID[0] and away < least and not waiting.has(_path(c, false)):
+                best = c
+                near = false
+                least = away
+        if best:
+            var path := _path(best, near)
+            waiting[path] = [best, near]
+            ResourceLoader.load_threaded_request(path)
+
+func _join(c: Chunk, near: bool, scene: PackedScene) -> void:
+    var node: Node3D = scene.instantiate()
+    add_child(node)
+    if near:
+        c.near = node
+    else:
+        c.mid = node
+    _link(c)
+
+## Tell each version of a chunk when to give way, which depends on what is loaded.
+func _link(c: Chunk) -> void:
+    if c.mid:
+        for node: GeometryInstance3D in c.mid.get_children():
+            var land := node.name == &"Land"
+            node.visibility_range_begin = (LAND_MID if land else TREES_MID) if c.near else 0.
+            node.visibility_range_begin_margin = 2.
+            if land:
+                node.visibility_parent = node.get_path_to(c.tile.get_node("Land"))
+    for node: GeometryInstance3D in c.tile.get_children():
+        node.visibility_range_begin = (LAND_FAR if node.name == &"Land" else TREES_FAR) if c.mid else 0.
+        node.visibility_range_begin_margin = 2.
+    if c.near:
+        for node in c.near.get_children():
+            if node is not GeometryInstance3D:
+                continue
+            var part := String(node.name)
+            var up: Node
+            if c.mid:
+                if part == "Land":
+                    up = c.mid.get_node("Land")
+                elif part.begins_with("large_") and part.split("_")[-3] == "1":
+                    up = c.mid.get_node_or_null(part.substr(0, part.length() - 6))
+            if up:
+                node.visibility_parent = node.get_path_to(up)
+
+## What sun and sky reaches the player, for the hands.
+func _shade(delta: float) -> void:
+    var p := player.global_position
+    var c: Chunk = chunks.get(Vector2i(floori(p.x / size), floori(p.z / size)))
+    if c and c.near:
+        var map: PackedByteArray = c.near.get_meta("light")
+        var i := clampi(int((p.x / size - c.at.x) * 64.), 0, 63)
+        var j := clampi(int((p.z / size - c.at.y) * 64.), 0, 63)
+        var now := Vector2(map[(j * 64 + i) * 2], map[(j * 64 + i) * 2 + 1]) / 255.
+        here = here.lerp(now, 1. - exp(-delta * 5.))
+    RenderingServer.global_shader_parameter_set(&"shade_here", here)
+
+## The brook is heard from its nearest point.
+func _flow() -> void:
+    var best := stream[0]
+    var p := player.global_position
+    for at in stream:
+        if at.distance_squared_to(p) < best.distance_squared_to(p):
+            best = at
+    brook.global_position = brook.global_position.lerp(best, .1)
+
+## Nothing is built beyond this yet.
+func _edge(half: float) -> void:
+    var body := StaticBody3D.new()
+    add_child(body)
+    for way: Vector3 in [Vector3.LEFT, Vector3.RIGHT, Vector3.FORWARD, Vector3.BACK]:
+        var wall := CollisionShape3D.new()
+        var plane := WorldBoundaryShape3D.new()
+        plane.plane = Plane(-way, -half)
+        wall.shape = plane
+        body.add_child(wall)

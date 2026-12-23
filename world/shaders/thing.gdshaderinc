@@ -1,0 +1,29 @@
+// What trees, rocks and plants share. INSTANCE_CUSTOM holds the sun at four places: up the
+// height of a tree (tall > 0), or at the four corners of a rock. COLOR is its own occlusion, sway, phase,
+// and the sky that reaches its foot.
+uniform float tall = 0.;
+uniform vec2 span = vec2(1.);
+uniform float breeze = 1.;
+
+float sun_at(vec4 s, vec3 v) {
+    if (tall > 0.) {
+        float h = clamp(v.y / tall, .06, .92);
+        return h < .34 ? mix(s.x, s.y, (h - .06) / .28) : (h < .62 ? mix(s.y, s.z, (h - .34) / .28) : mix(s.z, s.w, (h - .62) / .30));
+    }
+    vec2 k = clamp(v.xz / span * .5 + .5, 0., 1.);
+    return mix(mix(s.x, s.y, k.x), mix(s.z, s.w, k.x), k.y);
+}
+
+// Things stand in the shade of the ground they are on, and trees grow up out of it.
+float sky_at(float shade, float own, vec3 v) {
+    return tall > 0. ? own * mix(shade, 1., clamp(v.y / tall * 1.25, 0., 1.)) : own * shade;
+}
+
+// Slow gusts that roll through, and a quick flutter at the tips.
+vec3 blow(vec3 at, float sway, float phase, float size) {
+    float gust = sin(TIME * .55 - at.x * .045 - at.z * .03) * .5 + .5;
+    float slow = sin(TIME * 1.1 + at.x * .3 + at.z * .23 + phase * 6.28);
+    float quick = sin(TIME * 4.3 + phase * 37. + at.y * 1.7);
+    vec2 push = vec2(.8, -.35) * (.35 + .9 * gust) * (.55 + .45 * slow) + vec2(.12, .16) * quick * (.3 + gust);
+    return vec3(push.x, -.18 * abs(push.x), push.y) * sway * sway * size * breeze;
+}

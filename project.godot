@@ -1,0 +1,62 @@
+config_version=5
+
+[application]
+config/name="Open World RPG"
+run/main_scene="res://main.tscn"
+config/features=PackedStringArray("4.7", "GL Compatibility")
+boot_splash/bg_color=Color(0.02, 0.025, 0.02, 1)
+boot_splash/show_image=false
+
+[display]
+window/size/viewport_width=1280
+window/size/viewport_height=800
+window/handheld/orientation=0
+
+[physics]
+common/physics_ticks_per_second=72
+
+[rendering]
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/vram_compression/import_etc2_astc=true
+anti_aliasing/quality/msaa_3d=2
+textures/default_filters/anisotropic_filtering_level=2
+
+[xr]
+openxr/enabled=true
+openxr/extensions/hand_tracking=false
+openxr/reference_space=2
+openxr/foveation_level=2
+openxr/foveation_eye_tracked=false
+shaders/enabled=true
+
+[shader_globals]
+
+sun_way={
+"type": "vec3",
+"value": Vector3(-0.667, 0.629, 0.4)
+}
+sun_light={
+"type": "vec3",
+"value": Vector3(3.5, 2.95, 2.2)
+}
+sky_light={
+"type": "vec3",
+"value": Vector3(0.95, 1.12, 1.35)
+}
+side_light={
+"type": "vec3",
+"value": Vector3(0.62, 0.72, 0.76)
+}
+ground_light={
+"type": "vec3",
+"value": Vector3(0.32, 0.29, 0.18)
+}
+haze={
+"type": "vec4",
+"value": Vector4(0.4, 0.47, 0.54, 0.0011)
+}
+shade_here={
+"type": "vec2",
+"value": Vector2(1, 1)
+}

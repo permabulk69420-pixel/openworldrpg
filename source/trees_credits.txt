@@ -1,0 +1,5 @@
+Poly Haven (CC0), https://polyhaven.com
+fir_tree_01      scanned fir twigs (2k diffuse, normal, alpha)
+pine_tree_01     scanned pine tufts (2k diffuse, normal, alpha)
+bark_brown_02    bark_fir set
+pine_bark        bark_pine set
