@@ -2,6 +2,7 @@ config_version=5
 
 [application]
 config/name="Open World RPG"
+config/icon="res://art/icon.png"
 run/main_scene="res://main.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 boot_splash/bg_color=Color(0.02, 0.025, 0.02, 1)
@@ -38,19 +39,19 @@ sun_way={
 }
 sun_light={
 "type": "vec3",
-"value": Vector3(3.5, 2.95, 2.2)
+"value": Vector3(3.3, 2.8, 2.1)
 }
 sky_light={
 "type": "vec3",
-"value": Vector3(0.95, 1.12, 1.35)
+"value": Vector3(1.2, 1.32, 1.42)
 }
 side_light={
 "type": "vec3",
-"value": Vector3(0.62, 0.72, 0.76)
+"value": Vector3(0.86, 0.94, 0.92)
 }
 ground_light={
 "type": "vec3",
-"value": Vector3(0.32, 0.29, 0.18)
+"value": Vector3(0.42, 0.38, 0.25)
 }
 haze={
 "type": "vec4",

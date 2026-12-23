@@ -13,6 +13,8 @@ vec3 lit(vec3 n, float sun, float sky, float thin) {
     sky = pow(sky, .55);
     float d = dot(n, sun_way);
     vec3 around = n.y > 0. ? mix(side_light, sky_light, n.y) : mix(side_light, ground_light, -n.y);
+    // The sky is brighter on the sun's side, which gives things shape in the shade.
+    around *= .80 + .42 * d;
     // Sunlight that has bounced about under the trees.
     around = around * sky + ground_light * (.16 + .4 * sun) * (1. - .5 * n.y);
     return sun_light * sun * (max(d, 0.) + thin * max(-d, 0.)) + around;
@@ -30,6 +32,6 @@ vec4 air(vec3 at, vec3 eye) {
 
 // Bright light rolls off instead of clipping.
 vec3 seen(vec3 c) {
-    c *= .92;
+    c *= 1.12;
     return c * (1. + c * .16) / (1. + c * .62);
 }

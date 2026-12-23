@@ -6,3 +6,4 @@ __pycache__/
 *.keystore
 *.apk
 tools/cache/
+art/ground/*.png

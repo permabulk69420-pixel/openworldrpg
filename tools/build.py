@@ -24,7 +24,7 @@ C, H = L.CHUNK, L.HALF
 
 BIG = ("fir_a", "fir_b", "pine_a", "pine_b")
 TALL = BIG + ("snag_a", "sapling_a", "sapling_b")
-BULKY = ("boulder_a", "boulder_b", "boulder_c", "log_a", "log_b", "stump_a")
+BULKY = ("boulder_a", "boulder_b", "boulder_c", "log_a", "log_b", "stump")
 SMALL = ("rock_a", "rock_b", "stones", "branches", "roots", "fern_a", "fern_b", "bush_a", "grass_a", "grass_b", "clover")
 
 t0 = time.time()
@@ -92,7 +92,7 @@ d = np.arange(-H + 0.5, H, 1.0)
 DX, DZ = np.meshgrid(d, d)
 sky = light.sky(np.dstack([DX, L.ground(DX, DZ), DZ]).reshape(-1, 3), 24 if DRAFT else 72, reach=45).reshape(DX.shape)
 # Some always filters down.
-sky = 0.14 + 0.86 * sky
+sky = 0.24 + 0.76 * sky
 say("sky on the ground", round(float(sky.mean()), 3))
 sky_fine = np.asarray(Image.fromarray(sky).resize(X.shape[::-1], Image.BICUBIC)).clip(0, 1)
 
@@ -111,7 +111,13 @@ def instances(name, r):
     out[:, :12] = m
     out[:, 12] = out[:, 13] = 1
     out[:, 14] = r[:, 7]
-    out[:, 15] = pixel(sky, r[:, 0], r[:, 2], 1.0)
+    if name in TALL:
+        around = [pixel(sky, r[:, 0] + dx, r[:, 2] + dz, 1.0) for dx, dz in ((1.3, 0), (-1.3, 0), (0, 1.3), (0, -1.3))]
+        out[:, 15] = np.mean(around, 0)
+    else:
+        # Measured over the top of it, or a rock would stand in its own shade.
+        over = max(p["pos"][:, 1].max() for p in kits[name]["LOD0"]) * r[:, 4] + 0.05
+        out[:, 15] = 0.24 + 0.76 * light.sky(np.c_[r[:, 0], r[:, 1] + over, r[:, 2]], 32, 0.0, 45)
     if name in TALL:
         # The sun at four heights, just outside the crown on its side.
         top = max(p["pos"][:, 1].max() for p in kits[name]["LOD0"]) * r[:, 4]
@@ -136,6 +142,10 @@ def instances(name, r):
 
 
 buffers = {k: instances(k, r) for k, r in where.items()}
+for k, wide in (("grass_a", 1.45), ("grass_b", 1.5)):
+    # Tufts spread, so that fewer cover the ground.
+    if k in buffers:
+        buffers[k][:, [0, 2, 4, 6, 8, 10]] *= wide
 say("light on the instances")
 
 # --- writing -------------------------------------------------------------------------------
@@ -213,7 +223,7 @@ for cz in range(-L.CORE, L.CORE):
         g = np.arange(n + 1) * grid
         f.add("heights", L.ground(*np.meshgrid(x0 + g, z0 + g)).astype(np.float32))
         i, j = (cz + L.CORE) * LIT, (cx + L.CORE) * LIT
-        f.add("light", (np.dstack([sun, sky_fine])[i : i + LIT, j : j + LIT] * 255 + 0.5).astype(np.uint8))
+        f.add("light", np.dstack([sun[i : i + LIT, j : j + LIT] * 255 + 0.5, (sky_fine[i : i + LIT, j : j + LIT] * 63 + 0.5).astype(int) * 4]).astype(np.uint8))
         i, j = (cz + L.CORE) * 128, (cx + L.CORE) * 128
         w = weights[i : i + 128, j : j + 128]
         f.add("layers", (w[..., 1:5] / np.maximum(1 - w[..., 5:6], 0.05) * 255 + 0.5).clip(0, 255).astype(np.uint8))

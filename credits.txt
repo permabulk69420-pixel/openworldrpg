@@ -1,2 +1,26 @@
 Forest ambience: "Forest Ambience" by TinyWorlds, CC0.
 https://opengameart.org/content/forest-ambience
+
+Trees, rocks, plants, ground and sky are made from Poly Haven assets, CC0. https://polyhaven.com
+forrest_ground_03
+forest_leaves_02
+leafy_grass
+forest_ground_04
+ganges_river_pebbles
+mossy_rock
+rock_moss_set_02
+pine_bark
+dead_tree_trunk
+dead_tree_trunk_02
+tree_stump_01
+dry_branches_medium_01
+fern_02
+grass_medium_01
+shrub_sorrel_01
+shrub_04
+Poly Haven (CC0), https://polyhaven.com
+fir_tree_01      scanned fir twigs (2k diffuse, normal, alpha)
+pine_tree_01     scanned pine tufts (2k diffuse, normal, alpha)
+bark_brown_02    bark_fir set
+pine_bark        bark_pine set
+Sky: kloofendal_38d_partly_cloudy_puresky

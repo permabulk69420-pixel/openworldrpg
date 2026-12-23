@@ -10,8 +10,8 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector, noise
 from mathutils.bvhtree import BVHTree
-from PIL import Image
-from scipy.ndimage import distance_transform_edt, gaussian_filter
+from PIL import Image, ImageDraw
+from scipy.ndimage import binary_dilation, distance_transform_edt, gaussian_filter, label
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CACHE = os.path.join(ROOT, "tools", "cache")
@@ -113,13 +113,23 @@ def build_ground():
             moss = l * np.array([0.85, 1.12, 0.30], np.float32)
             humus = l * np.array([1.15, 0.92, 0.62], np.float32) * 0.8
             rgb = rgb * (1 - orange) + (moss * patch + humus * (1 - patch)) * orange
+        nor = np.asarray(ground_map(asset, "nor_gl").convert("RGB"), np.float32)
+        if name == "5_rock":
+            # one long black crack gives the tiling away: cover it with rock from elsewhere
+            lum = blur_wrap(rgb @ LUMA, 2)
+            crack = binary_dilation(lum < np.percentile(lum, 1.2), iterations=7).astype(np.float32)
+            w = np.clip(blur_wrap(crack, 5) * 1.6, 0, 1)[..., None]
+            shift = lambda a: np.roll(a, (330, 410), (0, 1))
+            rgb = rgb * (1 - w) + shift(rgb) * w
+            nor = nor * (1 - w) + shift(nor) * w
+            h = h * (1 - w[..., 0]) + shift(h) * w[..., 0]
         rgb = tone(rgb, mean)
         lo, hi = np.percentile(h, (1, 99))
         h = np.clip((h - lo) / max(hi - lo, 1), 0, 1)
         a = np.dstack([to_srgb(rgb), h])
         Image.fromarray((a * 255 + 0.5).astype(np.uint8), "RGBA").save(
             os.path.join(out, f"{name}_albedo.png"))
-        ground_map(asset, "nor_gl").convert("RGB").save(os.path.join(out, f"{name}_normal.png"))
+        Image.fromarray((nor + 0.5).astype(np.uint8)).save(os.path.join(out, f"{name}_normal.png"))
         meta[name] = {"asset": asset, "metres_per_tile": metres}
         credit(asset)
     with open(os.path.join(ROOT, "source", "floor_ground.json"), "w") as f:
@@ -562,8 +572,8 @@ ROCKS = {
     "boulder_a": ("rock11", (1.64, 1.64, 1.64), 0.25, (1800, 500, 120), (0, 1024, 1024, 1024), 0.56),
     "boulder_b": ("rock07", (1.18, 1.18, 1.22), 0.20, (1800, 500, 120), (1024, 1024, 1024, 1024), 0.60),
     "boulder_c": ("rock10", (2.05, 1.85, 1.95), 0.25, (1800, 500, 120), (0, 0, 1024, 1024), 0.64),
-    "rock_a": ("rock12", (0.57, 0.57, 0.66), 0.16, (500, 140, 40), (1024, 512, 512, 512), 0.55),
-    "rock_b": ("rock09", (0.37, 0.40, 0.52), 0.13, (500, 140, 40), (1536, 512, 512, 512), 0.45),
+    "rock_a": ("rock12", (0.57, 0.57, 0.68), 0.23, (500, 140, 40), (1024, 512, 512, 512), 0.55),
+    "rock_b": ("rock09", (0.37, 0.40, 0.66), 0.24, (500, 140, 40), (1536, 512, 512, 512), 0.45),
 }
 STONES = [("rock08", (0.21, 0.21, 0.22), (1024, 0, 512, 512)),
           ("rock13", (0.13, 0.13, 0.12), (1536, 0, 512, 512))]
@@ -722,7 +732,7 @@ def root(angle, r0, r1, z0, thick, rings, sides, rect, size, seed, name, origin=
         wig = amp * math.sin(t * 5.5 + ph) * t + 0.035 * math.sin(t * 13 + ph * 2) * t
         r = thick * (1 - t) ** 0.8 + 0.008
         # dips in and out of the litter on the way, and ends under it
-        z = z0 * (1 - t) ** 2.5 - r * 0.15 + 0.018 * math.sin(t * 11 + ph) * (1 - t * 0.5) - 0.04 * t ** 2
+        z = z0 * (1 - t) ** 2.5 - r * 0.15 + 0.018 * math.sin(t * 11 + ph) * (1 - t * 0.5) - 0.11 * t ** 2
         pts.append(at + fwd * (r0 + (r1 - r0) * t) + side * wig + Vector((0, 0, z)))
         radii.append(r)
     u0 = rng.uniform(0, 0.15)
@@ -878,7 +888,7 @@ def branches_kit(atlas, moss):
 
 def roots_kit():
     rng = random.Random(9)
-    main = [(i * math.tau / 6 + rng.uniform(-0.3, 0.3), rng.uniform(1.1, 1.3), rng.uniform(0.07, 0.11))
+    main = [(i * math.tau / 6 + rng.uniform(-0.3, 0.3), rng.uniform(1.15, 1.32), rng.uniform(0.058, 0.092))
             for i in range(6)]
     lods = []
     for level, (rings, sides) in enumerate(((11, 6), (6, 4))):
@@ -897,11 +907,341 @@ def roots_kit():
     export("roots", lods)
 
 
+# ---------------------------------------------------------------- plants: the atlas
+PLANT_SIZE = 2048
+# name: (x, y from the top, width, height) in the atlas
+CARDS = {
+    "frond_a": (0, 0, 384, 1024), "frond_b": (384, 0, 384, 1024),
+    "tuft_a": (768, 0, 640, 512), "tuft_b": (1408, 0, 640, 512), "tuft_c": (768, 512, 640, 512),
+    "clover_a": (1408, 512, 512, 512), "clover_b": (1536, 1024, 512, 512),
+    "sprig_a": (0, 1024, 768, 1024), "sprig_b": (768, 1024, 768, 1024),
+    "rosette": (1536, 1536, 512, 512),
+}
+
+
+def scan_picture(asset, key):
+    u = files_of(asset)[key]["2k"]
+    u = u.get("png", u.get("jpg"))["url"]
+    return Image.open(fetch(u, os.path.join(CACHE, "tex", f"{asset}_{key}.{u[-3:]}")))
+
+
+def cutouts(asset, boxes, whole=True):
+    """RGBA pieces of a plant scan's texture. `whole` keeps only the largest shape in each box."""
+    d = np.asarray(scan_picture(asset, "Diffuse").convert("RGB"))
+    al = np.asarray(scan_picture(asset, "Alpha").convert("L"))
+    credit(asset)
+    out = []
+    for x0, y0, x1, y1 in boxes:
+        a = al[y0:y1, x0:x1].copy()
+        if whole:
+            lab, n = label(a > 100)
+            big = 1 + int(np.argmax(np.bincount(lab.ravel())[1:]))
+            a[~binary_dilation(lab == big, iterations=3)] = 0
+        im = Image.fromarray(np.dstack([d[y0:y1, x0:x1], a]), "RGBA")
+        out.append(im.crop(im.getbbox()))
+    return out
+
+
+def stamp(canvas, piece, foot, height, turn, shade=1.0):
+    """Paste `piece` (growing upwards from its bottom centre) so that its foot is at `foot`."""
+    w = max(int(piece.width * height / piece.height), 1)
+    p = piece.resize((w, max(int(height), 1)), Image.LANCZOS)
+    a = np.asarray(p).astype(np.float32)
+    a[..., :3] *= shade
+    p = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8), "RGBA")
+    side = 2 * max(w, p.height) + 2
+    big = Image.new("RGBA", (side, side))
+    big.paste(p, (side // 2 - w // 2, side // 2 - p.height))
+    big = big.rotate(turn, resample=Image.BICUBIC)
+    layer = Image.new("RGBA", canvas.size)
+    layer.paste(big, (int(foot[0]) - big.width // 2, int(foot[1]) - big.height // 2))
+    canvas.alpha_composite(layer)
+
+
+def sprig(leaves, w, h, seed):
+    """A bilberry-like sprig: forking twigs crowded with small leaves."""
+    rng = random.Random(seed)
+    c = Image.new("RGBA", (w, h))
+    d = ImageDraw.Draw(c)
+    stems = []
+    for k in range(7):
+        x, y = w * 0.5 + rng.uniform(-20, 20), h - 4.0
+        lean = (k - 3) * 0.2 + rng.uniform(-0.1, 0.1)
+        reach = h * rng.uniform(0.55, 0.86) * (1 - abs(k - 3) * 0.07)
+        pts = [(x, y)]
+        for i in range(1, 9):
+            lean += rng.uniform(-0.12, 0.12)
+            x += math.sin(lean) * reach / 8
+            y -= math.cos(lean) * reach / 8
+            pts.append((min(max(x, 70), w - 70), max(y, 90)))
+        for i in range(8):
+            d.line([pts[i], pts[i + 1]], fill=(92, 78, 46, 255), width=max(11 - i, 3))
+        stems.append(pts)
+    spots = [(pts, i) for pts in stems for i in range(2, 9) for _ in range(3)]
+    rng.shuffle(spots)
+    for pts, i in spots:
+        x = pts[i][0] + rng.uniform(-10, 10)
+        y = pts[i][1] + rng.uniform(-10, 10)
+        side = rng.choice((-1, 1)) * rng.uniform(20, 100)
+        stamp(c, rng.choice(leaves), (x, y), rng.uniform(80, 130), side if i < 8 else side * 0.3,
+              rng.uniform(0.7, 1.12))
+    return c
+
+
+def cluster(pieces, side, count, size, seed):
+    """Leaves seen from above, turned every way."""
+    rng = random.Random(seed)
+    c = Image.new("RGBA", (side, side))
+    for i in range(count):
+        r = math.sqrt((i + 0.5) / count) * (side * 0.5 - size[1])
+        a = i * 2.4 + rng.uniform(-0.4, 0.4)
+        foot = (side / 2 + math.cos(a) * r, side / 2 + math.sin(a) * r)
+        stamp(c, rng.choice(pieces), foot, rng.uniform(*size), rng.uniform(-180, 180),
+              0.72 + 0.4 * i / count)
+    return c
+
+
+def card_pictures():
+    fronds = cutouts("fern_02", [(177, 225, 485, 1947), (638, 47, 936, 1567)])
+    tufts = cutouts("grass_medium_01", [(390, 1515, 1015, 1815), (486, 1808, 1029, 2040), (48, 1785, 416, 2040)])
+    sorrel = cutouts("shrub_sorrel_01", [(7, 25, 800, 745), (925, 37, 1768, 803), (34, 873, 876, 1639)])
+    leaves = cutouts("shrub_04", [(1053, 154, 1253, 875), (480, 1310, 674, 1878), (767, 1430, 983, 1901),
+                                  (883, 820, 1098, 1291), (266, 202, 461, 658), (1242, 789, 1421, 1195),
+                                  (1127, 1399, 1305, 1805)])
+    # the scan smears the stem colour under each tuft: trim it off
+    tufts = [t.crop((0, 0, t.width, round(t.height * (1 - cut)))) for t, cut in
+             zip(tufts, (0.07, 0.1, 0.14))]
+    tufts = [t.crop(t.getbbox()) for t in tufts]
+    pics = {}
+    for k, im in zip(("frond_a", "frond_b"), fronds):
+        w, h = CARDS[k][2:]
+        pics[k] = im.resize((w - 12, h - 12), Image.LANCZOS)
+    for k, im in zip(("tuft_a", "tuft_b", "tuft_c"), tufts):
+        w, h = CARDS[k][2:]
+        pics[k] = im.resize((w - 12, h - 12), Image.LANCZOS)
+    pics["clover_a"] = cluster(sorrel, 500, 24, (100, 130), 1)
+    pics["clover_b"] = cluster(sorrel, 500, 15, (105, 140), 2)
+    pics["sprig_a"] = sprig(leaves, 756, 1012, 3)
+    pics["sprig_b"] = sprig(leaves, 756, 1012, 4)
+    pics["rosette"] = cluster(leaves, 500, 55, (90, 135), 5)
+    return pics
+
+
+# mean linear albedo of each kind of card
+PLANT_COLOUR = {"frond": (0.058, 0.100, 0.018), "tuft": (0.105, 0.118, 0.028),
+                "clover": (0.066, 0.115, 0.020), "sprig": (0.060, 0.094, 0.020), "rosette": (0.060, 0.094, 0.020)}
+
+
+def build_plant_atlas():
+    col = np.zeros((PLANT_SIZE, PLANT_SIZE, 3), np.float32)
+    alpha = np.zeros((PLANT_SIZE, PLANT_SIZE), np.float32)
+    for name, im in card_pictures().items():
+        x, y, w, h = CARDS[name]
+        cell = Image.new("RGBA", (w, h))
+        cell.paste(im, ((w - im.width) // 2, h - 6 - im.height))
+        a = np.asarray(cell, np.float32) / 255
+        solid = a[..., 3] > 0.5
+        lin = to_lin(a[..., :3])
+        kind = name.split("_")[0]
+        mean = np.array(PLANT_COLOUR[kind], np.float32)
+        have = lin[solid].mean(0)
+        l = (lin @ LUMA)[..., None]
+        lin = (l + (lin - l) * 0.75) * (mean / have)
+        # carry the colour out past the cut edge, for clean mipmaps
+        idx = distance_transform_edt(~solid, return_distances=False, return_indices=True)
+        col[y:y + h, x:x + w] = lin[idx[0], idx[1]]
+        alpha[y:y + h, x:x + w] = a[..., 3]
+    srgb = (to_srgb(col) * 255 + 0.5).astype(np.uint8)
+    Image.fromarray(np.dstack([srgb, (alpha * 255).astype(np.uint8)]), "RGBA").save(os.path.join(ART, "plants_albedo.png"))
+    # gentle relief from the leaves' own shading (row 0 is the top here, so green is +dh/drow)
+    height = gaussian_filter((col @ LUMA) * alpha, 2.0) * 18
+    gy, gx = np.gradient(height)
+    n = np.dstack([-gx, gy, np.ones_like(gx)])
+    n /= np.linalg.norm(n, axis=-1, keepdims=True)
+    Image.fromarray((np.clip(n * 0.5 + 0.5, 0, 1) * 255 + 0.5).astype(np.uint8)).save(
+        os.path.join(ART, "plants_normal.jpg"), quality=92)
+
+
+# ---------------------------------------------------------------- plants: the cards
+class Cards:
+    """Collects bent cards with their normals and vertex colours into one mesh."""
+    def __init__(self):
+        self.verts, self.faces, self.uvs, self.normals, self.colours = [], [], [], [], []
+
+    def strip(self, card, spine, sides, centre, phase, round_=0.65, fold=0.0, crop=(0, 1), ao=(0.45, 1.0), wind=1.0):
+        """spine: points from foot to tip; sides: half-width vector at each. fold lifts the edges."""
+        x, y, w, h = CARDS[card]
+        cols = (-1, 0, 1) if fold else (-1, 1)
+        first = len(self.verts)
+        n = len(spine) - 1
+        for i, (p, s) in enumerate(zip(spine, sides)):
+            t = i / n
+            along = (spine[min(i + 1, n)] - spine[max(i - 1, 0)]).normalized()
+            face = s.cross(along).normalized()
+            if face.z < 0:
+                face.negate()
+            for c in cols:
+                v = p + s * c + face * (fold * s.length * abs(c))
+                u = crop[0] + (crop[1] - crop[0]) * (c + 1) / 2
+                self.verts.append(v)
+                self.uvs.append(((x + 3 + u * (w - 6)) / PLANT_SIZE, 1 - (y + h - 3 - t * (h - 6)) / PLANT_SIZE))
+                out = (v - centre).normalized()
+                self.normals.append((face * (1 - round_) + out * round_ + Vector((0, 0, 0.25))).normalized())
+                self.colours.append((ao[0] + (ao[1] - ao[0]) * min(t * 1.4, 1), wind * t ** 1.3, phase))
+        m = len(cols)
+        for i in range(n):
+            for k in range(m - 1):
+                a = first + i * m + k
+                quad = [a, a + 1, a + m + 1, a + m]
+                p0, p1, p2 = self.verts[quad[0]], self.verts[quad[1]], self.verts[quad[2]]
+                # front faces look the way the normals do
+                if (p1 - p0).cross(p2 - p0).dot(sum((self.normals[q] for q in quad), Vector())) < 0:
+                    quad.reverse()
+                self.faces += [(quad[0], quad[1], quad[2]), (quad[0], quad[2], quad[3])]
+
+    def build(self, name):
+        me = bpy.data.meshes.new(name)
+        me.from_pydata(self.verts, [], self.faces)
+        uv = me.uv_layers.new(name="UVMap")
+        for poly in me.polygons:
+            poly.use_smooth = True
+            for li in poly.loop_indices:
+                uv.data[li].uv = self.uvs[me.loops[li].vertex_index]
+        me.normals_split_custom_set_from_vertices([tuple(n) for n in self.normals])
+        o = new_object(name, me)
+        set_colour(o, self.colours)
+        me.materials.append(kit_material("plants"))
+        return o
+
+
+def arc(foot, azimuth, length, rise, droop, segments, bend=1.3):
+    """Points of a blade that leaves the ground at `rise` and curves over by `droop` (radians)."""
+    fwd = Vector((math.cos(azimuth), math.sin(azimuth), 0))
+    pts = [foot.copy()]
+    for i in range(segments):
+        e = rise - droop * ((i + 0.5) / segments) ** bend
+        pts.append(pts[-1] + (fwd * math.cos(e) + Vector((0, 0, math.sin(e)))) * (length / segments))
+    return pts, Vector((-fwd.y, fwd.x, 0))
+
+
+def fern(spread, level, seed):
+    rng = random.Random(seed)
+    big = spread > 0.6
+    count, segs, fold = [(10 if big else 8, 6, 0.22), (8 if big else 7, 5, 0), (6 if big else 5, 2, 0)][level]
+    c = Cards()
+    young = 2 if level == 0 and big else 0
+    for k in range(count + young):
+        az = k * 2.39996 + rng.uniform(-0.25, 0.25)
+        inner = k % 3 == 2 or k >= count
+        length = spread * rng.uniform(0.56, 0.68) * (0.72 if inner else 1.0)
+        rise = rng.uniform(1.2, 1.42) if inner else rng.uniform(0.85, 1.18)
+        droop = rng.uniform(0.9, 1.3) if inner else rng.uniform(1.05, 1.5)
+        card = ("frond_a", "frond_b")[k % 2]
+        ratio = CARDS[card][2] / CARDS[card][3]
+        foot = Vector((math.cos(az) * 0.025, math.sin(az) * 0.025, -0.02))
+        n = 3 if k >= count else segs
+        spine, side = arc(foot, az, length, rise, droop, n)
+        half = length * ratio * (0.52 if level < 2 else 0.62)
+        side = Matrix.Rotation(rng.uniform(-0.25, 0.25), 3, (spine[-1] - spine[0]).normalized()) @ side
+        c.strip(card, spine, [side * half] * len(spine), Vector((0, 0, -0.1)), rng.random(),
+                round_=0.45, fold=fold if k < count else 0, ao=(0.3, 1.0), wind=0.8)
+    return c
+
+
+def bush(level, seed):
+    rng = random.Random(seed)
+    c = Cards()
+    centre = Vector((0, 0, 0.08))
+    upright, tops, segs, size = [(48, 30, 2, 1.0), (18, 8, 2, 1.45), (9, 3, 1, 2.1)][level]
+    for k in range(upright):
+        r = math.sqrt((k + 0.5) / upright)
+        az = k * 2.39996
+        foot = Vector((math.cos(az) * r * 0.22, math.sin(az) * r * 0.22, -0.02))
+        length = rng.uniform(0.24, 0.34) * (1.12 - 0.25 * r) * (1 + (size - 1) * 0.3)
+        spine, side = arc(foot, az + rng.uniform(-0.4, 0.4), length, 1.5 - r * 0.6, 0.35, segs)
+        side = Matrix.Rotation(rng.uniform(-0.9, 0.9), 3, "Z") @ side
+        half = length * 0.37 * size
+        c.strip(("sprig_a", "sprig_b")[k % 2], spine, [side * half] * len(spine), centre, rng.random(),
+                ao=(0.35, 1.0), wind=0.5)
+    for k in range(tops):
+        r = math.sqrt((k + rng.random()) / tops) * 0.26
+        az = k * 2.39996 + rng.uniform(-0.7, 0.7)
+        z = 0.27 - r * r * 2.0 + rng.uniform(-0.09, 0.05)
+        mid = Vector((math.cos(az) * r, math.sin(az) * r, z))
+        tilt = Vector((math.cos(az), math.sin(az), rng.uniform(-0.8, 0.5))).normalized()
+        s = 0.058 * size * rng.uniform(0.75, 1.3)
+        side = Vector((-math.sin(az), math.cos(az), 0))
+        c.strip("rosette", [mid - tilt * s, mid + tilt * s], [side * s] * 2, centre, rng.random(),
+                ao=(0.85, 1.0), wind=0.5)
+    for v in c.verts:
+        v.x, v.y = v.x * 0.8, v.y * 0.8
+    return c
+
+
+def grass(tall, level, seed):
+    rng = random.Random(seed)
+    c = Cards()
+    count, segs = ([(10, 3), (6, 2), (4, 1)] if tall else [(15, 2), (6, 2), (4, 1)])[level]
+    for k in range(count):
+        az = k * 2.39996 + rng.uniform(-0.3, 0.3)
+        r = math.sqrt((k + 0.5) / count) * (0.085 if tall else 0.07)
+        foot = Vector((math.cos(az) * r, math.sin(az) * r, -0.04 if tall else -0.022))
+        if tall:
+            card = ("tuft_a", "tuft_b")[k % 2]
+            length = rng.uniform(0.36, 0.52)
+            spine, side = arc(foot, az, length, rng.uniform(1.3, 1.5), rng.uniform(0.5, 1.1), segs, 1.6)
+            half = rng.uniform(0.085, 0.12) * (1.25 if level == 2 else 1)
+        else:
+            card = ("tuft_c", "tuft_b")[k % 2]
+            length = rng.uniform(0.14, 0.23)
+            spine, side = arc(foot, az, length, rng.uniform(1.0, 1.4), rng.uniform(0.3, 0.8), segs)
+            half = rng.uniform(0.07, 0.10) * (1.25 if level == 2 else 1)
+        # half of the cards cross the middle, so the tuft is not a hollow ring
+        side = Matrix.Rotation(rng.uniform(-0.6, 0.6) + (1.5 if k % 3 == 1 else 0), 3, "Z") @ side
+        crop = (0, 0.62) if k % 4 < 2 else (0.38, 1)
+        c.strip(card, spine, [side * half] * len(spine), Vector((0, 0, -0.05)), rng.random(),
+                round_=0.5, crop=crop, ao=(0.4, 1.0))
+    return c
+
+
+def clover(level, seed):
+    rng = random.Random(seed)
+    c = Cards()
+    count, size = [(24, 0.064), (10, 0.098), (3, 0.17)][level]
+    for k in range(count):
+        r = math.sqrt((k + 0.5) / count) * (0.2 - size * 0.55)
+        az = k * 2.39996 + rng.uniform(-0.3, 0.3)
+        mid = Vector((math.cos(az) * r, math.sin(az) * r, rng.uniform(0.018, 0.055) * (1.1 - r * 2)))
+        turn = rng.uniform(0, 6.3)
+        fwd = Vector((math.cos(turn), math.sin(turn), rng.uniform(-0.22, 0.22))).normalized()
+        side = fwd.cross(Vector((0, 0, 1))).normalized()
+        side.rotate(Matrix.Rotation(rng.uniform(-0.2, 0.2), 3, fwd))
+        s = size * rng.uniform(0.8, 1.15)
+        c.strip(("clover_a", "clover_b")[k % 2], [mid - fwd * s, mid + fwd * s], [side * s] * 2,
+                Vector((0, 0, -0.3)), rng.random(), round_=0.35, ao=(0.75 + 4 * mid.z, 0.75 + 4 * mid.z), wind=0.25)
+    return c
+
+
+def build_plants():
+    reset()
+    build_plant_atlas()
+    kits = {"fern_a": lambda level: fern(0.74, level, 1), "fern_b": lambda level: fern(0.49, level, 2),
+            "bush_a": lambda level: bush(level, 3), "grass_a": lambda level: grass(True, level, 4),
+            "grass_b": lambda level: grass(False, level, 5), "clover": lambda level: clover(level, 6)}
+    for kit, make in kits.items():
+        lods = [make(level).build(f"{kit}_LOD{level}") for level in range(3)]
+        export(kit, lods)
+        for o in lods:
+            bpy.data.objects.remove(o)
+
+
 if __name__ == "__main__":
-    stages = sys.argv[1:] or ["ground", "rocks", "wood"]
+    stages = sys.argv[1:] or ["ground", "rocks", "wood", "plants"]
     if "ground" in stages:
         build_ground()
     if "rocks" in stages:
         build_rocks()
     if "wood" in stages:
         build_wood()
+    if "plants" in stages:
+        build_plants()

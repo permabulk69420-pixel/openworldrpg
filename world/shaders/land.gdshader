@@ -17,6 +17,6 @@ void vertex() {
 
 void fragment() {
     vec2 s = texture(light, UV).rg;
-    vec3 c = texture(picture, UV).rgb * .92 * lit(normalize(up), s.r, s.g, 0.);
+    vec3 c = texture(picture, UV).rgb * .72 * lit(normalize(up), s.r, s.g, 0.);
     ALBEDO = seen(mix(c, mist.rgb, mist.a));
 }

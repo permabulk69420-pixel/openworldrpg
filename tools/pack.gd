@@ -58,8 +58,12 @@ func material(kit: String, set_name: String, flat: bool, height: float, half: Ve
     if kit in PLANTS:
         m.set_shader_parameter("give", {"grass_a": .13, "fern_a": .06, "fern_b": .04}.get(kit, .02))
         m.set_shader_parameter("thin", .75)
-    elif kit.begins_with("sapling"):
-        m.set_shader_parameter("give", .10)
+        m.set_shader_parameter("lie", .85 if kit in ["grass_a", "grass_b", "clover"] else .45)
+        m.set_shader_parameter("tint", Vector3(.85, .98, .50) if kit.begins_with("grass") else Vector3(1.12, 1.05, .78))
+    elif leaf:
+        m.set_shader_parameter("tint", Vector3(.90, .86, .86))
+        if kit.begins_with("sapling"):
+            m.set_shader_parameter("give", .10)
     ResourceSaver.save(m, path)
     m.take_over_path(path)
     made[path] = m
@@ -263,7 +267,7 @@ func near(x: int, z: int) -> void:
     var light := picture("light", Image.FORMAT_RG8)
     show(root, "Land", mesh, ground(light, picture("layers", Image.FORMAT_RGBA8)))
     # What the player's own hands are lit by.
-    var small := light.get_image()
+    var small: Image = light.get_image().duplicate()
     small.resize(64, 64, Image.INTERPOLATE_BILINEAR)
     root.set_meta("light", small.get_data())
     var body: StaticBody3D = add(root, StaticBody3D.new(), "Body")

@@ -39,13 +39,17 @@ void fragment() {
     for (int i = 0; i < 6; i++) {
         if (i != a && w[i] > w[b]) b = i;
     }
+    // What the third strongest has is taken off both, so that nothing jumps where it takes over.
+    float third = 0.;
+    for (int i = 0; i < 6; i++) {
+        if (i != a && i != b) third = max(third, w[i]);
+    }
     vec2 uv = at.xz * tile;
     vec4 one = texture(paint, vec3(uv, float(a)));
     vec4 two = texture(paint, vec3(uv, float(b)));
-    float ha = w[a] + one.a * .45;
-    float hb = w[b] + two.a * .45;
-    float edge = max(ha, hb) - .12;
-    float k = max(hb - edge, 0.) / (max(ha - edge, 0.) + max(hb - edge, 0.));
+    float ha = (w[a] - third) * (.15 + one.a * one.a * 2.);
+    float hb = (w[b] - third) * (.15 + two.a * two.a * 2.);
+    float k = smoothstep(.25, .75, hb / max(ha + hb, .0001));
     vec3 color = mix(one.rgb, two.rgb, k);
     // The same picture again, larger, hides the repeat.
     float broad = texture(paint, vec3(uv.yx * .137, 0.)).a;
@@ -55,7 +59,9 @@ void fragment() {
     vec2 s = texture(light, UV).rg;
     // Wet by the water.
     float wet = l.a;
-    color *= 1. - .35 * wet;
+    color *= 1. - .18 * wet;
+    // Grass shades its own feet.
+    color *= 1. - .42 * l.g;
     vec3 c = color * lit(n, s.r, s.g, 0.);
     c = mix(c, mist.rgb, mist.a);
     ALBEDO = seen(c);

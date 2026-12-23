@@ -95,7 +95,7 @@ def everything():
     s = away(L.scatter(rng, 11, B, lambda x, z: 0.5 * under(x, z), tries=7000), np.concatenate([keepout, out["log_a"]]), 2.4)
     out["log_b"] = rows(s, lambda n: u(0.7, 1.2, n), 0.04, 1.0)
     s = away(L.scatter(rng, 12, B, lambda x, z: 0.5 * (banks(x, z) > 2) * (L.near_path(x, z) > 1.7), tries=6000), np.concatenate([keepout, out["log_a"], out["log_b"]]), 2.0)
-    out["stump_a"] = rows(s, lambda n: u(0.7, 1.25, n), 0.04, 0.6)
+    out["stump"] = rows(s, lambda n: u(0.7, 1.25, n), 0.04, 0.6)
     out["branches"] = rows(grid(4.2, lambda x, z: 0.28 * (1 - 0.8 * L.clearing(x, z)) * dryfoot(x, z, 1.0, 1.0)), lambda n: u(0.7, 1.3, n), 0.0, 1.0)
     # Roots show round the feet of the biggest trees.
     feet = np.concatenate([out[k] for k in ("fir_a", "pine_a", "fir_b")])
@@ -106,13 +106,13 @@ def everything():
     damp = lambda x, z: np.exp(-(((banks(x, z) - 7) / 16) ** 2))
     ferny = lambda x, z: L.smooth(0.02, 0.5, L.fbm(x, z, 24, 3, 160) + 0.42 * damp(x, z)) * (1 - 0.85 * L.smooth(0.4, 0.8, L.clearing(x, z)))
     ok = lambda x, z: dryfoot(x, z, 0.9, 0.95) * (L.slope(x, z) < 0.9)
-    s = grid(1.15, lambda x, z: 0.52 * ferny(x, z) * ok(x, z))
+    s = grid(1.15, lambda x, z: 0.62 * ferny(x, z) * ok(x, z))
     k = rng.random(len(s)) < 0.55
-    out["fern_a"], out["fern_b"] = rows(s[k], lambda n: u(0.7, 1.3, n), 0.02, 0.6), rows(s[~k], lambda n: u(0.7, 1.3, n), 0.02, 0.7)
+    out["fern_a"], out["fern_b"] = rows(s[k], lambda n: u(1.05, 1.9, n), 0.02, 0.6), rows(s[~k], lambda n: u(0.9, 1.7, n), 0.02, 0.7)
     berry = lambda x, z: L.smooth(0.12, 0.5, L.fbm(x, z, 31, 3, 170) + 0.18 * L.smooth(20, 80, banks(x, z))) * (1 - ferny(x, z)) * (1 - 0.6 * L.clearing(x, z))
     out["bush_a"] = rows(grid(0.95, lambda x, z: 0.55 * berry(x, z) * ok(x, z)), lambda n: u(0.6, 1.3, n), 0.02, 0.8)
     open_ = lambda x, z: L.smooth(0.3, 0.75, L.clearing(x, z) + 0.35 * L.fbm(x, z, 7.5, 4, 90))
-    out["grass_a"] = rows(grid(0.44, lambda x, z: 0.85 * open_(x, z) * (banks(x, z) > 0.5) * (L.near_path(x, z) > 0.75)), lambda n: u(0.55, 1.25, n), 0.01, 0.5)
+    out["grass_a"] = rows(grid(0.40, lambda x, z: 0.85 * open_(x, z) * (banks(x, z) > 0.5) * (L.near_path(x, z) > 0.75)), lambda n: 0.42 + 0.75 * u(0, 1, n) ** 1.6, 0.01, 0.5)
     out["grass_b"] = rows(grid(0.8, lambda x, z: (0.10 + 0.4 * L.smooth(0, 0.6, L.fbm(x, z, 12, 3, 180))) * (banks(x, z) > 0.4) * (L.near_path(x, z) > 0.55)), lambda n: u(0.6, 1.4, n), 0.01, 0.7)
     out["clover"] = rows(grid(0.75, lambda x, z: 0.5 * L.smooth(0.0, 0.5, L.fbm(x, z, 14, 3, 190) + 0.25 * damp(x, z)) * ok(x, z)), lambda n: u(0.7, 1.4, n), 0.0, 1.0)
     return out
