@@ -32,6 +32,7 @@ var sun_way := Vector3.UP
 
 func _ready() -> void:
     far = load("res://world/far/far.scn").instantiate()
+    _wake(far)
     add_child(far)
     size = far.get_meta("chunk")
     stream = far.get_meta("stream")
@@ -118,12 +119,21 @@ func _process(delta: float) -> void:
 
 func _join(c: Chunk, near: bool, scene: PackedScene) -> void:
     var node: Node3D = scene.instantiate()
+    _wake(node)
     add_child(node)
     if near:
         c.near = node
     else:
         c.mid = node
     _link(c)
+
+## While SpaceWarp is on, Godot 4.7 keeps two copies of every MultiMesh and draws a newly loaded one from the copy it has
+## not filled. Writing any one instance makes it fill both. Without this the trees and grass of new chunks do not show.
+func _wake(scene: Node) -> void:
+    for node: MultiMeshInstance3D in scene.find_children("*", "MultiMeshInstance3D", true, false):
+        var many := node.multimesh
+        if many and many.instance_count > 0 and many.use_custom_data:
+            many.set_instance_custom_data(0, many.get_instance_custom_data(0))
 
 ## Tell each version of a chunk when to give way, which depends on what is loaded.
 func _link(c: Chunk) -> void:

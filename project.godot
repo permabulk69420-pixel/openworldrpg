@@ -29,6 +29,7 @@ openxr/extensions/hand_tracking=false
 openxr/reference_space=2
 openxr/foveation_level=2
 openxr/foveation_eye_tracked=false
+openxr/extensions/meta/application_space_warp=true
 shaders/enabled=true
 
 [shader_globals]

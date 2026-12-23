@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode unshaded, fog_disabled, cull_disabled, skip_vertex_transform;
+render_mode unshaded, fog_disabled, cull_disabled, world_vertex_coords;
 // Jackdaws that wheel round the church tower. INSTANCE_CUSTOM is a phase, the size of the circle, how high, and how fast.
 #include "light.gdshaderinc"
 varying vec4 mist;
@@ -17,13 +17,12 @@ void vertex() {
     out_ = cross(ahead, high);
     float burst = smoothstep(-.2, .3, sin(TIME * .7 + k.x * 30.));
     float beat = sin(TIME * 17. + k.x * 50.) * mix(.12, .75, burst) + .12;
-    vec3 v = VERTEX;
+    vec3 v = VERTEX - foot;
     v.y += abs(v.x) * beat;
     at += out_ * v.x + high * v.y + ahead * -v.z;
     vec3 eye = MAIN_CAM_INV_VIEW_MATRIX[3].xyz;
     mist = air(at, eye);
-    VERTEX = (VIEW_MATRIX * vec4(at, 1.)).xyz;
-    NORMAL = vec3(0., 0., 1.);
+    VERTEX = at;
 }
 
 void fragment() {

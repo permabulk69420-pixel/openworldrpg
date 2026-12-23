@@ -2,7 +2,7 @@ extends MeshInstance3D
 ## A single stereo-safe panel, redrawn twice a second only while visible.
 ## The timestamp interval measures delivered app frames, not GPU duration.
 
-const SIZE := Vector2i(1096, 150)
+const SIZE := Vector2i(1296, 150)
 const PERIOD_USEC := 500000
 @onready var world: Node = get_node("/root/Main/World")
 var display: SubViewport
@@ -88,9 +88,14 @@ func _sample(fps: float) -> void:
     var count := str(tris)
     for pos in range(count.length()-3, 0, -3):
         count = count.insert(pos, ",")
-    values = ["%.1f" % fps, "%.1f" % (1000. / fps) if fps > 0. else "–", count, str(calls), str(world.loaded())]
+    values = ["%.1f" % fps, "%.1f" % (1000. / fps) if fps > 0. else "–", count, str(calls), str(world.loaded()), "ON" if _warping() else "OFF"]
     canvas.queue_redraw()
     display.render_target_update_mode = SubViewport.UPDATE_ONCE
+
+## With SpaceWarp the game draws every other frame and the headset makes the ones between, so half the usual rate is right.
+func _warping() -> bool:
+    var warp := Engine.get_singleton(&"OpenXRFbSpaceWarpExtension") if Engine.has_singleton(&"OpenXRFbSpaceWarpExtension") else null
+    return warp != null and warp.is_enabled()
 
 func _draw_readout() -> void:
     var plate := StyleBoxFlat.new()
@@ -99,8 +104,8 @@ func _draw_readout() -> void:
     plate.set_border_width_all(2)
     plate.set_corner_radius_all(16)
     canvas.draw_style_box(plate, Rect2(Vector2.ZERO, Vector2(SIZE)))
-    var labels := ["FPS", "MS / FRAME", "TRIANGLES", "DRAW CALLS", "CHUNKS"]
-    var bounds := [0, 174, 392, 674, 896, SIZE.x]
+    var labels := ["FPS", "MS / FRAME", "TRIANGLES", "DRAW CALLS", "CHUNKS", "SPACEWARP"]
+    var bounds := [0, 174, 392, 674, 896, 1096, SIZE.x]
     var font := ThemeDB.fallback_font
     for i in labels.size():
         var x: int = bounds[i]

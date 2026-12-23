@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode unshaded, fog_disabled, cull_disabled, skip_vertex_transform, alpha_to_coverage;
+render_mode unshaded, fog_disabled, cull_disabled, world_vertex_coords, alpha_to_coverage;
 // A tree so far off that a picture will do. The atlas has eight views of each kind, one kind a row, `rows` of them.
 // COLOR.r says which row and COLOR.g how tall.
 #include "light.gdshaderinc"
@@ -15,6 +15,9 @@ void vertex() {
     float row = floor(COLOR.r * 8.);
     float tall = COLOR.g * 32.;
     vec3 at = MODEL_MATRIX[3].xyz;
+    // Where on the card this corner is.
+    vec3 off = VERTEX - at;
+    vec2 card = vec2(dot(off, MODEL_MATRIX[0].xyz) / dot(MODEL_MATRIX[0].xyz, MODEL_MATRIX[0].xyz), dot(off, MODEL_MATRIX[1].xyz) / dot(MODEL_MATRIX[1].xyz, MODEL_MATRIX[1].xyz));
     float size = length(MODEL_MATRIX[1].xyz);
     vec3 eye = MAIN_CAM_INV_VIEW_MATRIX[3].xyz;
     vec3 to = normalize(vec3(eye.x - at.x, 0., eye.z - at.z));
@@ -24,14 +27,13 @@ void vertex() {
     float view = round(atan(own.x, own.y) / TAU * 8.);
     turn = z;
     vec3 side = vec3(to.z, 0., -to.x);
-    vec3 p = at + (side * VERTEX.x + vec3(0., VERTEX.y, 0.)) * size * tall;
+    vec3 p = at + (side * card.x + vec3(0., card.y, 0.)) * size * tall;
     float col = mod(view + 16., 8.);
     UV = vec2((col + clamp(UV.x, .01, .99)) / 8., (row + clamp(UV.y, .004, .996)) / rows);
     sun = INSTANCE_CUSTOM;
-    shade = vec3(VERTEX.y, COLOR.a, .82 + .36 * fract(COLOR.b * 7.31));
+    shade = vec3(card.y, COLOR.a, .82 + .36 * fract(COLOR.b * 7.31));
     mist = air(p, eye);
-    VERTEX = (VIEW_MATRIX * vec4(p, 1.)).xyz;
-    NORMAL = vec3(0., 0., 1.);
+    VERTEX = p;
 }
 
 void fragment() {

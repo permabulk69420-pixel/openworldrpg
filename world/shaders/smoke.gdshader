@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode unshaded, fog_disabled, blend_mix, depth_draw_never, cull_disabled, skip_vertex_transform;
+render_mode unshaded, fog_disabled, blend_mix, depth_draw_never, cull_disabled, world_vertex_coords;
 // Chimney smoke for the whole town in one draw. Each puff rises from its own chimney for ever. INSTANCE_CUSTOM is where
 // in its life it starts, how thick it is, how blue, and how fast it goes.
 #include "light.gdshaderinc"
@@ -20,7 +20,7 @@ void vertex() {
     vec3 side = normalize(cross(vec3(0., 1., 0.), to));
     vec3 high = cross(to, side);
     float turn = INSTANCE_CUSTOM.x * 50. + age * 1.6;
-    vec2 c = mat2(vec2(cos(turn), sin(turn)), vec2(-sin(turn), cos(turn))) * VERTEX.xy;
+    vec2 c = mat2(vec2(cos(turn), sin(turn)), vec2(-sin(turn), cos(turn))) * (VERTEX.xy - foot.xy);
     float size = mix(.42, 3.4, pow(age, .8));
     p += (side * c.x + high * c.y) * size;
     thick = smoothstep(0., .07, age) * pow(1. - age, 1.3) * INSTANCE_CUSTOM.y * 1.25;
@@ -28,8 +28,7 @@ void vertex() {
     vec3 grey = mix(vec3(.50, .49, .48), vec3(.36, .42, .62), INSTANCE_CUSTOM.z);
     shade = grey * (sky_light * .62 + sun_light * (.16 + .22 * max(d, 0.)));
     mist = air(p, eye);
-    VERTEX = (VIEW_MATRIX * vec4(p, 1.)).xyz;
-    NORMAL = vec3(0., 0., 1.);
+    VERTEX = p;
 }
 
 void fragment() {
