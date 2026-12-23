@@ -334,6 +334,14 @@ def farmland(out):
     # Keep the mage's tower in sight from his path.
     a = out["apple"]
     out["apple"] = a[np.hypot(a[:, 0] + 130, a[:, 2] - 354) > 9.5]
+    # The sparring ring: twelve lengths of rail with one left out for a way in. Last, so that nothing else moves.
+    x, z, wide = town.RING
+    a = np.radians(np.arange(12) * 30 - 90 + 15)
+    corners = np.c_[x + np.cos(a) * wide / np.cos(np.pi / 12), z + np.sin(a) * wide / np.cos(np.pi / 12)]
+    add(out, "ring_rail", lengths(line([tuple(corners[i % 12]) for i in range(12)], 2.0)))
+    add(out, "fence_post", rows(corners[11][None], 0.8, 0.0, 0.0, yaw=np.zeros(1)))
+    for bx, bz, yaw in town.RING_BENCHES:
+        add(out, "bench", rows(np.array([[bx, bz]]), 1.0, 0.0, 0.0, yaw=np.array([yaw])))
 
 
 def E_():

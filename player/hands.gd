@@ -6,6 +6,7 @@ const Hand := preload("hand.gd")
 @onready var controllers: Array[XRController3D] = [$"../Left", $"../Right"]
 var hands: Array[Hand] = []
 var grip_to_forward: Array[Basis] = [Basis.IDENTITY, Basis.IDENTITY]
+var grasp: Array[Dictionary] = [{}, {}] # how the fingers of each hand close round what it holds
 
 func _ready() -> void:
     for i in 2:
@@ -19,7 +20,9 @@ func _process(delta: float) -> void:
     var ease := 1. - exp(-delta * 32.)
     for i in 2:
         _track(i)
-        if hands[i].visible:
+        if hands[i].visible and not grasp[i].is_empty():
+            hands[i].pose(Vector3.ZERO, ease, Transform3D.IDENTITY, grasp[i], 1.)
+        elif hands[i].visible:
             var grip := clampf(controllers[i].get_float(&"grip"), 0., 1.)
             var flex := clampf(controllers[i].get_float(&"trigger"), 0., 1.)
             hands[i].pose(Vector3(.08 + .92 * flex, maxf(.12 + .48 * flex, grip), .14 + .86 * grip), ease)

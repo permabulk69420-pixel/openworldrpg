@@ -11,7 +11,7 @@ func _ready() -> void:
     for kind: String in who:
         if not ResourceLoader.exists("res://people/%s.glb" % kind):
             continue
-        var script: Script = {"smith": Smith, "swordmaster": Swordmaster, "maid": Maid}.get(kind, Person)
+        var script: Script = {"smith": Smith, "swordmaster": preload("swordmaster.gd"), "maid": Maid}.get(kind, Person)
         var p: Node3D = script.new()
         add_child(p)
         var at: Array = who[kind]
@@ -52,35 +52,6 @@ class Smith extends "res://people/person.gd":
             last = Vector2(y, 0.)
             return
         last = Vector2(y, minf(speed, lerpf(last.y, 0., .2)))
-
-## Drills on his own. When somebody comes up to him he lowers the sword and turns to them.
-class Swordmaster extends "res://people/person.gd":
-    var wait := 3.
-    var facing := NAN
-
-    func act(delta: float) -> void:
-        if is_nan(facing):
-            facing = rotation.y
-        var to := player.global_position - global_position
-        var close := away < 4.5
-        var want := atan2(to.x, to.z) if close else facing
-        rotation.y = lerp_angle(rotation.y, want, 1. - exp(-delta * 2.4))
-        if close:
-            play("idle")
-            wait = 2.5
-            return
-        wait -= delta
-        if wait > 0.:
-            return
-        var cuts := ["cut_high", "cut_side", "block"].filter(func(c: String): return clips.has_animation(c))
-        if clips.current_animation == "guard" and cuts:
-            var cut: String = cuts.pick_random()
-            play(cut)
-            clips.queue("guard")
-            wait = clips.get_animation(cut).length + randf_range(1.2, 3.)
-        else:
-            play("guard" if clips.current_animation == "idle" or not cuts else "idle")
-            wait = randf_range(2., 5.)
 
 ## Walks between the well and wherever else she has something to do, and stops for whoever is in the way.
 class Maid extends "res://people/person.gd":

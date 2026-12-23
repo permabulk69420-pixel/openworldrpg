@@ -13,6 +13,7 @@ var skeleton: Skeleton3D
 var paints: Array[ShaderMaterial] = []
 var shadow: MeshInstance3D
 var away := INF
+var solid: AnimatableBody3D
 var settled := false
 
 func setup(name_: String, world_: Node3D, player_: Node3D) -> void:
@@ -58,7 +59,7 @@ func setup(name_: String, world_: Node3D, player_: Node3D) -> void:
     shadow.visibility_range_end = 45.
     add_child(shadow)
     # Solid enough not to be walked through.
-    var solid := AnimatableBody3D.new()
+    solid = AnimatableBody3D.new()
     var shape := CollisionShape3D.new()
     var round_ := CapsuleShape3D.new()
     round_.radius = .24

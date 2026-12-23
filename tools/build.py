@@ -592,13 +592,19 @@ voices = [[v[0], v[1], float(L.ground(v[1], v[-1])) + 1.0, v[-1]] for v in voice
 # Where people stand: x, z, which way they face, and how far the floor is above the land.
 spot = lambda kit, i, a, b: (STAND[kit][0][i] @ np.float32([a, 0, b, 1]))[[0, 2]].tolist()
 people = {
-    "smith": [*spot("smithy", 0, -0.2, 0.80), 0.0, 0.0], "swordmaster": [-18.6, 424.6, float(np.arctan2(-21 + 18.6, 427.5 - 424.6)), 0.0],
+    "smith": [*spot("smithy", 0, -0.2, 0.80), 0.0, 0.0], "swordmaster": [town.RING[0], town.RING[1] + 0.9, np.pi, 0.0],
     "innkeeper": [*spot("inn", 0, -2.1, 6.3), 0.15, 0.0], "farmer": [-100.6, 470.4, 1.1, 0.0], "maid": [-74.2, 390.6, 0.6, 0.0],
 }
 maid = [(-74.2, 390.6), (-73.5, 385.5), (-68.0, 383.5), (-59.0, 387.5), (-50.5, 393.0), (-49.5, 402.0), (-57.0, 412.0), (-66.5, 418.0), (-70.5, 436.0), (-71.5, 449.0)]
 stone = where["runestone"][0]
 tower = STAND["church"][0][0] @ np.float32([-9.0, 24.0, 0, 1])
+# The sword that can be taken stands in the empty place in the rack, point down.
+c, s = np.cos(-0.13), np.sin(-0.13)
+slot = np.float32([[-1, 0, 0, -0.14], [0, -c, -s, 0.075 + 0.885 * c], [0, -s, c, 0.135 + 0.885 * s], [0, 0, 0, 1]])
+slot = STAND["rack"][0][0][:3] @ slot
+ring = [town.RING[0], float(L.ground(*town.RING[:2])), town.RING[1], town.RING[2]]
 f.save(
+    sword=slot.tolist(), ring=ring, dummies=[[t[1], float(L.ground(t[1], t[2])), t[2]] for t in town.THINGS if t[0] == "dummy"],
     smoke=smoke, motes=motes, voices=voices, people=people, maid=maid, runestone=stone[:3].tolist(), tower=tower.tolist(), cx=L.CX, cz=L.CZ, chunk=C, wheel=[town.MILL_WHEEL[0], float(L.water(town.MILL_WHEEL[1])) + 1.15 + 0.9, town.MILL_WHEEL[1]], start=[L.START[0], float(L.ground(*L.START)), L.START[1]], sun=SUN.tolist(),
     small=SMALL, tall=TALL, big=BIG, broad=BROAD, mean=np.array(mean).tolist(), doing=DOING,
 )

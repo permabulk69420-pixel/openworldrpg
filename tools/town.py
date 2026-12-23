@@ -63,9 +63,11 @@ THINGS = [
     ("scarecrow", -170, 520, 0.4), ("scarecrow", 128, 292, 2.4), ("scarecrow", -184, 368, 1.0), ("grindstone", -36.5, 392, 0.6), ("ladder", 91.4, 439, N + 0.22),
     ("crystal", -124, 333, 0.4), ("crystal", -146, 334, 2.0), ("crystal", -141, 322, 4.0), ("crystal", 6, 250, 1.0), ("wardpost", -46.6, 250.5, 1.2), ("wardpost", -39.6, 253, 4.4), ("wardpost", -140, 356, 0.5), ("wardpost", -131.5, 353.5, 0.3), ("wardpost", -58, 604, N), ("wardpost", -40, 603, N),
     # the practice yard by the smithy
-    ("dummy", -26, 425, N), ("dummy", -21, 427.5, N + 0.4), ("dummy", -15, 426, N - 0.3), ("rack", -30.6, 421, E), ("target", -9.5, 430.5, W + 0.35), ("target", -9.2, 427, W + 0.1), ("bench", -28.5, 417.3, S), ("barrel", -12.5, 417.6, 0),
+    ("dummy", -15.6, 419.8, N), ("dummy", -11.6, 421.6, N + 0.4), ("dummy", -14.6, 424.0, N - 0.3), ("rack", -28.6, 418.3, 2.5), ("target", -9.5, 430.5, W + 0.35), ("target", -9.2, 427, W + 0.1), ("bench", -30.75, 425.6, E), ("barrel", -31.2, 418.6, 0),
 ]
 YARD = [(-32, 415.5), (-7, 416), (-6.5, 433), (-32.5, 432)]
+RING = (-25.3, 424.9, 4.4)  # the sparring ring in it: its middle and how far it is to the rail. It is open to the north
+RING_BENCHES = [(-25.0, 430.45, S), (-21.3, 429.0, S + 0.78), (-19.75, 425.2, E)]
 CHURCHYARD = [(-140, 370), (-101, 371), (-99, 401), (-138, 407)]
 MILL_WHEEL = (14.6 - 5.2, 352.0)  # its axle, 0.9 m above the mill's floor
 CHURCHYARD_GATE = (-113, 404.6)

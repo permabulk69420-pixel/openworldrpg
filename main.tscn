@@ -12,6 +12,7 @@
 
 [ext_resource type="Script" path="res://world/voices.gd" id="9"]
 [ext_resource type="Script" path="res://people/people.gd" id="10"]
+[ext_resource type="Script" path="res://combat/combat.gd" id="11"]
 
 [sub_resource type="ShaderMaterial" id="SkyPaint"]
 shader = ExtResource("5")
@@ -93,3 +94,10 @@ pose = &"grip"
 
 [node name="Hands" type="Node3D" parent="Player/Origin"]
 script = ExtResource("3")
+
+[node name="Combat" type="Node3D" parent="." node_paths=PackedStringArray("world", "hands", "head", "people")]
+script = ExtResource("11")
+world = NodePath("../World")
+hands = NodePath("../Player/Origin/Hands")
+head = NodePath("../Player/Origin/Head")
+people = NodePath("../People")
