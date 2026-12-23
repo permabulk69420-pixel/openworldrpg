@@ -35,7 +35,7 @@ shaders/enabled=true
 
 sun_way={
 "type": "vec3",
-"value": Vector3(-0.667, 0.629, 0.4)
+"value": Vector3(-0.7916, 0.6089, -0.0507)
 }
 sun_light={
 "type": "vec3",

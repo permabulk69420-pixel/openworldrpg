@@ -1,21 +1,9 @@
-"""Stacks the ground layers for the shader, makes the ripple map, and sets how textures are imported."""
+"""Makes the ripple map and sets how textures are imported."""
 
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
-
-LAYERS = ("needles", "moss", "grass", "path", "pebbles", "rock")
-
-
-def stack(kind, out):
-    ims = [Image.open(f"art/ground/{i}_{n}_{kind}.png") for i, n in enumerate(LAYERS)]
-    mode = "RGBA" if kind == "albedo" else "RGB"
-    sheet = Image.new(mode, (1024, 1024 * len(ims)))
-    for i, im in enumerate(ims):
-        sheet.paste(im.convert(mode).resize((1024, 1024)), (0, 1024 * i))
-    sheet.save(out)
-
 
 def ripple():
     """Small waves that tile, as a normal map."""
@@ -28,6 +16,20 @@ def ripple():
     rgb = np.dstack([gx * k, gy * k, np.zeros_like(h)]).clip(-1, 1) * 0.5 + 0.5
     rgb[..., 2] = 1
     Image.fromarray((rgb * 255).astype(np.uint8)).save("art/ripple.png")
+
+
+def puff():
+    """One billow of smoke."""
+    n = 128
+    rng = np.random.default_rng(9)
+    f = np.hypot(*np.meshgrid(np.fft.fftfreq(n) * n, np.fft.fftfreq(n) * n))
+    h = np.fft.ifft2(np.fft.fft2(rng.normal(size=(n, n))) / (f + 1.6) ** 1.7).real
+    h = (h - h.min()) / np.ptp(h)
+    a = (np.arange(n) + 0.5) / n * 2 - 1
+    r = np.hypot(*np.meshgrid(a, a)) + (h - 0.5) * 0.75
+    k = np.clip((1 - r / 0.9) / 0.75, 0, 1)
+    edge = np.clip((1 - np.hypot(*np.meshgrid(a, a))) * 6, 0, 1)
+    Image.fromarray((k * k * (3 - 2 * k) * (0.6 + 0.4 * h) * edge * 255).astype(np.uint8)).save("art/puff.png")
 
 
 FLAT = """[remap]
@@ -62,16 +64,18 @@ source_file="res://{path}"
 compress/mode=2
 compress/high_quality=false
 mipmaps/generate=true
-slices/horizontal=1
-slices/vertical=6
+slices/horizontal=4
+slices/vertical={high}
 """
 
 
 def settings():
-    for f in [*Path("art").glob("*.png"), *Path("art").glob("*.jpg"), *Path("world/far").glob("*.png")]:
+    for f in [*Path("art").glob("*.png"), *Path("art").glob("*.jpg"), *Path("art").glob("*.webp"), *Path("world/far").glob("*.png")]:
         i = f.with_name(f.name + ".import")
-        if f.stem.startswith("ground_"):
-            want = STACK.format(path=f)
+        if f.stem == "painted":
+            continue
+        if f.stem.startswith(("ground_", "town_")):
+            want = STACK.format(path=f, high=3 if f.stem.startswith("ground_") else 4)
         else:
             raw = f.parent.name == "far" or f.stem == "ripple"
             want = FLAT.format(path=f, mode=0 if raw else 2, mips="false" if f.stem == "sky" else "true", border="false" if f.stem.startswith("far_") else "true")
@@ -82,7 +86,6 @@ def settings():
 
 
 if __name__ == "__main__":
-    stack("albedo", "art/ground_paint.png")
-    stack("normal", "art/ground_relief.png")
     ripple()
+    puff()
     settings()

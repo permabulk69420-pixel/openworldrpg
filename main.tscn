@@ -10,6 +10,8 @@
 [ext_resource type="AudioStream" path="res://world/sound/forest.ogg" id="7"]
 [ext_resource type="AudioStream" path="res://world/sound/brook.ogg" id="8"]
 
+[ext_resource type="Script" path="res://world/voices.gd" id="9"]
+
 [sub_resource type="ShaderMaterial" id="SkyPaint"]
 shader = ExtResource("5")
 shader_parameter/picture = ExtResource("6")
@@ -43,6 +45,9 @@ volume_db = -6.0
 unit_size = 5.0
 max_distance = 60.0
 autoplay = true
+
+[node name="Voices" type="Node3D" parent="World"]
+script = ExtResource("9")
 
 [node name="Forest" type="AudioStreamPlayer" parent="."]
 stream = ExtResource("7")

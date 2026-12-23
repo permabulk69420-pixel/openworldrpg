@@ -1,0 +1,17 @@
+Broadleaf trees, hedge, crops and flowers (tools/leaves.py, tools/green.py). All CC0.
+
+ambientCG (https://ambientcg.com), 1K-JPG leaf sets:
+  LeafSet023, LeafSet004  linden
+  LeafSet016              oak, hawthorn
+  LeafSet014              birch
+  LeafSet003              apple, kitchen herbs
+  LeafSet020              willow
+  LeafSet009              hazel, cabbage
+  LeafSet001              nettle, kitchen herbs
+
+Poly Haven (https://polyhaven.com):
+  grass_medium_02         grass, straw, reed blades
+  dandelion_01            meadow flower foliage
+  tree_bark_03            bark_oak
+
+Drawn by the script: wheat ears, grass seed heads, flower heads, apples, bulrushes, birch bark.

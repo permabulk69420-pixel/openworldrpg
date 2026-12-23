@@ -1,0 +1,30 @@
+{
+ "rows": [
+  {
+   "kit": "linden",
+   "height_m": 30.497,
+   "width_m": 15.248
+  },
+  {
+   "kit": "oak",
+   "height_m": 26.35,
+   "width_m": 13.175
+  },
+  {
+   "kit": "birch",
+   "height_m": 14.193,
+   "width_m": 7.096
+  },
+  {
+   "kit": "willow",
+   "height_m": 22.465,
+   "width_m": 11.233
+  }
+ ],
+ "cell_px": [
+  256,
+  512
+ ],
+ "columns": 8,
+ "views": "column k is seen by a viewer standing in direction (sin(k*45), 0, cos(k*45)) from the trunk (glTF axes, +Y up), looking back at it: column 0 from +Z looking to -Z, column 2 from +X looking to -X. Image right is the viewer's right."
+}

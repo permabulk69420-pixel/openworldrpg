@@ -186,4 +186,66 @@ void sky(int n, const float *points, float lift, float reach, int samples, float
         out[i] = float(seen) / samples;
     }
 }
+
+// How much of what lies in front of a surface is open: upwards as far as `reach`, and downwards only close by.
+void facing(int n, const float *points, const float *normals, float reach, float near, int samples, float *out) {
+#pragma omp parallel for schedule(dynamic, 1024)
+    for (int i = 0; i < n; i++) {
+        RTCOccludedArguments args;
+        rtcInitOccludedArguments(&args);
+        const float *m = normals + i * 3, *p = points + i * 3;
+        float a[3], b[3], l;
+        if (std::fabs(m[1]) < .9f) a[0] = m[2], a[1] = 0, a[2] = -m[0];
+        else a[0] = 0, a[1] = -m[2], a[2] = m[1];
+        l = std::sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
+        a[0] /= l, a[1] /= l, a[2] /= l;
+        b[0] = m[1] * a[2] - m[2] * a[1], b[1] = m[2] * a[0] - m[0] * a[2], b[2] = m[0] * a[1] - m[1] * a[0];
+        uint32_t k = mix(i * 2654435761u + 11);
+        float seen = 0;
+        for (int j = 0; j < samples; j++) {
+            float r = std::sqrt((j + .5f) / samples), t = 2.39996f * j + k * 1.4629e-9f;
+            float u = r * std::cos(t), v = r * std::sin(t), w = std::sqrt(std::max(.0004f, 1 - r * r));
+            RTCRay ray;
+            ray.org_x = p[0], ray.org_y = p[1], ray.org_z = p[2];
+            ray.dir_x = m[0] * w + a[0] * u + b[0] * v, ray.dir_y = m[1] * w + a[1] * u + b[1] * v, ray.dir_z = m[2] * w + a[2] * u + b[2] * v;
+            ray.tnear = .004f, ray.tfar = ray.dir_y > 0 ? reach : near, ray.time = 0, ray.mask = -1, ray.id = 0, ray.flags = 0;
+            rtcOccluded1(world.scene, &ray, &args);
+            seen += ray.tfar >= 0;
+        }
+        out[i] = seen / samples;
+    }
+}
+
+// Which spot of a surface each texel of its light map shows. `uv` is in texels, three corners a triangle. Texels just
+// outside a triangle take its nearest edge, so that light does not bleed in at the seams.
+void texels(int tris, const float *uv, const float *pos, const float *nor, int w, int h, float *at, float *up, float *off) {
+    for (int i = 0; i < w * h; i++) off[i] = 1e9f;
+    for (int t = 0; t < tris; t++) {
+        const float *u = uv + t * 6, *p = pos + t * 9, *n = nor + t * 9;
+        float x0 = std::min({u[0], u[2], u[4]}), x1 = std::max({u[0], u[2], u[4]}), y0 = std::min({u[1], u[3], u[5]}), y1 = std::max({u[1], u[3], u[5]});
+        const float R = 1.6f;
+        for (int y = std::max(0, int(y0 - R)); y <= std::min(h - 1, int(y1 + R)); y++)
+            for (int x = std::max(0, int(x0 - R)); x <= std::min(w - 1, int(x1 + R)); x++) {
+                float q[2] = {x + .5f, y + .5f}, best = 1e9f, c[3] = {1, 0, 0};
+                float d = (u[2] - u[0]) * (u[5] - u[1]) - (u[4] - u[0]) * (u[3] - u[1]);
+                if (std::fabs(d) > 1e-9f) {
+                    float b1 = ((q[0] - u[0]) * (u[5] - u[1]) - (u[4] - u[0]) * (q[1] - u[1])) / d;
+                    float b2 = ((u[2] - u[0]) * (q[1] - u[1]) - (q[0] - u[0]) * (u[3] - u[1])) / d;
+                    if (b1 >= 0 && b2 >= 0 && b1 + b2 <= 1) best = 0, c[0] = 1 - b1 - b2, c[1] = b1, c[2] = b2;
+                }
+                if (best > 0)
+                    for (int e = 0; e < 3; e++) {
+                        const float *a = u + e * 2, *b = u + (e + 1) % 3 * 2;
+                        float ex = b[0] - a[0], ey = b[1] - a[1], s = ((q[0] - a[0]) * ex + (q[1] - a[1]) * ey) / std::max(1e-9f, ex * ex + ey * ey);
+                        s = std::min(1.f, std::max(0.f, s));
+                        float dx = a[0] + ex * s - q[0], dy = a[1] + ey * s - q[1], l = std::sqrt(dx * dx + dy * dy);
+                        if (l < best) best = l, c[e] = 1 - s, c[(e + 1) % 3] = s, c[(e + 2) % 3] = 0;
+                    }
+                int k = y * w + x;
+                if (best > R || best >= off[k]) continue;
+                off[k] = best;
+                for (int j = 0; j < 3; j++) at[k * 3 + j] = p[j] * c[0] + p[3 + j] * c[1] + p[6 + j] * c[2], up[k * 3 + j] = n[j] * c[0] + n[3 + j] * c[1] + n[6 + j] * c[2];
+            }
+    }
+}
 }

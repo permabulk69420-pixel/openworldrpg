@@ -1,0 +1,155 @@
+"""Builds the townspeople: body, clothes and gear, one texture atlas each, rig and clips, GLB.
+
+  python3 bl.py - tools/people.py [name ...] [--quick]     (no names: everyone)
+  python3 bl.py - tools/people_check.py name ...           (renders of the exported files)
+
+Source assets (MakeHuman CC0 data, Poly Haven CC0 textures) are fetched into $PEOPLE_DATA once."""
+import os, sys, time
+import numpy as np, bpy, bmesh
+from mathutils import Vector
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import people_mh as MH
+import people_geo as G
+import people_bake as B
+import people_anim as A
+from people_wear import Person
+import people_cast
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = os.path.join(ROOT, "people")
+
+
+def finish(p, quick=False):
+    """Unwrap, bake, rig, animate and export one person."""
+    t0 = time.time()
+    name = p.name
+    arm_body = p.body
+    main = [x for x in p.parts if x.mat == 0]
+    hair = [x for x in p.parts if x.mat == 1]
+    size = p.size if not quick else 1024
+    B.unwrap(main, size)
+    if hair:
+        B.unwrap(hair, 512, 4)
+    highs = list({id(x.high): x.high for x in p.parts}.values())
+    occ_parts = [(x.V, x.F) for x in main]
+    B.occlusion(highs, G.join(*occ_parts), rays=16 if quick else 32)
+    print("occlusion", round(time.time() - t0, 1))
+    used = B.bake(main, size, os.path.join(OUT, name + "_albedo.jpg"), os.path.join(OUT, name + "_normal.jpg"))
+    print("bake", round(time.time() - t0, 1), "atlas used %.0f%%" % (used * 100))
+    if hair:
+        B.bake_alpha(hair, 512, os.path.join(OUT, name + "_hair.png"))
+
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    rig = A.Rig(arm_body)
+    rig.grips = p.grips
+    arm = A.make_armature(arm_body, name)
+    mats = []
+    for mname in [name] + ([name + "_hair"] if hair else []):
+        m = bpy.data.materials.new(mname)
+        m.use_backface_culling = True
+        mats.append(m)
+    lod0 = assemble(p, name + "_LOD0", p.parts, mats, arm)
+    ntri = len(lod0.data.polygons)
+    lod1 = lod_down(lod0, name + "_LOD1", p, mats, arm)
+    print("tris", ntri, len(lod1.data.polygons), "bones", len(arm.data.bones))
+    A.bake_clips(arm, rig, p.clips)
+    bpy.context.scene.render.fps = A.FPS
+    bpy.ops.export_scene.gltf(
+        filepath=os.path.join(OUT, name + ".glb"), export_format="GLB", export_yup=True,
+        export_image_format="NONE", export_materials="EXPORT", export_texcoords=True, export_normals=True,
+        export_tangents=False, export_vertex_color="ACTIVE", export_all_vertex_colors=True,
+        export_active_vertex_color_when_no_material=True, export_animations=True,
+        export_animation_mode="ACTIONS", export_force_sampling=True, export_frame_range=False,
+        export_skins=True, export_influence_nb=4, export_apply=False, export_optimize_animation_size=True,
+        export_anim_single_armature=True, export_def_bones=False, export_morph=False)
+    print("exported", name, round(time.time() - t0, 1), "s")
+
+
+def assemble(p, oname, parts, mats, arm, simple=False):
+    V, F, UV, W, AO, MI = [], [], [], [], [], []
+    o = 0
+    for x in parts:
+        V.append(x.V)
+        _, _, ao, _ = x.high.lookup(x.V)
+        AO.append(ao)
+        W.append(x.W)
+        for f, uv in zip(x.F, x.UV):
+            F.append([i + o for i in f])
+            UV.append(uv)
+            MI.append(x.mat)
+        o += len(x.V)
+    V, W, AO = np.vstack(V), np.vstack(W), np.concatenate(AO)
+    me = G.to_mesh(V, F, oname)
+    lay = me.uv_layers.new(name="UVMap")
+    for poly, uv in zip(me.polygons, UV):
+        for k, li in enumerate(poly.loop_indices):
+            lay.data[li].uv = tuple(uv[k])
+    col = me.color_attributes.new("Color", "BYTE_COLOR", "POINT")
+    for i, a in enumerate(np.clip(AO, 0.15, 1)):
+        col.data[i].color = (a, a, a, 1)
+    me.color_attributes.active_color_index = 0
+    me.color_attributes.render_color_index = 0
+    for m in mats:
+        me.materials.append(m)
+    for poly, mi in zip(me.polygons, MI):
+        poly.material_index = mi
+        poly.use_smooth = True
+    ob = bpy.data.objects.new(oname, me)
+    bpy.context.scene.collection.objects.link(ob)
+    # four weights a vertex
+    bones = p.body.bones
+    groups = [ob.vertex_groups.new(name=b) for b in bones]
+    for i in range(len(V)):
+        top = np.argsort(-W[i])[:4]
+        w = W[i, top]
+        w = np.where(w < 0.01, 0, w)
+        if w.sum() <= 0:
+            top, w = np.array([0]), np.array([1.0])
+        w = w / w.sum()
+        for j, x in zip(top, w):
+            if x > 0:
+                groups[j].add([i], float(x), "REPLACE")
+    ob.parent = arm
+    mod = ob.modifiers.new("skin", "ARMATURE")
+    mod.object = arm
+    return ob
+
+
+def lod_down(lod0, name, p, mats, arm, target=2600):
+    ob = lod0.copy()
+    ob.data = lod0.data.copy()
+    ob.name = name
+    ob.data.name = name + "_src"
+    bpy.context.scene.collection.objects.link(ob)
+    ob.modifiers.clear()
+    n = len(ob.data.polygons)
+    m = ob.modifiers.new("d", "DECIMATE")
+    m.ratio = target / n
+    m.use_collapse_triangulate = True
+    dg = bpy.context.evaluated_depsgraph_get()
+    me = bpy.data.meshes.new_from_object(ob.evaluated_get(dg), preserve_all_data_layers=True, depsgraph=dg)
+    me.name = name
+    ob.modifiers.clear()
+    ob.data = me
+    ob.parent = arm
+    mod = ob.modifiers.new("skin", "ARMATURE")
+    mod.object = arm
+    bpy.context.view_layer.objects.active = ob
+    bpy.ops.object.vertex_group_limit_total(group_select_mode="ALL", limit=4)
+    bpy.ops.object.vertex_group_normalize_all(lock_active=False)
+    return ob
+
+
+if __name__ == "__main__":
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    quick = "--quick" in sys.argv
+    MH.fetch()
+    os.makedirs(OUT, exist_ok=True)
+    for who in args or people_cast.ORDER:
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        t = time.time()
+        base = MH.Base()
+        person = getattr(people_cast, who)(base)
+        print("built", who, round(time.time() - t, 1), {x.name: len(G.tris_of(x.F)) for x in person.parts})
+        finish(person, quick)

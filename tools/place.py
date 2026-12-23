@@ -1,17 +1,53 @@
-"""Where every tree, rock and plant stands. Each kit gets rows of x, y, z, yaw, scale, lean x, lean z, phase."""
+"""Where every tree, rock and plant stands. Each kit gets rows of x, y, z, yaw, scale, lean x, lean z,
+phase, and how much it is stretched along its length."""
 
+import hashlib
+from pathlib import Path
+
+import cv2
 import numpy as np
 
 import land as L
+import town
 
 rng = np.random.default_rng(L.SEED)
 u = rng.uniform
-B = (-L.HALF, -L.HALF, L.HALF, L.HALF)
+B = (L.X0, L.Z0, L.X1, L.Z1)
 
 
-def banks(x, z):
+def drawn(f, step=0.5):
+    """The same function of place, worked out once on a grid over the whole world and read off that."""
+    size = (int((L.Z1 - L.Z0) / step) + 41, int((L.X1 - L.X0) / step) + 41)
+    grid = []
+
+    def read(x, z):
+        if not grid:
+            a, b = L.X0 + (np.arange(size[1]) - 20) * step, L.Z0 + (np.arange(size[0]) - 20) * step
+            grid.append(np.asarray(f(*np.meshgrid(a, b)), np.float32))
+        x, z = np.broadcast_arrays(np.asarray(x, float), np.asarray(z, float))
+        u, v = ((x - L.X0) / step + 20).astype(np.float32).ravel(), ((z - L.Z0) / step + 20).astype(np.float32).ravel()
+        out = [cv2.remap(grid[0], u[i : i + 30000].reshape(-1, 1), v[i : i + 30000].reshape(-1, 1), cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE).ravel() for i in range(0, u.size, 30000)]
+        return np.concatenate(out).reshape(x.shape).astype(float) if out else np.zeros(x.shape)
+
+    return read
+
+
+def _worn(x, z):
+    """How much of the ground is bare earth, stone or straw."""
+    w = L.layers(x, z)
+    return w[..., [L.LAYERS.index(k) for k in ("mud", "dirt", "cobble", "soil", "straw", "path", "pebbles")]].sum(-1)
+
+
+def _banks(x, z):
     d, along = L.near_stream(x, z)
     return d - L.width(along)
+
+
+banks = drawn(_banks)
+near_path = drawn(L.near_path)
+clearing = drawn(L.clearing)
+open_land = drawn(town.open_land)
+worn = drawn(_worn)
 
 
 def rows(p, scale, sink=0.0, tilt=0.0, yaw=None):
@@ -23,13 +59,12 @@ def rows(p, scale, sink=0.0, tilt=0.0, yaw=None):
     gz = (L.ground(x, z + e) - L.ground(x, z - e)) / (2 * e)
     s = scale(n) if callable(scale) else np.full(n, scale)
     a = u(0, 2 * np.pi, n) if yaw is None else yaw
-    return np.c_[x, L.ground(x, z) - sink * s, z, a, s, gx * tilt, gz * tilt, u(0, 1, n)]
+    return np.c_[x, L.ground(x, z) - sink * s, z, a, s, gx * tilt, gz * tilt, u(0, 1, n), np.ones(n)]
 
 
 def grid(gap, keep):
     """Quick jittered grid for the small things."""
-    a = np.arange(-L.HALF + gap / 2, L.HALF, gap)
-    x, z = np.meshgrid(a, a)
+    x, z = np.meshgrid(np.arange(L.X0 + gap / 2, L.X1, gap), np.arange(L.Z0 + gap / 2, L.Z1, gap))
     x, z = x.ravel() + u(-0.48, 0.48, x.size) * gap, z.ravel() + u(-0.48, 0.48, z.size) * gap
     k = rng.random(x.size) < keep(x, z)
     return np.c_[x[k], z[k]]
@@ -45,15 +80,21 @@ def away(p, others, gap):
     return p[d > gap]
 
 
+def tame(x, z):
+    """1 on the town's land: fields, streets and all between them."""
+    return L.smooth(0.25, 0.75, open_land(x, z))
+
+
 def everything():
     out = {}
+    wild = lambda f: lambda x, z: f(x, z) * (1 - tame(x, z))
 
     # --- trees
     def wood(x, z):
-        return (1 - L.clearing(x, z)) * (banks(x, z) > 1.9) * (L.near_path(x, z) > 2.0) * (L.slope(x, z) < 0.85)
+        return (1 - clearing(x, z)) * (banks(x, z) > 1.9) * (near_path(x, z) > 2.0) * (L.slope(x, z) < 0.85)
 
     gap = lambda x, z: 5.3 + 2.2 * L.fbm(x, z, 26, 2, 120).clip(-0.6, 1)
-    p = L.scatter(rng, gap, B, wood, tries=75000)
+    p = L.scatter(rng, gap, B, wild(wood), tries=130000)
     dry = L.smooth(-0.25, 0.45, 0.5 * L.fbm(p[:, 0], p[:, 1], 85, 3, 130) + (banks(*p.T) - 45) / 160)
     pick = rng.random(len(p))
     pine = rng.random(len(p)) < 0.06 + 0.6 * dry
@@ -62,41 +103,41 @@ def everything():
     for k in ("fir_a", "fir_b", "pine_a", "pine_b", "snag_a"):
         out[k] = rows(p[kinds == k], lambda n: u(0.78, 1.16, n), 0.05)
     big = np.concatenate([out[k] for k in ("fir_a", "fir_b", "pine_a", "pine_b", "snag_a")])
-    edge = lambda x, z: 0.10 + 0.55 * L.smooth(0.05, 0.4, L.clearing(x, z)) * (1 - L.smooth(0.5, 0.9, L.clearing(x, z)))
-    dryfoot = lambda x, z, d=1.2, w=1.3: (banks(x, z) > d) * (L.near_path(x, z) > w)
-    young = lambda size: lambda x, z: edge(x, z) * size * dryfoot(x, z) * (L.slope(x, z) < 0.8) * L.smooth(-0.2, 0.5, L.fbm(x, z, 19, 2, 140))
-    s = away(L.scatter(rng, 3.4, B, young(1.0), tries=30000), big, 1.9)
+    edge = lambda x, z: 0.10 + 0.55 * L.smooth(0.05, 0.4, clearing(x, z)) * (1 - L.smooth(0.5, 0.9, clearing(x, z)))
+    dryfoot = lambda x, z, d=1.2, w=1.3: (banks(x, z) > d) * (near_path(x, z) > w)
+    young = lambda size: lambda x, z: (1 - tame(x, z)) * edge(x, z) * size * dryfoot(x, z) * (L.slope(x, z) < 0.8) * L.smooth(-0.2, 0.5, L.fbm(x, z, 19, 2, 140))
+    s = away(L.scatter(rng, 3.4, B, young(1.0), tries=90000), big, 1.9)
     out["sapling_a"] = rows(s, lambda n: u(0.6, 1.25, n), 0.03)
-    s = away(L.scatter(rng, 1.7, B, young(0.9), tries=40000), np.concatenate([big, out["sapling_a"]]), 1.2)
+    s = away(L.scatter(rng, 1.7, B, young(0.9), tries=120000), np.concatenate([big, out["sapling_a"]]), 1.2)
     out["sapling_b"] = rows(s, lambda n: u(0.55, 1.3, n), 0.02)
 
     # --- rock
-    rocky = lambda x, z: 0.10 + 0.9 * L.smooth(0.05, 0.6, L.fbm(x, z, 44, 3, 17)) * L.smooth(30, 70, banks(x, z)) + 0.55 * np.exp(-(((banks(x, z) - 2.2) / 2.6) ** 2)) * L.smooth(0.0, 0.45, L.noise(x, z, 31, 150))
-    free = lambda x, z, w: (L.near_path(x, z) > w) * (np.hypot(x - L.START[0], z - L.START[1]) > 5)
+    rocky = lambda x, z: (1 - 0.93 * tame(x, z)) * (np.minimum.reduce([town.at(k, x, z) for k in ("street", "house", "garden", "yard", "churchyard", "green", "wheat", "soil")]) > 4) * (0.10 + 0.9 * L.smooth(0.05, 0.6, L.fbm(x, z, 44, 3, 17)) * L.smooth(30, 70, banks(x, z)) + 0.55 * np.exp(-(((banks(x, z) - 2.2) / 2.6) ** 2)) * L.smooth(0.0, 0.45, L.noise(x, z, 31, 150)))
+    free = lambda x, z, w: (near_path(x, z) > w) * (np.hypot(x - L.GLADE[0], z - L.GLADE[1]) > 5)
     keepout = big
     for name, gap, n, w, size, sink in (
-        ("boulder_c", 15, 2600, 3.6, (0.8, 1.3), 0.25),
-        ("boulder_a", 9, 5200, 2.8, (0.7, 1.3), 0.2),
-        ("boulder_b", 6, 9000, 2.0, (0.6, 1.3), 0.15),
+        ("boulder_c", 15, 4500, 3.6, (0.8, 1.3), 0.25),
+        ("boulder_a", 9, 9000, 2.8, (0.7, 1.3), 0.2),
+        ("boulder_b", 6, 15000, 2.0, (0.6, 1.3), 0.15),
     ):
         s = away(L.scatter(rng, gap, B, lambda x, z: 0.55 * rocky(x, z) * free(x, z, w), tries=n), keepout, 1.0 + w * 0.45)
         out[name] = rows(s, lambda k: u(*size, k), sink, 0.75)
         keepout = np.concatenate([keepout, out[name]])
-    s = away(grid(3.1, lambda x, z: 0.42 * rocky(x, z) * (L.near_path(x, z) > 0.9)), keepout, 1.1)
+    s = away(grid(3.1, lambda x, z: 0.42 * rocky(x, z) * (near_path(x, z) > 0.9)), keepout, 1.1)
     k = rng.random(len(s)) < 0.45
     out["rock_a"], out["rock_b"] = rows(s[k], lambda n: u(0.6, 1.35, n), 0.05, 0.8), rows(s[~k], lambda n: u(0.55, 1.4, n), 0.03, 0.8)
-    s = grid(2.0, lambda x, z: 0.5 * np.exp(-((banks(x, z) / 1.3) ** 2)) + 0.05 * np.exp(-((L.near_path(x, z) - 1.1) ** 2) / 0.3) + 0.03 * rocky(x, z))
+    s = grid(2.0, lambda x, z: 0.5 * np.exp(-((banks(x, z) / 1.3) ** 2)) + 0.05 * np.exp(-((near_path(x, z) - 1.1) ** 2) / 0.3) + 0.03 * rocky(x, z))
     out["stones"] = rows(s, lambda n: u(0.6, 1.3, n), 0.0, 1.0)
 
     # --- dead wood
-    under = lambda x, z: (1 - 0.7 * L.clearing(x, z)) * dryfoot(x, z, 1.5, 3.4) * (L.slope(x, z) < 0.55)
+    under = lambda x, z: (1 - tame(x, z)) * (1 - 0.7 * clearing(x, z)) * dryfoot(x, z, 1.5, 3.4) * (L.slope(x, z) < 0.55)
     s = away(L.scatter(rng, 14, B, lambda x, z: 0.62 * under(x, z), tries=5200), keepout, 1.7)
     out["log_a"] = rows(s, lambda n: u(0.8, 1.2, n), 0.02, 1.0)
     s = away(L.scatter(rng, 11, B, lambda x, z: 0.5 * under(x, z), tries=7000), np.concatenate([keepout, out["log_a"]]), 2.4)
     out["log_b"] = rows(s, lambda n: u(0.7, 1.2, n), 0.04, 1.0)
-    s = away(L.scatter(rng, 12, B, lambda x, z: 0.5 * (banks(x, z) > 2) * (L.near_path(x, z) > 1.7), tries=6000), np.concatenate([keepout, out["log_a"], out["log_b"]]), 2.0)
+    s = away(L.scatter(rng, 12, B, lambda x, z: (1 - tame(x, z)) * 0.5 * (banks(x, z) > 2) * (near_path(x, z) > 1.7), tries=10000), np.concatenate([keepout, out["log_a"], out["log_b"]]), 2.0)
     out["stump"] = rows(s, lambda n: u(0.7, 1.25, n), 0.04, 0.6)
-    out["branches"] = rows(grid(4.2, lambda x, z: 0.28 * (1 - 0.8 * L.clearing(x, z)) * dryfoot(x, z, 1.0, 1.0)), lambda n: u(0.7, 1.3, n), 0.0, 1.0)
+    out["branches"] = rows(grid(4.2, lambda x, z: (1 - tame(x, z)) * 0.28 * (1 - 0.8 * clearing(x, z)) * dryfoot(x, z, 1.0, 1.0)), lambda n: u(0.7, 1.3, n), 0.0, 1.0)
     # Roots show round the feet of the biggest trees.
     feet = np.concatenate([out[k] for k in ("fir_a", "pine_a", "fir_b")])
     feet = feet[(feet[:, 4] > 0.92) & (rng.random(len(feet)) < 0.42)]
@@ -104,18 +145,259 @@ def everything():
 
     # --- undergrowth, in patches
     damp = lambda x, z: np.exp(-(((banks(x, z) - 7) / 16) ** 2))
-    ferny = lambda x, z: L.smooth(0.02, 0.5, L.fbm(x, z, 24, 3, 160) + 0.42 * damp(x, z)) * (1 - 0.85 * L.smooth(0.4, 0.8, L.clearing(x, z)))
-    ok = lambda x, z: dryfoot(x, z, 0.9, 0.95) * (L.slope(x, z) < 0.9)
+    ferny = lambda x, z: L.smooth(0.02, 0.5, L.fbm(x, z, 24, 3, 160) + 0.42 * damp(x, z)) * (1 - 0.85 * L.smooth(0.4, 0.8, clearing(x, z)))
+    ok = lambda x, z: (1 - tame(x, z)) * dryfoot(x, z, 0.9, 0.95) * (L.slope(x, z) < 0.9)
     s = grid(1.15, lambda x, z: 0.62 * ferny(x, z) * ok(x, z))
     k = rng.random(len(s)) < 0.55
     out["fern_a"], out["fern_b"] = rows(s[k], lambda n: u(1.05, 1.9, n), 0.02, 0.6), rows(s[~k], lambda n: u(0.9, 1.7, n), 0.02, 0.7)
-    berry = lambda x, z: L.smooth(0.12, 0.5, L.fbm(x, z, 31, 3, 170) + 0.18 * L.smooth(20, 80, banks(x, z))) * (1 - ferny(x, z)) * (1 - 0.6 * L.clearing(x, z))
+    berry = lambda x, z: L.smooth(0.12, 0.5, L.fbm(x, z, 31, 3, 170) + 0.18 * L.smooth(20, 80, banks(x, z))) * (1 - ferny(x, z)) * (1 - 0.6 * clearing(x, z))
     out["bush_a"] = rows(grid(0.95, lambda x, z: 0.55 * berry(x, z) * ok(x, z)), lambda n: u(0.6, 1.3, n), 0.02, 0.8)
-    open_ = lambda x, z: L.smooth(0.3, 0.75, L.clearing(x, z) + 0.35 * L.fbm(x, z, 7.5, 4, 90))
-    out["grass_a"] = rows(grid(0.40, lambda x, z: 0.85 * open_(x, z) * (banks(x, z) > 0.5) * (L.near_path(x, z) > 0.75)), lambda n: 0.42 + 0.75 * u(0, 1, n) ** 1.6, 0.01, 0.5)
-    out["grass_b"] = rows(grid(0.8, lambda x, z: (0.10 + 0.4 * L.smooth(0, 0.6, L.fbm(x, z, 12, 3, 180))) * (banks(x, z) > 0.4) * (L.near_path(x, z) > 0.55)), lambda n: u(0.6, 1.4, n), 0.01, 0.7)
+    open_ = lambda x, z: L.smooth(0.3, 0.75, clearing(x, z) + 0.35 * L.fbm(x, z, 7.5, 4, 90)) * (1 - tame(x, z))
+    path = lambda x, z, w: (near_path(x, z) > w) | (np.asarray(z) > 226)
+    out["grass_a"] = rows(grid(0.40, lambda x, z: 0.85 * open_(x, z) * (banks(x, z) > 0.5) * path(x, z, 0.75)), lambda n: 0.42 + 0.75 * u(0, 1, n) ** 1.6, 0.01, 0.5)
+    out["grass_b"] = rows(grid(0.8, lambda x, z: (1 - tame(x, z)) * (0.10 + 0.4 * L.smooth(0, 0.6, L.fbm(x, z, 12, 3, 180))) * (banks(x, z) > 0.4) * path(x, z, 0.55)), lambda n: u(0.6, 1.4, n), 0.01, 0.7)
     out["clover"] = rows(grid(0.75, lambda x, z: 0.5 * L.smooth(0.0, 0.5, L.fbm(x, z, 14, 3, 190) + 0.25 * damp(x, z)) * ok(x, z)), lambda n: u(0.7, 1.4, n), 0.0, 1.0)
-    return out
+    farmland(out)
+    return {k: v for k, v in out.items() if len(v)}
+
+
+def line(points, length=3.0):
+    """Places for lengths of fence or hedge set end to end along a line: x, z, yaw, stretch, rise."""
+    out = []
+    for (ax, az), (bx, bz) in zip(points, points[1:]):
+        span = np.hypot(bx - ax, bz - az)
+        n = max(1, round(span / length))
+        for i in range(n):
+            t0, t1 = i / n, (i + 1) / n
+            x0, z0, x1, z1 = ax + (bx - ax) * t0, az + (bz - az) * t0, ax + (bx - ax) * t1, az + (bz - az) * t1
+            out.append(((x0 + x1) / 2, (z0 + z1) / 2, np.arctan2(-(z1 - z0), x1 - x0), span / n / length, (L.ground(x1, z1) - L.ground(x0, z0)) / (span / n)))
+    return np.array(out, float).reshape(-1, 5)
+
+
+def lengths(l, sink=0.0):
+    """Rows for those: they lean along the line and stand straight across it."""
+    n = len(l)
+    run = np.c_[np.cos(l[:, 2]), -np.sin(l[:, 2])] * l[:, 4:5]
+    return np.c_[l[:, 0], L.ground(l[:, 0], l[:, 1]) - sink, l[:, 1], l[:, 2], np.ones(n), run, u(0, 1, n), l[:, 3]]
+
+
+def gap_in(points, side, t, wide):
+    """A closed ring of corners with an opening `wide` metres across in one side."""
+    p = [tuple(q) for q in points]
+    a, b = np.array(p[side]), np.array(p[(side + 1) % len(p)])
+    d = (b - a) / np.hypot(*(b - a))
+    m = a + (b - a) * t
+    ring = [tuple(m + d * wide / 2)] + [p[(side + 1 + i) % len(p)] for i in range(len(p))] + [tuple(m - d * wide / 2)]
+    return ring, m, np.arctan2(-d[1], d[0])
+
+
+def add(out, kit, r):
+    r = np.asarray(r, float)
+    if r.shape[1] < 9:
+        r = np.c_[r, np.ones(len(r))]
+    out[kit] = np.concatenate([out[kit], r]) if kit in out else r
+
+
+def farmland(out):
+    """Everything that is planted or fenced round the town."""
+    busy = lambda x, z: np.minimum.reduce([town.at("street", x, z) - 0.3, town.at("house", x, z) - 0.5, town.at("garden", x, z) - 0.2, town.at("yard", x, z), town.at("pond", x, z) - 0.6])
+    crops = lambda x, z: np.minimum.reduce([town.at("wheat", x, z), town.at("soil", x, z), town.at("stubble", x, z)])
+
+    # --- fences and hedges
+    for corners, (side, t), _ in town.PADDOCKS:
+        ring, m, yaw = gap_in(corners, side, t, 3.0)
+        l = line(ring)
+        broken = rng.random(len(l)) < 0.09
+        add(out, "fence_rail", lengths(l[~broken]))
+        add(out, "fence_rail_b", lengths(l[broken]))
+        gate = lengths(np.array([[m[0], m[1], yaw, 1.0, 0.0]]))
+        add(out, "gate_field" if rng.random() < 0.6 else "gate_open", gate)
+        end = np.array(ring[-1])
+        add(out, "fence_post", rows(end[None], 1.0, yaw=np.array([yaw])))
+    ring, _, _ = gap_in(town.YARD, 0, 0.36, 3.2)
+    add(out, "fence_rail", lengths(line(ring)))
+    ring, _, _ = gap_in([(x, z) for x, z in town.CHURCHYARD], 2, 0.36, 3.0)
+    add(out, "wall_dry", lengths(line(ring), 0.05))
+    beds = []
+    for corners, house, wattle in town.gardens():
+        ring, m, _ = gap_in(corners, 0, 0.5, 2.2)
+        # The side towards the house stays open where the house itself closes it.
+        add(out, "fence_wattle" if wattle else "fence_pale", lengths(line(ring[1:-1] if len(ring) > 5 else ring, 3.0)))
+        c = np.array(corners, float)
+        across, deep = c[1] - c[0], c[3] - c[0]
+        w, d = np.hypot(*across), np.hypot(*deep)
+        for i in range(int((w - 1.2) // 3.6)):
+            for j in range(int((d - 1.6) // 2.1)):
+                p = c[0] + across * ((1.9 + 3.6 * i + (w - 1.2) % 3.6 / 2) / w) + deep * ((1.9 + 2.1 * j) / d)
+                beds.append((*p, np.arctan2(-across[1], across[0]) + u(-0.03, 0.03), rng.random()))
+    beds = np.array(beds)
+    k = beds[:, 3] < 0.5
+    for kit, b in (("bed_a", beds[k]), ("bed_b", beds[~k])):
+        add(out, kit, rows(b[:, :2], 1.0, 0.0, 0.0, b[:, 2]))
+    # Cabbages in rows, herbs, and something tall at the back.
+    for x, z, yaw, q in beds:
+        c, s = np.cos(yaw), -np.sin(yaw)
+        kind = rng.choice(["cabbage", "herbs", "cabbage", "none"], p=[0.4, 0.3, 0.15, 0.15])
+        if kind == "cabbage":
+            g = np.array([(a, b) for a in np.arange(-1.2, 1.3, 0.48) for b in (-0.26, 0.26)]) + u(-0.05, 0.05, (12, 2))
+            p = np.c_[x + g[:, 0] * c - g[:, 1] * s, z + g[:, 0] * s + g[:, 1] * c]
+            add(out, "cabbage", rows(p, lambda n: u(0.7, 1.15, n), -0.22, 0.0))
+        elif kind == "herbs":
+            p = np.array([(x + a * c - b * s, z + a * s + b * c) for a in (-0.95, 0.0, 0.95) for b in (-0.28, 0.28)])
+            add(out, "herbs", rows(p, lambda n: u(0.8, 1.2, n), -0.2, 0.0, np.full(6, yaw)))
+    for points, kind in town.fronts():
+        add(out, kind, lengths(line(points)))
+    for way in town.HEDGES:
+        l = line(way)
+        l = l[(town.at("street", l[:, 0], l[:, 1]) > 2.2) & (rng.random(len(l)) > 0.05)]
+        add(out, "hedge", lengths(l, 0.05))
+
+    # --- trees
+    for kit, x, z, yaw, s in town.TREES:
+        add(out, kit, rows(np.array([[x, z]], float), s, 0.05, yaw=np.array([yaw])))
+    for corners, gap in town.ORCHARDS:
+        c = np.array(corners, float)
+        lo, hi = c.min(0), c.max(0)
+        gx, gz = np.meshgrid(np.arange(lo[0] + 2, hi[0], gap), np.arange(lo[1] + 2, hi[1], gap))
+        p = np.c_[gx.ravel(), gz.ravel()] + u(-0.7, 0.7, (gx.size, 2))
+        p = p[(town.at("orchard", p[:, 0], p[:, 1]) < -0.5) & (busy(p[:, 0], p[:, 1]) > 1.5) & (rng.random(len(p)) < 0.9)]
+        add(out, "apple", rows(p, lambda n: u(0.75, 1.15, n), 0.04))
+    # One or two by every home.
+    taken = [np.array([[t[1], t[2]] for t in town.TREES])]
+    for kit, x, z, yaw in town.BUILDINGS:
+        if not kit.startswith(("cottage", "farmhouse", "inn", "smithy", "stable")):
+            continue
+        for _ in range(rng.integers(1, 4)):
+            for _ in range(30):
+                a, r = u(0, 2 * np.pi), max(town.SIZES[kit]) + u(2.5, 8)
+                p = np.array([[x + r * np.cos(a), z + r * np.sin(a)]])
+                front = (p[0, 0] - x) * np.sin(yaw) + (p[0, 1] - z) * np.cos(yaw)
+                if busy(p[:, 0], p[:, 1])[0] < 2.2 or front > town.SIZES[kit][1] + 1 or crops(p[:, 0], p[:, 1])[0] < 1 or np.hypot(*(np.concatenate(taken) - p).T).min() < 7.5:
+                    continue
+                k = rng.choice(["apple", "birch", "linden", "oak"], p=[0.5, 0.25, 0.15, 0.10])
+                add(out, k, rows(p, {"apple": u(0.8, 1.15), "birch": u(0.7, 1.0), "linden": u(0.5, 0.75), "oak": u(0.55, 0.75)}[k], 0.05))
+                taken.append(p)
+                break
+    # Willows and birches along the stream, bushes at the edges of things.
+    s = L.scatter(rng, 13, (-60, 250, 80, 620), lambda x, z: 0.5 * np.exp(-(((banks(x, z) - 3.4) / 1.6) ** 2)) * tame(x, z) * (busy(x, z) > 3) * (z > 306) * (np.hypot(x - town.BRIDGE[0], z - town.BRIDGE[1]) > 14) * (np.hypot(x - 10, z - 352) > 13), tries=9000)
+    k = rng.random(len(s)) < 0.62
+    add(out, "willow", rows(s[k], lambda n: u(0.75, 1.15, n), 0.05))
+    add(out, "birch", rows(s[~k], lambda n: u(0.7, 1.05, n), 0.05))
+    verge = lambda x, z: np.exp(-(((np.minimum(np.abs(town.at("paddock", x, z)), np.abs(crops(x, z))) - 1.4) / 0.8) ** 2)) + 0.5 * np.exp(-(((open_land(x, z) - 0.6) / 0.25) ** 2))
+    s = L.scatter(rng, 7, B, lambda x, z: 0.10 * tame(x, z) * verge(x, z) * (busy(x, z) > 2.5) * (banks(x, z) > 1.5), tries=30000)
+    add(out, "bush_b", rows(s, lambda n: u(0.6, 1.35, n), 0.04, 0.5))
+    s = L.scatter(rng, 9, B, lambda x, z: 0.55 * L.smooth(0.05, 0.4, open_land(x, z)) * (1 - L.smooth(0.5, 0.95, open_land(x, z))) * (busy(x, z) > 4), tries=16000)
+    k = rng.random(len(s))
+    add(out, "birch", rows(s[k < 0.55], lambda n: u(0.6, 1.1, n), 0.05))
+    add(out, "oak", rows(s[k >= 0.55], lambda n: u(0.6, 1.0, n), 0.05))
+
+    # --- what covers the ground
+    dry = lambda x, z: tame(x, z) * (banks(x, z) > 0.7)
+    ready = lambda x, z: dry(x, z) * (busy(x, z) > 0.15) * (crops(x, z) > 0.25)
+    short = lambda x, z: town.at("graze", x, z, 0) * (town.at("paddock", x, z) < 0)
+    lush = lambda x, z: L.smooth(-0.35, 0.45, L.fbm(x, z, 21, 3, 95) + 0.35 * L.fbm(x, z, 6, 2, 220))
+    lane = lambda x, z: 1 - 0.8 * np.exp(-((np.maximum(busy(x, z), 0) / 1.6) ** 2))
+    green = lambda x, z: 1 - L.smooth(-0.5, 2.0, town.at("green", x, z))
+    # Not where feet and hooves have worn it to mud.
+    whole = lambda x, z: L.smooth(0.55, 0.25, worn(x, z))
+    long_ = lambda x, z: ready(x, z) * whole(x, z) * (1 - 0.93 * short(x, z)) * lane(x, z) * (1 - 0.92 * green(x, z)) * (0.25 + 0.75 * lush(x, z))
+    out["meadow"] = rows(grid(0.62, lambda x, z: 0.55 * long_(x, z)), lambda n: u(0.6, 1.15, n), 0.01, 0.4)
+    add(out, "grass_a", rows(grid(0.62, lambda x, z: 0.42 * long_(x, z)), lambda n: u(0.5, 1.0, n), 0.01, 0.5))
+    # Turf comes in pieces more than a metre wide.
+    out["turf"] = rows(grid(0.92, lambda x, z: 0.95 * ready(x, z) * whole(x, z) * (0.45 + 0.55 * lush(x, z))), lambda n: u(0.75, 1.15, n), 0.01, 0.9)
+    drift = lambda x, z, seed: L.smooth(0.12, 0.6, L.fbm(x, z, 15, 3, seed))
+    out["flowers_a"] = rows(grid(0.9, lambda x, z: 0.55 * long_(x, z) * drift(x, z, 230)), lambda n: u(0.7, 1.2, n), 0.01, 0.4)
+    out["flowers_b"] = rows(grid(0.9, lambda x, z: 0.40 * long_(x, z) * drift(x, z, 236) + 0.35 * dry(x, z) * np.exp(-(((crops(x, z) - 0.5) / 0.5) ** 2)) * (busy(x, z) > 0.2)), lambda n: u(0.7, 1.2, n), 0.01, 0.4)
+    # Wheat stands in the lines it was sown in.
+    s = grid(0.86, lambda x, z: (town.at("wheat", x, z) < -0.45) * (0.985 - 0.5 * L.smooth(0.35, 0.6, L.fbm(x, z, 13, 2, 240))))
+    out["wheat"] = rows(s, lambda n: u(0.88, 1.1, n), 0.02, 0.6)
+    walls = lambda x, z: np.exp(-(((np.minimum(town.at("house", x, z), np.abs(town.at("garden", x, z))) - 0.7) / 0.35) ** 2))
+    out["nettles"] = rows(grid(0.7, lambda x, z: 0.30 * dry(x, z) * walls(x, z) * L.smooth(0.0, 0.4, L.fbm(x, z, 7, 2, 250)) * (town.at("street", x, z) > 1.6) * (green(x, z) < 0.3)), lambda n: u(0.6, 1.1, n), 0.01, 0.4)
+    ring = lambda x, z: np.exp(-(((town.at("pond", x, z) + 0.5) / 0.4) ** 2)) * L.smooth(0.1, 0.4, L.noise(x, z, 6, 260)) * (z < town.POND[1] + 1)
+    brook = lambda x, z: tame(x, z) * np.exp(-(((banks(x, z) - 0.2) / 0.45) ** 2)) * L.smooth(0.1, 0.5, L.noise(x, z, 13, 262)) * (np.hypot(x - 12, z - 352) > 8) * (np.hypot(x - town.BRIDGE[0], z - town.BRIDGE[1]) > 5)
+    out["reeds"] = rows(grid(0.45, lambda x, z: 0.6 * np.maximum(ring(x, z), brook(x, z))), lambda n: u(0.6, 1.1, n), 0.05)
+
+    # --- by hand
+    for kit, x, z, yaw in town.THINGS:
+        lean = kit in ("cart", "wagon", "haystack", "midden", "trough", "plough", "table", "sacks", "crates", "barrels")
+        r = rows(np.array([[x, z]], float), 1.0, 0.0, 0.9 if lean else 0.0, yaw=np.array([yaw]))
+        if kit == "bridge":
+            r[:, 1] = L.water(z) + 1.3
+        add(out, kit, r)
+    for kit, x, z, yaw in town.BUILDINGS:
+        add(out, kit, rows(np.array([[x, z]], float), 1.0, 0.0, 0.0, yaw=np.array([yaw])))
+    graves = L.scatter(rng, 2.3, (-139, 371, -100, 404), lambda x, z: 0.42 * (town.at("churchyard", x, z) < -1.3) * (town.at("house", x, z) > 1.6) * (np.hypot((x + 113) / 0.6, z - 400) > 6) * (np.hypot((x + 113) / 1.0, z - 397) > 3), tries=2600)
+    q = rng.random(len(graves))
+    for kit, k in (("gravestone_a", q < 0.4), ("gravestone_b", (q >= 0.4) & (q < 0.65)), ("cross", q >= 0.65)):
+        add(out, kit, rows(graves[k], lambda n: u(0.85, 1.12, n), 0.05, 0.6, yaw=E_() + u(-0.18, 0.18, int(k.sum()))))
+    clutter(out)
+
+
+def E_():
+    return np.pi / 2
+
+
+def clutter(out):
+    """The odds and ends that gather round houses."""
+    side = [("woodpile", 0.62), ("barrel", 0.55), ("bucket", 0.6), ("basket", 0.35), ("chopping", 0.4), ("bench", 0.4), ("barrels", 0.25), ("crates", 0.28), ("laundry", 0.42), ("ladder", 0.22), ("sacks", 0.2), ("crate", 0.4)]
+    for i, (kit, x, z, yaw) in enumerate(town.BUILDINGS):
+        if kit in ("shed", "coop", "church", "smithy", "mage_house", "barn_a", "barn_b", "stable", "mill"):
+            continue
+        w, d = town.SIZES[kit]
+        c, s = np.cos(yaw), np.sin(yaw)
+        spot = lambda a, b: (x + c * a + s * b, z - s * a + c * b)
+        taken = [(0.0, d + 0.8, 1.7)]  # the door
+        for name, chance in side:
+            if kit == "inn" and name in ("laundry", "chopping", "ladder", "bench"):
+                continue
+            if rng.random() > chance:
+                continue
+            for _ in range(24):
+                wide = {"woodpile": 1.7, "laundry": 2.3, "barrels": 0.9, "crates": 0.8, "chopping": 1.0, "bench": 0.9, "sacks": 0.7}.get(name, 0.5)
+                out_ = {"laundry": 2.6, "chopping": 2.0, "ladder": 0.25}.get(name, 0.62)
+                face = rng.integers(4)
+                if face == 0:
+                    a, b, turn = u(-w + wide, w - wide), d + out_, 0.0
+                elif face == 1:
+                    a, b, turn = u(-w + wide, w - wide), -d - out_, np.pi
+                else:
+                    q = 1 if face == 2 else -1
+                    a, b, turn = q * (w + out_), u(-d + min(wide, d - 0.1), d - min(wide, d - 0.1)), q * np.pi / 2
+                px, pz = spot(a, b)
+                if any(np.hypot(a - p, b - r) < q + wide for p, r, q in taken) or town.at("street", px, pz) < 0.6 or town.at("garden", px, pz) < 0.4:
+                    continue
+                if any(np.hypot(px - t[1], pz - t[2]) < 1.6 for t in town.THINGS):
+                    continue
+                taken.append((a, b, wide))
+                add(out, name, rows(np.array([[px, pz]]), 1.0, 0.0, 0.5, yaw=np.array([yaw + turn + u(-0.12, 0.12)])))
+                break
+
+
+def cover(x, z):
+    """What the crops and long grass look like from too far off to draw them: colours, and how much of each."""
+    town_ = tame(x, z)
+    wheat = L.smooth(0.0, -0.8, town.at("wheat", x, z))
+    bare = np.minimum.reduce([town.at(k, x, z) for k in ("street", "house", "garden", "yard", "soil", "stubble", "wheat")])
+    short = town.at("graze", x, z, 0) * (town.at("paddock", x, z) < 0)
+    lush = L.smooth(-0.35, 0.45, L.fbm(x, z, 21, 3, 95))
+    long_ = town_ * L.smooth(0.2, 1.5, bare) * (1 - 0.8 * short) * (0.3 + 0.7 * lush) * (town.at("pond", x, z) > 0)
+    turf = town_ * L.smooth(0.0, 0.8, bare) * (town.at("pond", x, z) > 0)
+    return [((0.066, 0.092, 0.026), 0.5 * turf), ((0.105, 0.115, 0.036), 0.45 * long_), ((0.30, 0.205, 0.070), 0.9 * wheat)]
+
+
+def key():
+    here = Path(__file__).parent
+    return hashlib.md5(b"".join((here / f).read_bytes() for f in ("land.py", "town.py", "place.py"))).hexdigest()
+
+
+def remembered():
+    """What `everything` gives, kept until the land, the town or this file changes."""
+    f = Path(__file__).parent / "cache" / f"place_{key()}.npz"
+    if not f.exists():
+        for old in f.parent.glob("place_*.npz"):
+            old.unlink()
+        np.savez(f, **everything())
+    return dict(np.load(f))
 
 
 if __name__ == "__main__":

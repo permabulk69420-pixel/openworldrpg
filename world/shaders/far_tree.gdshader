@@ -1,17 +1,18 @@
 shader_type spatial;
 render_mode unshaded, fog_disabled, cull_disabled, skip_vertex_transform, alpha_to_coverage;
-// A tree so far off that a picture will do. The atlas has eight views of each kind, one kind a row.
+// A tree so far off that a picture will do. The atlas has eight views of each kind, one kind a row, `rows` of them.
 // COLOR.r says which row and COLOR.g how tall.
 #include "light.gdshaderinc"
 uniform sampler2D albedo : source_color, filter_linear_mipmap, repeat_disable;
 uniform sampler2D facing : filter_linear_mipmap, repeat_disable;
+uniform float rows = 4.;
 varying vec4 sun;
 varying vec3 shade; // height, sky, tone
 varying flat vec2 turn;
 varying vec4 mist;
 
 void vertex() {
-    float row = floor(COLOR.r * 4.);
+    float row = floor(COLOR.r * 8.);
     float tall = COLOR.g * 32.;
     vec3 at = MODEL_MATRIX[3].xyz;
     float size = length(MODEL_MATRIX[1].xyz);
@@ -25,7 +26,7 @@ void vertex() {
     vec3 side = vec3(to.z, 0., -to.x);
     vec3 p = at + (side * VERTEX.x + vec3(0., VERTEX.y, 0.)) * size * tall;
     float col = mod(view + 16., 8.);
-    UV = vec2((col + clamp(UV.x, .01, .99)) / 8., (row + clamp(UV.y, .004, .996)) / 4.);
+    UV = vec2((col + clamp(UV.x, .01, .99)) / 8., (row + clamp(UV.y, .004, .996)) / rows);
     sun = INSTANCE_CUSTOM;
     shade = vec3(VERTEX.y, COLOR.a, .82 + .36 * fract(COLOR.b * 7.31));
     mist = air(p, eye);

@@ -6,6 +6,7 @@ render_mode unshaded, fog_disabled;
 #include "thing.gdshaderinc"
 uniform sampler2D albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D relief : filter_linear_mipmap, repeat_enable;
+uniform float loose = 0.; // 1 for a single thing with no instance data
 varying vec3 up;
 varying vec3 along;
 varying vec3 across;
@@ -18,6 +19,7 @@ void vertex() {
     if (tall > 0.) {
         shade.y = mix(shade.y, COLOR.r, clamp(VERTEX.y / tall, 0., 1.));
     }
+    shade.xy = mix(shade.xy, vec2(.75, .8), loose);
     mat3 turn = mat3(MODEL_MATRIX);
     up = turn * NORMAL;
     along = turn * TANGENT;

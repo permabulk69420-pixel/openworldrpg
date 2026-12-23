@@ -1,8 +1,8 @@
 """The shape of the land and where everything stands. Heights are metres; north is -Z.
 
-The world is a grid of 64 m chunks. CORE is how many there are each way from the middle. The
-hills and mountains outside it are only ever seen from afar. To make the world bigger, raise
-CORE (or give it an uneven range) and run tools/build.sh.
+The world is a grid of 64 m chunks, from CX[0], CZ[0] up to but not including CX[1], CZ[1]. The hills
+and mountains outside it are only ever seen from afar. To make the world bigger, widen those
+ranges and run tools/build.sh. The town and its fields, south of the forest, are in tools/town.py.
 """
 
 from functools import lru_cache
@@ -13,10 +13,17 @@ from scipy.spatial import cKDTree
 
 SEED = 7
 CHUNK = 64
-CORE = 4
-HALF = CHUNK * CORE
+CX, CZ = (-4, 4), (-4, 10)
+X0, X1, Z0, Z1 = CX[0] * CHUNK, CX[1] * CHUNK, CZ[0] * CHUNK, CZ[1] * CHUNK
 FAR = 3072
-START = (-13.0, 38.0)  # a clearing by the stream, looking north up the valley
+GLADE = (-13.0, 38.0)  # a clearing by the stream, with a view north up the valley
+SUN = (-0.78, 0.60, -0.05)  # the way to it: low in the west, so that town and mountain are both lit from the side
+START = (-47.0, 239.5)  # where the path leaves the forest, looking south over the town
+
+
+def outside(x, z):
+    """How far a place is from the line down the middle of the world."""
+    return np.hypot(x, np.asarray(z) - np.clip(z, 0, 380))
 
 # --- noise -------------------------------------------------------------------------------
 
@@ -96,7 +103,7 @@ def path(z):
 
 @lru_cache(None)
 def _lines():
-    z = np.arange(-HALF - 80, HALF + 80, 0.5)
+    z = np.arange(Z0 - 80, Z1 + 80, 0.5)
     return cKDTree(np.c_[stream(z), z]), cKDTree(np.c_[path(z), z]), z
 
 
@@ -120,7 +127,7 @@ def near_path(x, z):
 
 def mountains(x, z):
     """Everything that rises beyond the valley."""
-    r = np.hypot(x, z)
+    r = outside(x, z)
     wx = x + 140 * fbm(x, z, 700, 3, 60)
     wz = z + 140 * fbm(x, z, 700, 3, 66)
     grow = smooth(230, 1500, r)
@@ -143,32 +150,35 @@ def far():
     x, z = np.meshgrid(a, a)
     h = height(x, z).astype(np.float32)
     worn = np.clip(native.rain(h, 12.0, 420000), h - 80, h + 60)
-    k = smooth(330, 700, np.hypot(x, z))
+    k = smooth(330, 700, outside(x, z))
     return a, h * (1 - k) + worn * k
 
 
 def height(x, z):
     x, z = np.broadcast_arrays(np.asarray(x, float), np.asarray(z, float))
-    d, along = near_stream(x, np.clip(z, -HALF - 70, HALF + 70))
+    inside = np.clip(z, Z0 - 70, Z1 + 70)
+    d, along = near_stream(x, inside)
     w = width(along)
     # Which bit of the stream is nearest jumps about far from it. The land must not.
-    along = along + (np.clip(z, -HALF - 70, HALF + 70) - along) * smooth(8, 45, d)
-    level = water(along) + np.where(np.abs(z) > HALF + 70, -(np.abs(z) - HALF - 70) * np.sign(z) * 0.03, 0)
+    along = along + (inside - along) * smooth(8, 45, d)
+    level = water(along) - (z - inside) * 0.03
+    # South of the forest the valley floor opens out for the town and its fields.
+    wide = smooth(175, 290, z)
     out = d - w
     # Bed, banks, the flat beside it, then the valley sides.
     h = np.where(out < 0, -0.42 - 0.12 * np.clip(-out, 0, 2), 0.0)
     h = h + 0.95 * smooth(-0.9, 2.6, out + 0.7 * noise(x, z, 4.2, 3)) - 0.28
-    h = h + 2.4 * smooth(4, 34, out) + 0.0009 * np.clip(out - 26, 0, 230) ** 2.02
+    h = h + 2.4 * smooth(4, 34, out) + 0.0009 * np.clip(out - 26 - 170 * wide, 0, 230) ** 2.02 + 0.011 * wide * np.clip(out - 30, 0, 170)
     lumps = smooth(2.5, 16, out)
-    h = h + lumps * (0.95 * fbm(x, z, 17, 4, 5) + 3.2 * smooth(20, 90, out) * fbm(x, z, 62, 4, 11))
+    h = h + lumps * ((0.95 - 0.62 * wide) * fbm(x, z, 17, 4, 5) + (3.2 - 2.1 * wide) * smooth(20, 90, out) * fbm(x, z, 62, 4, 11))
     h = h + 0.07 * fbm(x, z, 2.6, 2, 15) * smooth(0, 3, out)
     # Rocky shoulders on the higher ground.
-    crag = smooth(0.15, 0.75, fbm(x, z, 44, 3, 17)) * smooth(40, 85, out)
+    crag = smooth(0.15, 0.75, fbm(x, z, 44, 3, 17)) * smooth(40, 85, out) * (1 - wide)
     h = h + crag * 3.4 * (0.7 + 0.5 * noise(x, z, 9, 19))
-    p = near_path(x, np.clip(z, -HALF - 70, HALF + 70))
+    p = near_path(x, inside)
     # The path is worn in and evened out.
-    h = h - 0.13 * np.exp(-((p / 0.85) ** 2)) * smooth(0.2, 1.6, out)
-    c = np.hypot(x - START[0], z - START[1])
+    h = h - 0.13 * np.exp(-((p / 0.85) ** 2)) * smooth(0.2, 1.6, out) * (1 - wide)
+    c = np.hypot(x - GLADE[0], z - GLADE[1])
     flat = 1.0 - smooth(5, 15, c)
     h = h * (1 - 0.6 * flat * smooth(1.5, 4, out)) + 0.6 * flat * smooth(1.5, 4, out) * 1.35
     return level + h + mountains(x, z)
@@ -177,16 +187,18 @@ def height(x, z):
 @lru_cache(None)
 def core(step=0.5):
     """Heights of the walkable land on a grid, with a margin of 8 m all round."""
-    a = np.arange(-HALF - 8, HALF + 8 + step / 2, step)
-    x, z = np.meshgrid(a, a)
-    return a, height(x, z)
+    import town
+
+    ax, az = np.arange(X0 - 8, X1 + 8 + step / 2, step), np.arange(Z0 - 8, Z1 + 8 + step / 2, step)
+    x, z = np.meshgrid(ax, az)
+    return ax, az, town.level(x, z, height(x, z))
 
 
 def ground(x, z):
     """Height between the posts of that grid, as the terrain mesh has it."""
-    a, h = core()
-    u = (np.asarray(x) - a[0]) / (a[1] - a[0])
-    v = (np.asarray(z) - a[0]) / (a[1] - a[0])
+    ax, az, h = core()
+    u = (np.asarray(x) - ax[0]) / (ax[1] - ax[0])
+    v = (np.asarray(z) - az[0]) / (az[1] - az[0])
     return ndimage.map_coordinates(h, [np.ravel(v), np.ravel(u)], order=1).reshape(np.shape(u))
 
 
@@ -197,21 +209,28 @@ def slope(x, z):
 
 def clearing(x, z):
     """1 in the open places, 0 under the trees."""
-    c = np.hypot((x - START[0]) / 1.0, (z - START[1]) / 1.25)
+    import town
+
+    c = np.hypot(x - GLADE[0], (z - GLADE[1]) / 1.25)
     k = 1 - smooth(11, 19, c + 3.5 * noise(x, z, 9, 70))
     # The view up the valley from there.
-    ahead = np.clip((START[1] - z) / 150, 0, 1)
-    lane = 1 - smooth(5 + 9 * ahead, 9 + 12 * ahead, np.abs(x - (START[0] + (stream(z) - START[0]) * smooth(0, 0.35, ahead))))
-    k = np.maximum(k, lane * ((z < START[1]) & (z > START[1] - 150)))
+    ahead = np.clip((GLADE[1] - z) / 150, 0, 1)
+    lane = 1 - smooth(5 + 9 * ahead, 9 + 12 * ahead, np.abs(x - (GLADE[0] + (stream(z) - GLADE[0]) * smooth(0, 0.35, ahead))))
+    k = np.maximum(k, lane * ((z < GLADE[1]) & (z > GLADE[1] - 150)))
     glade = smooth(0.46, 0.62, fbm(x, z, 74, 3, 80))
-    return np.maximum(k, glade)
+    return np.maximum(np.maximum(k, glade), town.open_land(x, z))
 
 
 # --- what grows where ----------------------------------------------------------------------
 
 
+LAYERS = ("needles", "moss", "grass", "path", "pebbles", "rock", "meadow", "mud", "dirt", "cobble", "soil", "straw")
+
+
 def layers(x, z):
-    """How much of each ground layer: needles, moss, grass, path, pebbles, rock."""
+    """How much of each ground layer there is, in the order of LAYERS."""
+    import town
+
     d, along = near_stream(x, z)
     out = d - width(along)
     s = slope(x, z)
@@ -220,12 +239,14 @@ def layers(x, z):
     n1, n2 = fbm(x, z, 7.5, 4, 90), fbm(x, z, 21, 3, 95)
     moss = smooth(-0.05, 0.35, n1 * 0.8 + n2 * 0.7 + 0.35 * np.exp(-((out - 4) / 9) ** 2))
     grass = smooth(0.35, 0.75, open_ + 0.45 * n1)
-    trod = np.exp(-(((p + 0.35 * n1) / 0.8) ** 4))
+    trod = np.exp(-(((p + 0.35 * n1) / 0.8) ** 4)) * (1 - smooth(214, 226, z))
     pebbles = 1 - smooth(0.1, 1.5, out + 0.9 * n1)
     rock = smooth(0.62, 0.95, s + 0.25 * n1)
     w = np.stack([np.ones_like(moss), moss * 1.1, grass * 1.5, trod * 4, pebbles * 9, rock * 5], -1)
     w[..., 0] *= (1 - 0.75 * grass) * (1 - 0.6 * moss)
     w[..., 1] *= 1 - 0.55 * grass
+    w = np.concatenate([w, np.zeros(w.shape[:-1] + (6,))], -1)
+    w = town.layers(x, z, w, out, n1, n2)
     return w / w.sum(-1, keepdims=True)
 
 

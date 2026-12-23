@@ -11,8 +11,10 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+import land as L
+
 ASSET = "kloofendal_38d_partly_cloudy_puresky"
-SUN = np.array([-0.70, 0.66, 0.42])
+SUN = np.array(L.SUN)
 SUN /= np.linalg.norm(SUN)
 file = Path("tools/cache/dl/sky.hdr")
 if not file.exists():

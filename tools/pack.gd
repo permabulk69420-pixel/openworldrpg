@@ -4,17 +4,24 @@ extends SceneTree
 ## world/far.scn (always there). godot --headless --script tools/pack.gd -- [kits|chunks]
 
 const PACK := "res://tools/cache/pack/"
-const PLANTS := ["fern_a", "fern_b", "bush_a", "grass_a", "grass_b", "clover"]
+const PLANTS := ["fern_a", "fern_b", "bush_a", "grass_a", "grass_b", "turf", "clover", "meadow", "flowers_a", "flowers_b", "wheat", "nettles", "reeds", "cabbage", "herbs"]
+const LEAFY := ["needles", "plants", "leaves"]
+const TOWN := ["lime", "daub", "beam", "boards", "rubble", "ashlar", "thatch", "shingle", "tile", "straw", "plank", "iron", "linen", "painted"]
 ## How far away each level takes over from the one before, and where small things stop.
 const LARGE := [28., 78., 165.]
 const SMALL := [13., 32., 62.]
+## Some are worth seeing from further.
+const SPECIAL := {"turf": [15., 38.], "wheat": [14., 40., 96.], "reeds": [15., 40., 90.], "cabbage": [12., 30., 70.]}
 const LAND := [92., 215.]
+const ROCK := 5
 
 var info: Dictionary
 var shaders := {}
 var raw: PackedByteArray
 var arrays: Dictionary
 var made := {}
+var region: Vector4
+var fences: Array
 
 func _initialize() -> void:
     run.call_deferred()
@@ -23,17 +30,18 @@ func run() -> void:
     info = JSON.parse_string(FileAccess.get_file_as_string(PACK + "far.json"))
     for dir in ["kits", "materials", "near", "mid", "far"]:
         DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://world/" + dir))
-    for n in ["ground", "land", "hills", "solid", "solid_far", "leaf", "far_tree", "water"]:
+    for n in ["ground", "ground_town", "land", "hills", "solid", "solid_far", "leaf", "far_tree", "water", "smoke", "motes", "birds", "town", "town_flat", "fence", "fence_flat"]:
         shaders[n] = load("res://world/shaders/%s.gdshader" % n)
+    region = Vector4(info.cx[0], info.cz[0], info.cx[1] - info.cx[0], info.cz[1] - info.cz[0]) * info.chunk
+    fences = JSON.parse_string(FileAccess.get_file_as_string(PACK + "fences.json")).fences
     var what := OS.get_cmdline_user_args()
     if what.is_empty() or "kits" in what:
         kits()
+        repeated()
     if what.is_empty() or "chunks" in what:
-        var size: int = info.core
-        for z in range(-size, size):
-            for x in range(-size, size):
-                near(x, z)
-                mid(x, z)
+        for at: Array in info.doing:
+            near(int(at[0]), int(at[1]))
+            mid(int(at[0]), int(at[1]))
         far()
     print("PACKED")
     quit()
@@ -46,7 +54,7 @@ func material(kit: String, set_name: String, flat: bool, height: float, half: Ve
         return made[path]
     var m := ShaderMaterial.new()
     var file := "res://art/%s_albedo" % set_name
-    var leaf := set_name in ["needles", "plants"]
+    var leaf := set_name in LEAFY
     m.shader = shaders.leaf if leaf else (shaders.solid_far if flat else shaders.solid)
     m.set_shader_parameter("albedo", load(file + (".png" if ResourceLoader.exists(file + ".png") else ".jpg")))
     if not leaf and not flat:
@@ -56,10 +64,20 @@ func material(kit: String, set_name: String, flat: bool, height: float, half: Ve
     else:
         m.set_shader_parameter("span", half)
     if kit in PLANTS:
-        m.set_shader_parameter("give", {"grass_a": .13, "fern_a": .06, "fern_b": .04}.get(kit, .02))
+        m.set_shader_parameter("give", {"grass_a": .13, "fern_a": .06, "fern_b": .04, "meadow": .16, "wheat": .15, "flowers_a": .10, "flowers_b": .10, "reeds": .12, "nettles": .06}.get(kit, .02))
         m.set_shader_parameter("thin", .75)
-        m.set_shader_parameter("lie", .85 if kit in ["grass_a", "grass_b", "clover"] else .45)
-        m.set_shader_parameter("tint", Vector3(.85, .98, .50) if kit.begins_with("grass") else Vector3(1.12, 1.05, .78))
+        m.set_shader_parameter("lie", .85 if kit in ["grass_a", "grass_b", "turf", "clover", "meadow", "flowers_a", "flowers_b", "wheat"] else .45)
+        if set_name == "plants":
+            m.set_shader_parameter("tint", Vector3(.56, .63, .33) if kit.begins_with("grass") or kit == "turf" else Vector3(1.12, 1.05, .78))
+        elif kit in ["meadow", "reeds"]:
+            m.set_shader_parameter("tint", Vector3(.62, .62, .50))
+        elif kit in ["herbs", "nettles", "cabbage"]:
+            m.set_shader_parameter("tint", Vector3(.80, .72, .60))
+        elif kit == "wheat":
+            m.set_shader_parameter("tint", Vector3(.85, .80, .72))
+    elif set_name == "leaves":
+        m.set_shader_parameter("tint", {"linden": Vector3(.92, .92, .80), "oak": Vector3(.92, .90, .78)}.get(kit, Vector3(.74, .75, .62)))
+        m.set_shader_parameter("give", {"willow": .34, "birch": .26, "hedge": .05, "bush_b": .07}.get(kit, .2))
     elif leaf:
         m.set_shader_parameter("tint", Vector3(.90, .86, .86))
         if kit.begins_with("sapling"):
@@ -79,6 +97,8 @@ func kits() -> void:
         if doc.append_from_file(dir + file, state) != OK:
             push_error("Cannot read " + file)
             continue
+        if state.materials.any(func(m: Material): return m.resource_name.get_slice(".", 0) in TOWN):
+            continue
         var scene := doc.generate_scene(state)
         var nodes := scene.find_children("*", "MeshInstance3D", true, false)
         var whole := AABB()
@@ -97,7 +117,7 @@ func kits() -> void:
                 var a := node.mesh.surface_get_arrays(s)
                 var source := node.mesh.surface_get_material(s)
                 var set_name := source.resource_name.get_slice(".", 0)
-                var leaf := set_name in ["needles", "plants"]
+                var leaf := set_name in LEAFY
                 for i in [Mesh.ARRAY_TANGENT, Mesh.ARRAY_TEX_UV2, Mesh.ARRAY_BONES, Mesh.ARRAY_WEIGHTS]:
                     a[i] = null
                 if not leaf and level == 0:
@@ -120,6 +140,41 @@ func kits() -> void:
     card.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
     ResourceSaver.save(card, "res://world/kits/card.res")
 
+## Fences and the like, which are drawn as instances but cut from the town's stack.
+func repeated() -> void:
+    open("fences")
+    for kit: String in fences:
+        for level in 3:
+            var key := "%s|LOD%d|" % [kit, level]
+            if not arrays.has(key + "pos"):
+                continue
+            var mesh := surface(key)
+            var box := mesh.get_aabb()
+            var m := ShaderMaterial.new()
+            m.shader = shaders.fence if level == 0 else shaders.fence_flat
+            m.set_shader_parameter("paint", load("res://art/town_paint.webp"))
+            if level == 0:
+                m.set_shader_parameter("relief", load("res://art/town_relief.jpg"))
+            m.set_shader_parameter("span", Vector2(maxf(-box.position.x, box.end.x), maxf(-box.position.z, box.end.z)) * .8)
+            mesh.surface_set_material(0, m)
+            ResourceSaver.save(mesh, "res://world/kits/%s_LOD%d.res" % [kit, level], ResourceSaver.FLAG_COMPRESS)
+    for level in 2:
+        var mesh := surface("wheel|LOD%d|" % level)
+        var m := ShaderMaterial.new()
+        m.shader = shaders.town if level == 0 else shaders.town_flat
+        m.set_shader_parameter("paint", load("res://art/town_paint.webp"))
+        if level == 0:
+            m.set_shader_parameter("relief", load("res://art/town_relief.jpg"))
+        var even := Image.create(1, 1, false, Image.FORMAT_RG8)
+        even.fill(Color(.55, .62, 0))
+        m.set_shader_parameter("light", ImageTexture.create_from_image(even))
+        mesh.surface_set_material(0, m)
+        ResourceSaver.save(mesh, "res://world/kits/wheel_LOD%d.res" % level, ResourceSaver.FLAG_COMPRESS)
+    for level in 2:
+        var mesh := surface("turf|LOD%d|" % level)
+        mesh.surface_set_material(0, material("turf", "plants", level > 0, 1., Vector2.ONE))
+        ResourceSaver.save(mesh, "res://world/kits/turf_LOD%d.res" % level, ResourceSaver.FLAG_COMPRESS)
+
 func model(kit: String, level: int) -> Mesh:
     var path := "res://world/kits/%s_LOD%d.res" % [kit, level]
     return load(path) if ResourceLoader.exists(path) else null
@@ -140,12 +195,7 @@ func floats(key: String) -> PackedFloat32Array:
     return bytes(key).to_float32_array()
 
 func vectors(key: String) -> PackedVector3Array:
-    var f := floats(key)
-    var out := PackedVector3Array()
-    out.resize(f.size() / 3)
-    for i in out.size():
-        out[i] = Vector3(f[i * 3], f[i * 3 + 1], f[i * 3 + 2])
-    return out
+    return bytes(key).to_vector3_array()
 
 func surface(prefix: String, extra := {}) -> ArrayMesh:
     var a := []
@@ -156,6 +206,14 @@ func surface(prefix: String, extra := {}) -> ArrayMesh:
     a[Mesh.ARRAY_INDEX] = bytes(prefix + "index").to_int32_array()
     for i in extra:
         a[i] = extra[i]
+    if arrays.has(prefix + "tangent"):
+        a[Mesh.ARRAY_TANGENT] = floats(prefix + "tangent")
+    if arrays.has(prefix + "uv"):
+        a[Mesh.ARRAY_TEX_UV] = bytes(prefix + "uv").to_vector2_array()
+    if arrays.has(prefix + "uv2"):
+        a[Mesh.ARRAY_TEX_UV2] = bytes(prefix + "uv2").to_vector2_array()
+    if arrays.has(prefix + "color"):
+        a[Mesh.ARRAY_COLOR] = bytes(prefix + "color").to_color_array()
     var mesh := ArrayMesh.new()
     mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
     return mesh
@@ -200,31 +258,57 @@ func save(root: Node, path: String) -> void:
     ResourceSaver.save(scene, path, ResourceSaver.FLAG_COMPRESS)
     root.free()
 
-## The height range of a chunk's land, with room for what stands on it.
-func box_of(x: float, z: float, size: float, low: float, high: float) -> AABB:
-    return AABB(Vector3(x, low - 1., z), Vector3(size, high - low + 29., size))
+## A square, from the foot of the lowest thing on it to the top of the highest. How far off a square is counts from the
+## middle of this, so it must not be taller than it has to be.
+func box_of(x: float, z: float, size: float, buffer: PackedFloat32Array, mesh: Mesh) -> AABB:
+    var low := INF
+    var high := -INF
+    var top := mesh.get_aabb().end.y
+    for i in range(7, buffer.size(), 20):
+        low = minf(low, buffer[i])
+        high = maxf(high, buffer[i] + top * Vector3(buffer[i - 6], buffer[i - 2], buffer[i + 2]).length())
+    return AABB(Vector3(x, low - .4, z), Vector3(size, high - low + .8, size))
 
-func reach(p: PackedVector3Array) -> Vector2:
-    var out := Vector2(INF, -INF)
-    for v in p:
-        out = Vector2(minf(out.x, v.y), maxf(out.y, v.y))
-    return out
-
-func ground(light: Texture2D, layers: Texture2D) -> ShaderMaterial:
+func ground(light: Texture2D, kinds: Array) -> ShaderMaterial:
     var m := ShaderMaterial.new()
-    m.shader = shaders.ground
-    m.set_shader_parameter("paint", load("res://art/ground_paint.png"))
-    m.set_shader_parameter("relief", load("res://art/ground_relief.png"))
+    var more := arrays.has("layers2")
+    m.shader = shaders.ground_town if more else shaders.ground
+    m.set_shader_parameter("paint", load("res://art/ground_paint.webp"))
+    m.set_shader_parameter("relief", load("res://art/ground_relief.jpg"))
     m.set_shader_parameter("light", light)
-    m.set_shader_parameter("layers", layers)
+    m.set_shader_parameter("layers", picture("layers", Image.FORMAT_RGBA8))
+    if more:
+        m.set_shader_parameter("more", picture("layers2", Image.FORMAT_RGBA8))
+        m.set_shader_parameter("sky", load("res://world/far/sky.png"))
+    var list := PackedInt32Array()
+    for i in 9 if more else 5:
+        list.append(int(kinds[i]) if i < kinds.size() else 0)
+    list.append(ROCK)
+    m.set_shader_parameter("kind", list)
     return m
 
+## Everything the town has in one square, joined.
+func built(parent: Node, label: String, key: String, box: AABB, flat: bool) -> MeshInstance3D:
+    if not arrays.has(key + "pos"):
+        return null
+    var m := ShaderMaterial.new()
+    m.shader = shaders.town_flat if flat else shaders.town
+    m.set_shader_parameter("paint", load("res://art/town_paint.webp"))
+    if not flat:
+        m.set_shader_parameter("relief", load("res://art/town_relief.jpg"))
+    m.set_shader_parameter("light", picture(key + "light", Image.FORMAT_RG8))
+    var node := show(parent, label, surface(key), m)
+    # The same middle at every level of detail, whatever sticks out.
+    var real := node.mesh.get_aabb()
+    if box.size.x > 0.:
+        node.custom_aabb = AABB(Vector3(box.position.x - 8., real.position.y, box.position.z - 8.), Vector3(box.size.x + 16., real.size.y, box.size.z + 16.))
+    return node
+
 func picture(key: String, format: Image.Format) -> ImageTexture:
-    var size := int(arrays[key][2])
-    return ImageTexture.create_from_image(Image.create_from_data(size, size, false, format, bytes(key)))
+    return ImageTexture.create_from_image(Image.create_from_data(int(arrays[key][3]), int(arrays[key][2]), false, format, bytes(key)))
 
 ## Things in 16 m squares, merged into bigger squares for the levels seen from further off.
-func levels(root: Node, group: String, kit: String, squares: Dictionary, tall: Vector2, steps: Array, top: int) -> void:
+func levels(root: Node, group: String, kit: String, squares: Dictionary, steps: Array, top: int) -> void:
     for level in range(top, 0, -1):
         # The last of the small levels comes in 32 m squares, like the middle one of the large.
         var wide := 2 if (group == "large" or level == 2) else 1
@@ -241,9 +325,9 @@ func levels(root: Node, group: String, kit: String, squares: Dictionary, tall: V
                     continue
                 var last := level == top and group == "small"
                 many(root, "%s_%s_%d_%d_%d" % [group, kit, level, i, j], mesh, all,
-                    box_of(i * 16., j * 16., wide * 16., tall.x, tall.y), steps[level - 1], steps[level] if last else 0.)
+                    box_of(i * 16., j * 16., wide * 16., all, mesh), steps[level - 1], steps[level] if last else 0.)
     for at: Vector2i in squares:
-        many(root, "%s_%s_0_%d_%d" % [group, kit, at.x, at.y], model(kit, 0), squares[at], box_of(at.x * 16., at.y * 16., 16., tall.x, tall.y))
+        many(root, "%s_%s_0_%d_%d" % [group, kit, at.x, at.y], model(kit, 0), squares[at], box_of(at.x * 16., at.y * 16., 16., squares[at], model(kit, 0)))
     # Each level shows only while the next one up is still too close to.
     for node in root.get_children():
         var part := String(node.name).split("_")
@@ -262,10 +346,11 @@ func near(x: int, z: int) -> void:
     var root := Node3D.new()
     root.name = "near_%d_%d" % [x, z]
     root.position = Vector3(x, 0, z) * info.chunk
-    var mesh := surface("")
-    var tall := reach(mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX])
     var light := picture("light", Image.FORMAT_RG8)
-    show(root, "Land", mesh, ground(light, picture("layers", Image.FORMAT_RGBA8)))
+    show(root, "Land", surface(""), ground(light, d.kinds))
+    for i in 2:
+        for j in 2:
+            built(root, "Town_%d_%d" % [i, j], "town|%d|%d|" % [i, j], AABB(Vector3(i * 32., 0, j * 32.), Vector3(32, 1, 32)), false)
     # What the player's own hands are lit by.
     var small: Image = light.get_image().duplicate()
     small.resize(64, 64, Image.INTERPOLATE_BILINEAR)
@@ -298,7 +383,10 @@ func near(x: int, z: int) -> void:
             if part[0] == group:
                 kinds.get_or_add(part[1], {})[Vector2i(int(part[2]), int(part[3]))] = floats(key)
         for kit in kinds:
-            levels(root, group, kit, kinds[kit], tall, LARGE if group == "large" else SMALL, 1 if group == "large" else 2)
+            var top := 1 if group == "large" else 2
+            while not model(kit, top):
+                top -= 1
+            levels(root, group, kit, kinds[kit], LARGE if group == "large" else SPECIAL.get(kit, SMALL), top)
     save(root, "res://world/near/%d_%d.scn" % [x, z])
 
 func land_paint() -> ShaderMaterial:
@@ -308,7 +396,8 @@ func land_paint() -> ShaderMaterial:
         m.shader = shaders.land
         m.set_shader_parameter("picture", load("res://world/far/land.png"))
         m.set_shader_parameter("light", load("res://world/far/light.png"))
-        m.set_shader_parameter("across", info.chunk * info.core * 2.)
+        m.set_shader_parameter("region", region)
+        m.set_shader_parameter("paint", load("res://art/ground_paint.webp"))
         ResourceSaver.save(m, path)
         m.take_over_path(path)
         made[path] = m
@@ -319,64 +408,127 @@ func mid(x: int, z: int) -> void:
     var root := Node3D.new()
     root.name = "mid_%d_%d" % [x, z]
     root.position = Vector3(x, 0, z) * info.chunk
-    var mesh := surface("")
-    var tall := reach(mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX])
-    show(root, "Land", mesh, land_paint())
+    show(root, "Land", surface(""), land_paint())
+    for i in 2:
+        for j in 2:
+            built(root, "Town_%d_%d" % [i, j], "town|%d|%d|" % [i, j], AABB(Vector3(i * 32., 0, j * 32.), Vector3(32, 1, 32)), true)
     for key: String in arrays:
         if key.begins_with("large|"):
             var kit := key.get_slice("|", 1)
             if model(kit, 2):
-                many(root, "large_" + kit, model(kit, 2), floats(key), box_of(0, 0, info.chunk, tall.x, tall.y), 0., LARGE[2])
+                many(root, "large_" + kit, model(kit, 2), floats(key), box_of(0, 0, info.chunk, floats(key), model(kit, 2)), 0., LARGE[2])
     save(root, "res://world/mid/%d_%d.scn" % [x, z])
 
-func far_paint() -> ShaderMaterial:
-    var path := "res://world/materials/far_tree.res"
+func far_paint(group := "trees") -> ShaderMaterial:
+    var path := "res://world/materials/far_%s.res" % group
+    var file := "res://art/far_" if group == "trees" else "res://art/far_broad_"
     if not made.has(path):
         var m := ShaderMaterial.new()
         m.shader = shaders.far_tree
-        m.set_shader_parameter("albedo", load("res://art/far_albedo.png"))
-        m.set_shader_parameter("facing", load("res://art/far_normal.png"))
+        m.set_shader_parameter("albedo", load(file + "albedo.png"))
+        m.set_shader_parameter("facing", load(file + "normal.png"))
+        m.set_shader_parameter("rows", info.big.size() if group == "trees" else info.broad.size())
         ResourceSaver.save(m, path)
         m.take_over_path(path)
         made[path] = m
     return made[path]
+
+## A MultiMesh drawn by one of the shaders that move things by themselves. Each of `at` is a place, `custom` its numbers.
+func swarm(root: Node, label: String, shader: String, mesh: Mesh, at: Array, custom: Callable, room: float) -> ShaderMaterial:
+    var b := PackedFloat32Array()
+    var box := AABB(Vector3(at[0][0], at[0][1], at[0][2]), Vector3.ZERO)
+    for i in at.size():
+        var p := Vector3(at[i][0], at[i][1], at[i][2])
+        var c: Color = custom.call(i)
+        b.append_array([1, 0, 0, p.x, 0, 1, 0, p.y, 0, 0, 1, p.z, 1, 1, 1, 1, c.r, c.g, c.b, c.a])
+        box = box.expand(p)
+    var m := ShaderMaterial.new()
+    m.shader = shaders[shader]
+    many(root, label, mesh, b, box.grow(room)).material_override = m
+    return m
+
+func alive(root: Node) -> void:
+    var tower := Vector3(info.tower[0], info.tower[1], info.tower[2])
+    var heard := [["bell", tower], ["daw", tower + Vector3(6, 4, 9)], ["daw", tower + Vector3(-12, 3, -4)]]
+    for v: Array in info.voices:
+        heard.append([v[0], Vector3(v[1], v[2], v[3])])
+    root.set_meta("voices", heard)
+    var luck := RandomNumberGenerator.new()
+    luck.seed = 6
+    var quad := QuadMesh.new()
+    quad.size = Vector2.ONE * 2.
+    var puffs := []
+    for s: Array in info.smoke:
+        for i in 11:
+            puffs.append(s + [(i + luck.randf() * .5) / 11., .9 + .2 * fmod(s[0] * .37, 1.)])
+    var m := swarm(root, "Smoke", "smoke", quad, puffs, func(i: int): return Color(puffs[i][5], puffs[i][3], puffs[i][4], puffs[i][6]), 14.)
+    m.set_shader_parameter("puff", load("res://art/puff.png"))
+    m.render_priority = 2
+    swarm(root, "Motes", "motes", quad, info.motes, func(_i: int): return Color(luck.randf(), luck.randf_range(.2, .7), luck.randf_range(.012, .028), pow(luck.randf(), 2.)), 1.5)
+    # A bird is a body and two wings.
+    var st := SurfaceTool.new()
+    st.begin(Mesh.PRIMITIVE_TRIANGLES)
+    for v: Array in [[-.03, 0, -.02, .03, 0, -.02, 0, 0, -.17], [-.03, 0, -.02, 0, 0, .19, .03, 0, -.02], [-.04, 0, .17, 0, 0, .06, .04, 0, .17],
+            [.02, 0, -.09, .19, 0, -.11, .02, 0, .07], [.19, 0, -.11, .17, 0, .05, .02, 0, .07], [.19, 0, -.11, .36, 0, .01, .17, 0, .05],
+            [-.02, 0, -.09, -.02, 0, .07, -.19, 0, -.11], [-.19, 0, -.11, -.02, 0, .07, -.17, 0, .05], [-.19, 0, -.11, -.17, 0, .05, -.36, 0, .01]]:
+        for i in 3:
+            st.set_normal(Vector3.UP)
+            st.add_vertex(Vector3(v[i * 3], v[i * 3 + 1], v[i * 3 + 2]))
+    var flock := []
+    flock.resize(11)
+    flock.fill(info.tower)
+    swarm(root, "Birds", "birds", st.commit(), flock, func(_i: int): return Color(luck.randf(), luck.randf(), luck.randf(), luck.randf()), 42.)
+    var ring: Node3D = add(root, Node3D.new(), "Pebbles")
+    ring.position = Vector3(info.runestone[0], info.runestone[1], info.runestone[2])
+    ring.set_script(load("res://world/pebbles.gd"))
+    for i in 9:
+        var stone := show(ring, "Stone%d" % i, model("rock_b", 1), null)
+        var paint := ShaderMaterial.new()
+        paint.shader = shaders.solid_far
+        paint.set_shader_parameter("albedo", load("res://art/rock_albedo.jpg"))
+        paint.set_shader_parameter("loose", 1.)
+        stone.material_override = paint
+        var a := i * 2.4
+        var out := luck.randf_range(.95, 1.55)
+        stone.position = Vector3(cos(a) * out, 0, sin(a) * out)
+        stone.scale = Vector3.ONE * luck.randf_range(.14, .42)
+        stone.set_meta("high", luck.randf_range(.9, 2.9))
+        stone.set_meta("spin", Vector3(luck.randfn(), luck.randfn(), luck.randfn()).normalized())
+        stone.visibility_range_end = 55.
 
 func far() -> void:
     open("far")
     var root := Node3D.new()
     root.name = "Far"
     var card: Mesh = load("res://world/kits/card.res")
-    for z in range(-int(info.core), int(info.core)):
-        for x in range(-int(info.core), int(info.core)):
+    for z in range(int(info.cz[0]), int(info.cz[1])):
+        for x in range(int(info.cx[0]), int(info.cx[1])):
             var tile: Node3D = add(root, Node3D.new(), "tile_%d_%d" % [x, z])
             tile.position = Vector3(x, 0, z) * info.chunk
-            var mesh := surface("tile|%d|%d|" % [x, z])
-            var tall := reach(mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX])
-            show(tile, "Land", mesh, land_paint())
-            many(tile, "Trees", card, floats("trees|%d|%d" % [x, z]), box_of(0, 0, info.chunk, tall.x, tall.y)).material_override = far_paint()
+            show(tile, "Land", surface("tile|%d|%d|" % [x, z]), land_paint())
+            built(tile, "Town", "town|%d|%d|" % [x, z], AABB(Vector3.ZERO, Vector3(info.chunk, 1, info.chunk)), true)
+            for group in ["trees", "broad"]:
+                var key := "%s|%d|%d" % [group, x, z]
+                if arrays.has(key):
+                    var b := floats(key)
+                    var box := box_of(0, 0, info.chunk, b, card)
+                    box.size.y += 27.
+                    many(tile, group.capitalize(), card, b, box).material_override = far_paint(group)
     var colors := PackedColorArray()
     for s in floats("hills|sun"):
         colors.append(Color(s, s, s))
     var paint := ShaderMaterial.new()
     paint.shader = shaders.hills
-    paint.set_shader_parameter("paint", load("res://art/ground_paint.png"))
+    paint.set_shader_parameter("paint", load("res://art/ground_paint.webp"))
     show(root, "Hills", surface("hills|", {Mesh.ARRAY_COLOR: colors}), paint)
     var woods: Node3D = add(root, Node3D.new(), "Woods")
     for key: String in arrays:
         if key.begins_with("hilltrees|"):
             var b := floats(key)
-            var low := INF
-            var high := -INF
-            for i in range(7, b.size(), 20):
-                low = minf(low, b[i])
-                high = maxf(high, b[i])
             var part := key.split("|")
-            many(woods, "%s_%s" % [part[1], part[2]], card, b,
-                box_of(int(part[1]) * 256. - 1024., int(part[2]) * 256. - 1024., 256., low, high)).material_override = far_paint()
-    var uv := PackedVector2Array()
-    var f := floats("water|uv")
-    for i in f.size() / 2:
-        uv.append(Vector2(f[i * 2], f[i * 2 + 1]))
+            var box := box_of(int(part[1]) * 256. - 1024., int(part[2]) * 256. - 1024., 256., b, card)
+            box.size.y += 27.
+            many(woods, "%s_%s" % [part[1], part[2]], card, b, box).material_override = far_paint()
     colors = PackedColorArray()
     for s in floats("water|deep"):
         colors.append(Color(s * .5, 0, 0))
@@ -385,15 +537,27 @@ func far() -> void:
     paint.set_shader_parameter("ripple", load("res://art/ripple.png"))
     paint.set_shader_parameter("light", load("res://world/far/light.png"))
     paint.set_shader_parameter("sky", load("res://world/far/sky.png"))
-    paint.set_shader_parameter("across", info.chunk * info.core * 2.)
-    show(root, "Stream", surface("water|", {Mesh.ARRAY_COLOR: colors, Mesh.ARRAY_TEX_UV: uv}), paint)
+    paint.set_shader_parameter("region", region)
+    show(root, "Stream", surface("water|", {Mesh.ARRAY_COLOR: colors}), paint)
+    colors = PackedColorArray()
+    for s in floats("pond|deep"):
+        colors.append(Color(s * .5, 1, 0))
+    show(root, "Pond", surface("pond|", {Mesh.ARRAY_COLOR: colors}), paint)
     # The middle of the stream, for its sound.
     var middle := PackedVector3Array()
     var strip := vectors("water|pos")
     for i in range(2, strip.size(), 20):
         middle.append(strip[i])
     root.set_meta("stream", middle)
-    root.set_meta("core", int(info.core))
+    var wheel: Node3D = add(root, Node3D.new(), "Wheel")
+    wheel.position = Vector3(info.wheel[0], info.wheel[1], info.wheel[2])
+    wheel.set_script(load("res://world/wheel.gd"))
+    for level in 2:
+        var node := show(wheel, "LOD%d" % level, load("res://world/kits/wheel_LOD%d.res" % level), null)
+        node.visibility_range_begin = 0. if level == 0 else 30.
+        node.visibility_range_end = 30. if level == 0 else 260.
+    alive(root)
+    root.set_meta("region", Rect2i(int(info.cx[0]), int(info.cz[0]), int(info.cx[1] - info.cx[0]), int(info.cz[1] - info.cz[0])))
     root.set_meta("chunk", float(info.chunk))
     root.set_meta("start", Vector3(info.start[0], info.start[1], info.start[2]))
     save(root, "res://world/far/far.scn")

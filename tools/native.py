@@ -53,3 +53,17 @@ class Light:
         out = np.zeros(len(p), np.float32)
         lib.sky(len(p), _p(p), C.c_float(lift), C.c_float(reach), samples, _p(out))
         return out
+
+    def facing(self, points, normals, samples=48, reach=45.0, near=1.4):
+        p, n = _f(points).reshape(-1, 3), _f(normals).reshape(-1, 3)
+        out = np.zeros(len(p), np.float32)
+        lib.facing(len(p), _p(p), _p(n), C.c_float(reach), C.c_float(near), samples, _p(out))
+        return out
+
+
+def texels(uv, pos, normal, w, h):
+    """For each texel of a light map: is it used, where on the surface it is, and which way that faces."""
+    u, p, n = _f(uv).reshape(-1, 6), _f(pos).reshape(-1, 9), _f(normal).reshape(-1, 9)
+    at, up, off = np.zeros((h, w, 3), np.float32), np.zeros((h, w, 3), np.float32), np.zeros((h, w), np.float32)
+    lib.texels(len(u), _p(u), _p(p), _p(n), w, h, _p(at), _p(up), _p(off))
+    return off < 1e8, at, up

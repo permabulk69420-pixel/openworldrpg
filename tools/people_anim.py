@@ -1,0 +1,317 @@
+"""Posing: every clip is a function time -> pose parameters; a solver turns parameters into bone
+rotations (two-bone IK for arms and legs, grips solved on the fingers).  Directions are Blender's:
+the person faces -Y, their right hand is at -X.  A "D" matrix is a bone's world rotation from rest."""
+import numpy as np, bpy
+from mathutils import Matrix
+
+FPS = 30
+I3 = np.eye(3)
+
+
+def n_(v):
+    v = np.asarray(v, float)
+    return v / (np.linalg.norm(v) + 1e-12)
+
+
+def rot(axis, a):
+    x, y, z = n_(axis)
+    c, s = np.cos(a), np.sin(a)
+    return np.array([[c + x * x * (1 - c), x * y * (1 - c) - z * s, x * z * (1 - c) + y * s],
+                     [y * x * (1 - c) + z * s, c + y * y * (1 - c), y * z * (1 - c) - x * s],
+                     [z * x * (1 - c) - y * s, z * y * (1 - c) + x * s, c + z * z * (1 - c)]])
+
+
+def frame(d, p):
+    """Orthonormal basis (columns) with x along d and y toward p."""
+    x = n_(d)
+    y = n_(np.asarray(p, float) - x * np.dot(p, x))
+    return np.stack([x, y, np.cross(x, y)], 1)
+
+
+def euler(pitch=0, yaw=0, roll=0):
+    """Degrees.  pitch>0 bends forward (toward -Y), yaw>0 turns to the person's left, roll>0 tips to their right."""
+    r = np.radians
+    return rot((0, 0, 1), r(yaw)) @ rot((1, 0, 0), r(pitch)) @ rot((0, -1, 0), r(roll))
+
+
+def two_bone(root, target, l1, l2, pole):
+    d = target - root
+    L = np.linalg.norm(d)
+    u = d / (L + 1e-12)
+    L = np.clip(L, abs(l1 - l2) + 1e-4, (l1 + l2) * 0.9995)
+    a = (l1 * l1 - l2 * l2 + L * L) / (2 * L)
+    h = np.sqrt(max(l1 * l1 - a * a, 0))
+    side = n_(np.asarray(pole, float) - u * np.dot(pole, u))
+    mid = root + u * a + side * h
+    return mid, root + u * L, side
+
+
+class Hand:
+    """Rest geometry of one hand and the finger curls for gripping a round shaft."""
+    def __init__(self, rest, side):
+        s = "_" + side
+        self.side = side
+        w = rest["hand" + s]
+        self.wrist = w
+        self.f = n_(rest["middle_01" + s] - w)                     # along the fingers
+        across = n_(rest["index_01" + s] - rest["pinky_01" + s])   # toward the thumb
+        n = n_(np.cross(self.f, across))
+        if np.dot(rest["thumb_03" + s] - w, n) < 0:
+            n = -n
+        self.n = n                                                  # out of the palm
+        self.across = n_(across - self.f * np.dot(across, self.f))
+        self.flex = n_(np.cross(self.f, self.n))
+
+    def grip(self, radius):
+        """Shaft held by this hand: centre and axis (pointing out past the thumb), rest space."""
+        span = np.linalg.norm(self.f)
+        u = n_(self.across + self.f * 0.22)
+        c = self.wrist + self.f * 0.072 + self.n * (0.016 + radius)
+        return c, u
+
+    def curls(self, rest, tips, radius=None, relax=(14, 26, 18)):
+        """Rotation of every finger bone relative to the hand (cumulative down the finger)."""
+        s = "_" + self.side
+        out = {}
+        for fi, name in enumerate(("index", "middle", "ring", "pinky", "thumb")):
+            names = ["%s_%02d%s" % (name, i, s) for i in (1, 2, 3)]
+            pts = [rest[b] for b in names] + [tips[names[2]]]
+            acc = I3
+            pos = pts[0].copy()
+            if name not in ("thumb", "middle"):                  # fingers together, not fanned
+                m = tips["middle_03" + s] - rest["middle_01" + s]
+                d = tips[names[2]] - pts[0]
+                a_ = np.arctan2(np.dot(np.cross(d, m), self.n), np.dot(d, m))
+                acc = rot(self.n, a_ * (0.75 if radius else 0.65))
+            for k in range(3):
+                seg = pts[k + 1] - pts[k]
+                if name != "thumb":
+                    axis = self.flex
+                    if radius is None:
+                        ang = np.radians(relax[k] * (0.7 + 0.2 * fi))
+                        acc = rot(axis, ang) @ acc
+                    else:
+                        c, u = self.grip(radius)
+                        best = acc
+                        for a in range(0, [86, 100, 72][k] + 1, 2):
+                            R = rot(axis, np.radians(a)) @ acc
+                            q = pos + (R @ seg)[None, :] * np.linspace(0.3, 1, 5)[:, None]
+                            d = np.linalg.norm((q - c) - np.outer((q - c) @ u, u), axis=1)
+                            if d.min() < radius + 0.0085 and a > 0:
+                                break
+                            best = R
+                        acc = best
+                else:
+                    if radius is None:
+                        acc = rot(n_(np.cross(seg, self.f * 0.2 + self.n)), np.radians([6, 10, 8][k])) @ acc
+                    else:
+                        c, u = self.grip(radius)
+                        want = c + u * 0.012 + self.n * (radius + 0.008) - self.f * 0.004
+                        end = pos + acc @ seg
+                        full = n_(np.cross(acc @ seg, want - end))
+                        best = acc
+                        for a in range(0, [32, 40, 40][k] + 1, 2):
+                            R = rot(full, np.radians(a)) @ acc
+                            q = pos + (R @ seg)[None, :] * np.linspace(0.3, 1, 5)[:, None]
+                            d = np.linalg.norm((q - c) - np.outer((q - c) @ u, u), axis=1)
+                            if d.min() < radius + 0.0095 and a > 0:
+                                break
+                            best = R
+                        acc = best
+                out[names[k]] = acc.copy()
+                pos = pos + acc @ seg
+        return out
+
+
+class Rig:
+    def __init__(self, body):
+        self.bones = body.bones
+        self.parent = body.parent
+        self.rest = body.head
+        self.tail = body.tail
+        self.hands = {s: Hand(self.rest, s) for s in "lr"}
+        self.grips = {}          # side -> shaft radius, for gripping hands
+        self._curl = {}
+
+    def curl(self, side, radius):
+        key = (side, radius)
+        if key not in self._curl:
+            self._curl[key] = self.hands[side].curls(self.rest, self.tail, radius)
+        return self._curl[key]
+
+    def solve(self, P):
+        """P: dict of pose parameters -> (D per bone, pelvis offset, joint positions)."""
+        R = self.rest
+        D = {b: I3 for b in self.bones}
+        pos = {"Root": R["Root"], "pelvis": R["pelvis"] + np.asarray(P.get("hip", (0, 0, 0)), float)}
+
+        def child(b):
+            p = self.parent[b]
+            pos[b] = pos[p] + D[p] @ (R[b] - R[p])
+
+        pel = np.asarray(P.get("pelvis", (0, 0, 0)), float)      # pitch, yaw, roll in degrees
+        sp = np.asarray(P.get("spine", (0, 0, 0)), float)
+        D["pelvis"] = euler(*pel)
+        for i, b in enumerate(("spine_01", "spine_02", "spine_03")):
+            D[b] = euler(*(pel + sp * (i + 1) / 3))
+            child(b)
+        head = np.asarray(P.get("head", (0, 0, 0)), float)       # relative to the chest
+        chest = pel + sp
+        child("neck_01")
+        D["neck_01"] = euler(*(chest + head * 0.4))
+        child("head")
+        D["head"] = euler(*(chest + head))
+        for s in "lr":
+            sg = 1 if s == "l" else -1
+            c, u, f, h = "clavicle_" + s, "upperarm_" + s, "lowerarm_" + s, "hand_" + s
+            child(c)
+            sh = P.get("shrug_" + s, 0.0)
+            D[c] = D["spine_03"] @ rot((0, 1, 0), -sg * np.radians(sh))
+            child(u)
+            hand = self.hands[s]
+            radius = self.grips.get(s) if ("grip_" + s in P or s == "r") else None
+            if "grip_" + s in P:          # (position of the shaft's centre, its direction, palm normal)
+                gp, gd, pn = P["grip_" + s]
+                c0, u0 = hand.grip(radius or 0.017)
+                Dh = frame(gd, pn) @ frame(u0, hand.n).T
+                wrist = np.asarray(gp, float) - Dh @ (c0 - hand.wrist)
+            else:                          # (wrist position, finger direction, palm normal)
+                wp, fd, pn = P["hand_" + s]
+                Dh = frame(fd, pn) @ frame(hand.f, hand.n).T
+                wrist = np.asarray(wp, float)
+            l1 = np.linalg.norm(R[f] - R[u])
+            l2 = np.linalg.norm(R[h] - R[f])
+            pole = P.get("elbow_" + s, (sg * 0.6, 0.7, -0.4))
+            elbow, wrist, side = two_bone(pos[u], wrist, l1, l2, pole)
+            back = np.array([0, 1.0, 0])
+            D[u] = frame(elbow - pos[u], side) @ frame(R[f] - R[u], back).T
+            pos[f] = elbow
+            D[f] = frame(wrist - elbow, side) @ frame(R[h] - R[f], back).T
+            # carry half of the wrist's twist into the forearm
+            ax = n_(R[h] - R[f])
+            rel = D[f].T @ Dh
+            v = np.array([rel[2, 1] - rel[1, 2], rel[0, 2] - rel[2, 0], rel[1, 0] - rel[0, 1]])
+            w = np.sqrt(max(1 + np.trace(rel), 1e-9)) / 2
+            tw = 2 * np.arctan2(np.dot(v / (4 * w), ax), w)
+            tw = (tw + np.pi) % (2 * np.pi) - np.pi
+            D[f] = D[f] @ rot(ax, tw * 0.6)
+            pos[h] = wrist
+            D[h] = Dh
+            curl = self.curl(s, radius)
+            for name in ("index", "middle", "ring", "pinky", "thumb"):
+                for i in (1, 2, 3):
+                    b = "%s_%02d_%s" % (name, i, s)
+                    D[b] = Dh @ curl[b]
+                    child(b)
+            # legs
+            t, c_, ft, ball = "thigh_" + s, "calf_" + s, "foot_" + s, "ball_" + s
+            child(t)
+            off = P.get("foot_" + s, (0, 0, 0))                   # offset from the rest ankle
+            yaw = P.get("footyaw_" + s, sg * 8.0)
+            ank = R[ft] + np.asarray(off, float)
+            a0 = n_(R[ball] - R[ft])
+            cur = np.degrees(np.arctan2(a0[0], -a0[1]))
+            Df = rot((0, 0, 1), np.radians(yaw - cur))
+            heel = P.get("heel_" + s, 0.0)
+            if heel:                                              # heel raised, turning on the ball
+                Rh = rot(np.cross((0, 0, 1), Df @ a0), np.radians(-heel))
+                Rh = rot(Df @ np.array([1.0, 0, 0]), np.radians(heel))
+                bpos = ank + Df @ (R[ball] - R[ft])
+                Df = Rh @ Df
+                ank = bpos - Df @ (R[ball] - R[ft])
+            l1 = np.linalg.norm(R[c_] - R[t])
+            l2 = np.linalg.norm(R[ft] - R[c_])
+            fwd = rot((0, 0, 1), np.radians(yaw)) @ np.array([0, -1.0, 0])
+            knee, ank2, side = two_bone(pos[t], ank, l1, l2, fwd)
+            D[t] = frame(knee - pos[t], side) @ frame(R[c_] - R[t], (0, -1, 0)).T
+            pos[c_] = knee
+            D[c_] = frame(ank2 - knee, side) @ frame(R[ft] - R[c_], (0, -1, 0)).T
+            pos[ft] = ank2
+            D[ft] = Df
+            child(ball)
+            D[ball] = rot((0, 0, 1), np.radians(yaw - cur))
+        return D, pos["pelvis"] - R["pelvis"], pos
+
+
+# ---------------------------------------------------------------- keyframes
+def _lerp(a, b, t):
+    if isinstance(a, (tuple, list)) and len(a) and isinstance(a[0], (tuple, list, np.ndarray)):
+        return tuple(_lerp(x, y, t) for x, y in zip(a, b))
+    return np.asarray(a, float) * (1 - t) + np.asarray(b, float) * t
+
+
+def keys(base, K, t, loop=None):
+    """K: [(time, {overrides}), ...] with monotone cubic easing between keys."""
+    full = [(tm, {**base, **d}) for tm, d in K]
+    if loop:
+        t = t % loop
+        if full[-1][0] < loop:
+            full.append((loop, full[0][1]))
+    i = 0
+    while i < len(full) - 2 and t >= full[i + 1][0]:
+        i += 1
+    (t0, a), (t1, b) = full[i], full[i + 1]
+    x = np.clip((t - t0) / max(t1 - t0, 1e-6), 0, 1)
+    x = x * x * (3 - 2 * x)
+    out = dict(a)
+    for k in set(a) | set(b):
+        out[k] = _lerp(a.get(k, base.get(k, 0.0)), b.get(k, base.get(k, 0.0)), x)
+    return out
+
+
+# ---------------------------------------------------------------- into Blender
+def make_armature(body, name):
+    arm = bpy.data.armatures.new(name)
+    ob = bpy.data.objects.new(name, arm)
+    bpy.context.scene.collection.objects.link(ob)
+    bpy.context.view_layer.objects.active = ob
+    bpy.ops.object.mode_set(mode="EDIT")
+    E = {}
+    for b in body.bones:
+        e = arm.edit_bones.new(b)
+        h = body.head[b]
+        t = body.tail[b]
+        if np.linalg.norm(t - h) < 0.01:
+            t = h + np.array([0, 0, 0.05])
+        e.head, e.tail = tuple(h), tuple(t)
+        e.roll = 0
+        if body.parent[b]:
+            e.parent = E[body.parent[b]]
+        E[b] = e
+    bpy.ops.object.mode_set(mode="OBJECT")
+    return ob
+
+
+def bake_clips(arm, rig, clips):
+    """clips: {name: (seconds, fn(t) -> params)}.  Keys every bone at 30 fps."""
+    Rr = {b: np.array(arm.data.bones[b].matrix_local.to_3x3()) for b in rig.bones}
+    arm.animation_data_create()
+    for name, (dur, fn) in clips.items():
+        act = bpy.data.actions.new(name)
+        act.use_fake_user = True
+        arm.animation_data.action = act
+        n = int(round(dur * FPS))
+        prev = {}
+        for f in range(n + 1):
+            D, hip, _ = rig.solve(fn(f / FPS if f < n else 0.0 if loops(name) else dur))
+            for b in rig.bones:
+                p = rig.parent[b]
+                Dp = D[p] if p else I3
+                q = Matrix((Rr[b].T @ (Dp.T @ D[b]) @ Rr[b]).tolist()).to_quaternion()
+                if b in prev:
+                    q.make_compatible(prev[b])
+                prev[b] = q
+                pb = arm.pose.bones[b]
+                pb.rotation_quaternion = q
+                pb.keyframe_insert("rotation_quaternion", frame=f, group=b)
+                if b == "pelvis":
+                    pb.location = tuple(Rr[b].T @ hip)
+                    pb.keyframe_insert("location", frame=f, group=b)
+        arm.animation_data.action = None
+    for pb in arm.pose.bones:
+        pb.rotation_quaternion = (1, 0, 0, 0)
+        pb.location = (0, 0, 0)
+
+
+def loops(name):
+    return name in ("idle", "guard", "work", "walk")

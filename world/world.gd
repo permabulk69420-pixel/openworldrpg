@@ -10,6 +10,8 @@ const TREES_MID := 78.
 const TREES_FAR := 165.
 const LAND_MID := 92.
 const LAND_FAR := 215.
+const TOWN_MID := 58.
+const TOWN_FAR := 172.
 
 @export var player: Node3D
 
@@ -32,15 +34,17 @@ func _ready() -> void:
     add_child(far)
     size = far.get_meta("chunk")
     stream = far.get_meta("stream")
-    var core: int = far.get_meta("core")
-    for z in range(-core, core):
-        for x in range(-core, core):
+    $Voices.start(far.get_meta("voices"))
+    var region: Rect2i = far.get_meta("region")
+    for z in range(region.position.y, region.end.y):
+        for x in range(region.position.x, region.end.x):
             var c := Chunk.new()
             c.at = Vector2i(x, z)
             c.tile = far.get_node("tile_%d_%d" % [x, z])
             chunks[c.at] = c
-    _edge(core * size - 12.)
+    _edge(Rect2(Vector2(region.position) * size, Vector2(region.size) * size).grow(-12.))
     player.global_position = far.get_meta("start") + Vector3.UP * .05
+    player.rotation.y = PI
     # Everything round the start has to be there before the first frame.
     for c in _by_distance():
         if _away(c) < NEAR[0]:
@@ -124,12 +128,14 @@ func _link(c: Chunk) -> void:
     if c.mid:
         for node: GeometryInstance3D in c.mid.get_children():
             var land := node.name == &"Land"
-            node.visibility_range_begin = (LAND_MID if land else TREES_MID) if c.near else 0.
+            var town := node.name.begins_with("Town")
+            node.visibility_range_begin = (LAND_MID if land else (TOWN_MID if town else TREES_MID)) if c.near else 0.
             node.visibility_range_begin_margin = 2.
-            if land:
-                node.visibility_parent = node.get_path_to(c.tile.get_node("Land"))
+            var up := c.tile.get_node_or_null("Land" if land else "Town") if land or town else null
+            if up:
+                node.visibility_parent = node.get_path_to(up)
     for node: GeometryInstance3D in c.tile.get_children():
-        node.visibility_range_begin = (LAND_FAR if node.name == &"Land" else TREES_FAR) if c.mid else 0.
+        node.visibility_range_begin = (LAND_FAR if node.name == &"Land" else (TOWN_FAR if node.name == &"Town" else TREES_FAR)) if c.mid else 0.
         node.visibility_range_begin_margin = 2.
     if c.near:
         for node in c.near.get_children():
@@ -138,8 +144,8 @@ func _link(c: Chunk) -> void:
             var part := String(node.name)
             var up: Node
             if c.mid:
-                if part == "Land":
-                    up = c.mid.get_node("Land")
+                if part == "Land" or part.begins_with("Town"):
+                    up = c.mid.get_node_or_null(part)
                 elif part.begins_with("large_") and part.split("_")[-3] == "1":
                     up = c.mid.get_node_or_null(part.substr(0, part.length() - 6))
             if up:
@@ -167,12 +173,12 @@ func _flow() -> void:
     brook.global_position = brook.global_position.lerp(best, .1)
 
 ## Nothing is built beyond this yet.
-func _edge(half: float) -> void:
+func _edge(land: Rect2) -> void:
     var body := StaticBody3D.new()
     add_child(body)
     for way: Vector3 in [Vector3.LEFT, Vector3.RIGHT, Vector3.FORWARD, Vector3.BACK]:
         var wall := CollisionShape3D.new()
         var plane := WorldBoundaryShape3D.new()
-        plane.plane = Plane(-way, -half)
+        plane.plane = Plane(-way, -maxf(way.dot(Vector3(land.position.x, 0, land.position.y)), way.dot(Vector3(land.end.x, 0, land.end.y))))
         wall.shape = plane
         body.add_child(wall)
