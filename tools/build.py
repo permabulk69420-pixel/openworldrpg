@@ -589,10 +589,17 @@ voices = [["hen", *STAND["coop"][0][i][:, 3].tolist()] for i in range(len(STAND[
 voices += [["cock", -104.0, 494.0], ["cock", -160.0, 446.0], ["cock", -13.0, 324.0], ["dog", -88.0, 480.0], ["dog", -183.0, 401.0], ["dog", 66.0, 429.0], ["creak", town.MILL_WHEEL[0], town.MILL_WHEEL[1]], ["creak", town.MILL_WHEEL[0] + 1.5, town.MILL_WHEEL[1]]]
 voices += [["sheep", float(x), float(z)] for x, z in ((-130, 290), (-170, 285), (90, 350), (140, 365), (70, 500), (85, 530), (-121, 447))]
 voices = [[v[0], v[1], float(L.ground(v[1], v[-1])) + 1.0, v[-1]] for v in voices]
+# Where people stand: x, z, which way they face, and how far the floor is above the land.
+spot = lambda kit, i, a, b: (STAND[kit][0][i] @ np.float32([a, 0, b, 1]))[[0, 2]].tolist()
+people = {
+    "smith": [*spot("smithy", 0, -0.2, 0.80), 0.0, 0.0], "swordmaster": [-18.6, 424.6, float(np.arctan2(-21 + 18.6, 427.5 - 424.6)), 0.0],
+    "innkeeper": [*spot("inn", 0, -2.1, 6.3), 0.15, 0.0], "farmer": [-100.6, 470.4, 1.1, 0.0], "maid": [-74.2, 390.6, 0.6, 0.0],
+}
+maid = [(-74.2, 390.6), (-73.5, 385.5), (-68.0, 383.5), (-59.0, 387.5), (-50.5, 393.0), (-49.5, 402.0), (-57.0, 412.0), (-66.5, 418.0), (-70.5, 436.0), (-71.5, 449.0)]
 stone = where["runestone"][0]
 tower = STAND["church"][0][0] @ np.float32([-9.0, 24.0, 0, 1])
 f.save(
-    smoke=smoke, motes=motes, voices=voices, runestone=stone[:3].tolist(), tower=tower.tolist(), cx=L.CX, cz=L.CZ, chunk=C, wheel=[town.MILL_WHEEL[0], float(L.water(town.MILL_WHEEL[1])) + 1.15 + 0.9, town.MILL_WHEEL[1]], start=[L.START[0], float(L.ground(*L.START)), L.START[1]], sun=SUN.tolist(),
+    smoke=smoke, motes=motes, voices=voices, people=people, maid=maid, runestone=stone[:3].tolist(), tower=tower.tolist(), cx=L.CX, cz=L.CZ, chunk=C, wheel=[town.MILL_WHEEL[0], float(L.water(town.MILL_WHEEL[1])) + 1.15 + 0.9, town.MILL_WHEEL[1]], start=[L.START[0], float(L.ground(*L.START)), L.START[1]], sun=SUN.tolist(),
     small=SMALL, tall=TALL, big=BIG, broad=BROAD, mean=np.array(mean).tolist(), doing=DOING,
 )
 say("done")

@@ -64,10 +64,10 @@ def frame(b, w, y0, y1, infill="lime", posts=(), wins=(), doors=(), braces=(), m
     if sill:
         for a, c in cut(-0.02, w.L + 0.02, [(o["u"] - o["w"] / 2 - 0.1, o["u"] + o["w"] / 2 + 0.1) for o in doors]):
             w.rail(y0 + 0.075, a, c, 0.16, d=0.044, major=True)
-    if plate and not (b.lod == 2 and eaves and not top):
+    if plate and not (b.lod == 2 and b.sparse and eaves and not top):
         w.rail(y1 - 0.085, -0.03, w.L + 0.03, 0.17, d=0.043, major=True)
     for i, u in enumerate(posts):
-        if b.lod == 2 and i % 2 and i != len(posts) - 1:
+        if b.lod == 2 and b.sparse and i % 2 and i != len(posts) - 1:
             continue
         w.post(u, y0 + 0.01, y1 - 0.01, 0.16 + b.rng.uniform(-0.015, 0.025), d=post_d)
     if mid is not None:
@@ -666,7 +666,7 @@ def cottage_d(b):
 
 def farmhouse(b):
     b.lean = True
-    b.worn, b.tuft = True, 0.65
+    b.worn, b.tuft, b.sparse = True, 0.7, True
     G, F = 2.4, 2.56
     HB = 4.45          # roof bearing height of the long wing
     ax0, ax1, az0, az1 = -7.0, 7.0, -4.5, 1.2
@@ -774,9 +774,10 @@ def farmhouse(b):
     gz = az1 + 1.12
     gx0, gx1 = bx1 + 0.05, ax1 - 0.05
     yt = F + 0.02
-    b.box((gx0, yt - 0.07, az1), (gx1, yt, gz + 0.06), "plank", tone=0.38, skip=("-z",) if b.lod < 2 else ("-z", "+y"))
+    b.box((gx0, yt - 0.07, az1), (gx1, yt, gz + 0.06), "plank", tone=0.38, skip=("-z",))
     jetty_joists(b, gx0, gx1, az1, gz - 0.05, yt - 0.07, 1.05)
-    b.beam((gx0, yt - 0.14, gz - 0.07), (gx1, yt - 0.14, gz - 0.07), 0.16, 0.14, out=(0, 0, 1), back=True, major=True, segs=5 if b.lod < 2 else 1, wobble=0.01)
+    b.beam((gx0, yt - 0.14, gz - 0.07), (gx1, yt - 0.14, gz - 0.07), 0.16, 0.14, out=(0, 0, 1), back=True, major=True, segs=5 if b.lod < 2 else 1, wobble=0.01,
+           ends=(b.lod < 2, b.lod < 2))  # both ends run into walls
     ytop = HB - 0.02
     xs = [gx0 + 0.1, gx0 + 2.2, gx0 + 4.35, gx0 + 6.5, gx1 - 0.08]
     for x in xs:
@@ -892,6 +893,7 @@ def dormer(b, x, zf, roof_y, w=1.5):
 
 
 def inn(b):
+    b.sparse = True  # so much timber that at the far level only half of it is drawn
     b.lean = True
     b.worn = True
     x0, x1, z0, z1 = -8.5, 8.5, -5.0, 4.45
@@ -928,6 +930,8 @@ def inn(b):
     fittings(b, inl, [], [cellar])
     inr.panel(-0.6, ph, "rubble", tone=0.45, grime=0.65)
     for w, ops in ((front, [door]), (pier, []), (right, []), (bpier, []), (back, []), (left, [])):
+        if b.lod == 2 and w not in (front, pier):
+            continue
         w.plinth(0.42, 0.09, -0.05 if w not in (front, back) else -0.02, w.L + 0.05 if w not in (front, back) else w.L + 0.02,
                  openings=openings([], ops), mat="ashlar" if w in (front, pier) else "rubble", stones=w not in (front, pier))
     for x, z, sx, sz in ((x0, z1, 1, -1), (x0, z0, 1, 1), (x1, z1, -1, -1), (x1, z0, -1, 1)):
@@ -1016,8 +1020,8 @@ def inn(b):
         for i, (a, c) in enumerate(zip(us, us[1:])):
             if not any(a < u < c for u in wn) and i % 2 == 0:
                 br.append(((a + 0.12, F + 0.18), (c - 0.12, H - 0.2)))
-        if b.lod == 2:
-            br = []  # not told apart from across the village
+        if b.lod == 2 and w is ub:
+            br = []  # the back wall: not missed from across the village
         frame(b, w, F, H, posts=us, wins=[Win(u, wy + 0.05, 0.7, 0.8, "open", "leaded") for u in wn], braces=br, mid=3.9, tone=tn)
     # roof
     D = uz1 - uz0
@@ -1040,7 +1044,7 @@ def inn(b):
         w.rail(H, -0.05, D + 0.05, 0.22, d=0.07, major=True)
         painted_band(b, w, 0.0, D, H - 0.09, H + 0.09, 0.078)
         for u0 in (0.0, D):
-            w.brace((u0, H + 0.03), (D / 2, top - 0.08), 0.18, d=0.06, major=True)
+            w.brace((u0 + (0.16 if u0 == 0.0 else -0.16), H + 0.03), (D / 2, top - 0.2), 0.18, d=0.06, major=True)
     lift = 0.11 / math.cos(math.radians(pitch))
 
     def roof_y(z):
@@ -1188,12 +1192,16 @@ def barn_b(b):
     for z in (z0, z1):
         b.beam((x0 - 0.3, H + 0.02, z), (x1 + 0.3, H + 0.02, z), 0.2, 0.2, out=(0, 0, 1), back=True, major=True, segs=4 if b.lod < 2 else 1, wobble=0.012)
     for x in xs:
-        b.beam((x, H + 0.14, z0 - 0.3), (x, H + 0.14, z1 + 0.3), 0.18, 0.16, out=(1, 0, 0), back=True, major=True, segs=2)
+        b.beam((x, H + 0.14, z0 - 0.12), (x, H + 0.14, z1 + 0.12), 0.18, 0.16, out=(1, 0, 0), back=True, major=True, segs=2)  # inside the thatch
         if b.lod == 0:
+            # the end trusses stop at a collar: the half hips come down over them
+            cut_at = 1.0 if x == 0.0 else 0.45
             for s in (1, -1):
-                b.beam((x, H + 0.2, s * 2.5), (x, H + 2.55, 0.0), 0.12, 0.11, out=(1, 0, 0), back=True)
-            b.beam((x, H + 0.22, 0.0), (x, H + 2.6, 0.0), 0.12, 0.12, out=(1, 0, 0), back=True)
-    b.beam((x0, H + 2.55, 0), (x1, H + 2.55, 0), 0.14, 0.14, out=(0, 0, 1), back=True) if b.lod == 0 else None
+                b.beam((x, H + 0.2, s * 2.5), (x, H + 0.2 + 2.35 * cut_at, s * 2.5 * (1 - cut_at)), 0.12, 0.11, out=(1, 0, 0), back=True)
+            b.beam((x, H + 0.22, 0.0), (x, H + 0.22 + 2.38 * cut_at, 0.0), 0.12, 0.12, out=(1, 0, 0), back=True)
+            if x != 0.0:
+                b.beam((x, H + 1.25, -1.48), (x, H + 1.25, 1.48), 0.12, 0.11, out=(1, 0, 0), back=True)
+    b.beam((-3.0, H + 2.55, 0), (3.0, H + 2.55, 0), 0.14, 0.14, out=(0, 0, 1), back=True) if b.lod == 0 else None
     roof = gable_roof(b, x1 - x0, z1 - z0, H + 0.08, pitch=44, mat="thatch", hip=(0.5, 0.5), sag=0.12, moss=0.5,
                       over=0.45, verge=0.35, under=-1, thick=0.3)
     # the hay

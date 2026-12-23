@@ -32,6 +32,26 @@ def puff():
     Image.fromarray((k * k * (3 - 2 * k) * (0.6 + 0.4 * h) * edge * 255).astype(np.uint8)).save("art/puff.png")
 
 
+def shadow():
+    """A standing person's shadow, feet at the left, softer towards the head."""
+    w, h = 256, 96
+    y, x = np.mgrid[0:h, 0:w] / np.array([h, w]).reshape(2, 1, 1)
+    x, y = x + 0.5 / w, (y + 0.5 / h - 0.5) * 2
+    out = np.zeros((h, w))
+    wide = np.interp(x, [0.06, 0.10, 0.42, 0.52, 0.62, 0.74, 0.78, 0.815, 0.86, 0.90, 0.93], [0.0, 0.30, 0.36, 0.42, 0.46, 0.50, 0.30, 0.15, 0.20, 0.17, 0.0])
+    solid = (np.abs(y) < wide).astype(float)
+    solid[(np.abs(y) < 0.07) & (x < 0.40)] = 0.35
+    from scipy import ndimage
+
+    for i, s in enumerate((2.0, 4.0, 7.0, 10.0)):
+        k = np.clip(1 - np.abs(x * 3 - i), 0, 1)
+        out += k * ndimage.gaussian_filter(solid, (s, s * 1.2), mode="constant")
+    # And the dark right under the feet.
+    out = np.maximum(out, 0.9 * np.exp(-(((x - 0.075) / 0.05) ** 2) - (y / 0.5) ** 2))
+    out *= np.clip(x / 0.02, 0, 1) * np.clip((1 - x) / 0.04, 0, 1) * np.clip((1 - np.abs(y)) / 0.12, 0, 1)
+    Image.fromarray((out.clip(0, 1) * 255).astype(np.uint8)).save("art/shadow.png")
+
+
 FLAT = """[remap]
 
 importer="texture"
@@ -70,7 +90,7 @@ slices/vertical={high}
 
 
 def settings():
-    for f in [*Path("art").glob("*.png"), *Path("art").glob("*.jpg"), *Path("art").glob("*.webp"), *Path("world/far").glob("*.png")]:
+    for f in [*Path("art").glob("*.png"), *Path("art").glob("*.jpg"), *Path("art").glob("*.webp"), *Path("people").glob("*.jpg"), *Path("people").glob("*.png"), *Path("world/far").glob("*.png")]:
         i = f.with_name(f.name + ".import")
         if f.stem == "painted":
             continue
@@ -88,4 +108,5 @@ def settings():
 if __name__ == "__main__":
     ripple()
     puff()
+    shadow()
     settings()

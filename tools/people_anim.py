@@ -161,7 +161,14 @@ class Rig:
         D["neck_01"] = euler(*(chest + head * 0.4))
         child("head")
         D["head"] = euler(*(chest + head))
+        blink = float(P.get("blink", 0.0))
+        gaze = P.get("gaze", (0.0, 0.0))
         for s in "lr":
+            if "eye_" + s in D:
+                child("eye_" + s)
+                D["eye_" + s] = D["head"] @ euler(gaze[0], gaze[1], 0)
+                child("lid_" + s)
+                D["lid_" + s] = D["head"] @ rot((1, 0, 0), np.radians(36.0 * blink))
             sg = 1 if s == "l" else -1
             c, u, f, h = "clavicle_" + s, "upperarm_" + s, "lowerarm_" + s, "hand_" + s
             child(c)
@@ -259,6 +266,34 @@ def keys(base, K, t, loop=None):
     return out
 
 
+# ---------------------------------------------------------------- the living face
+def blink_times(dur):
+    """Irregular blinks, about one in three seconds; none in a short action."""
+    if dur < 2.5:
+        return []
+    n = max(1, int(round(dur / 3.0)))
+    return [(i + 0.3 + 0.45 * ((i * 0.618 + 0.17) % 1)) / n * dur for i in range(n)]
+
+
+def face(t, dur):
+    blink = 0.0
+    for b in blink_times(dur):
+        x = t - b
+        if -0.075 < x <= 0:
+            blink = max(blink, 1 + x / 0.075)
+        elif 0 < x < 0.17:
+            blink = max(blink, 1 - x / 0.17)
+    # the eyes rest on one spot, then flick to the next
+    n = max(1, int(round(dur / 1.3)))
+    spots = [(((i * 0.754 + 0.3) % 1 - 0.5) * 3.0, ((i * 0.569 + 0.41) % 1 - 0.5) * 9.0) for i in range(n)]
+    spots[0] = (0.0, 0.0)
+    u = (t / dur * n) % n
+    i = int(u)
+    k = np.clip((u - i) * (dur / n) / 0.09, 0, 1)
+    a, b = np.array(spots[i - 1]), np.array(spots[i])
+    return blink, tuple(a + (b - a) * k)
+
+
 # ---------------------------------------------------------------- into Blender
 def make_armature(body, name):
     arm = bpy.data.armatures.new(name)
@@ -293,7 +328,12 @@ def bake_clips(arm, rig, clips):
         n = int(round(dur * FPS))
         prev = {}
         for f in range(n + 1):
-            D, hip, _ = rig.solve(fn(f / FPS if f < n else 0.0 if loops(name) else dur))
+            tm = f / FPS if f < n else 0.0 if loops(name) else dur
+            P = dict(fn(tm))
+            blink, gaze = face(tm, dur)
+            P.setdefault("blink", blink)
+            P.setdefault("gaze", gaze if loops(name) else (0.0, 0.0))
+            D, hip, _ = rig.solve(P)
             for b in rig.bones:
                 p = rig.parent[b]
                 Dp = D[p] if p else I3

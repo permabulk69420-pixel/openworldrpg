@@ -27,6 +27,7 @@ var size := 64.
 var waiting := {} # path -> [chunk, is it near]
 var here := Vector2(1., 1.)
 var stream: PackedVector3Array
+var sun_way := Vector3.UP
 @onready var brook: AudioStreamPlayer3D = $Brook
 
 func _ready() -> void:
@@ -34,6 +35,7 @@ func _ready() -> void:
     add_child(far)
     size = far.get_meta("chunk")
     stream = far.get_meta("stream")
+    sun_way = far.get_meta("sun")
     $Voices.start(far.get_meta("voices"))
     var region: Rect2i = far.get_meta("region")
     for z in range(region.position.y, region.end.y):
@@ -153,15 +155,34 @@ func _link(c: Chunk) -> void:
 
 ## What sun and sky reaches the player, for the hands.
 func _shade(delta: float) -> void:
-    var p := player.global_position
-    var c: Chunk = chunks.get(Vector2i(floori(p.x / size), floori(p.z / size)))
-    if c and c.near:
-        var map: PackedByteArray = c.near.get_meta("light")
-        var i := clampi(int((p.x / size - c.at.x) * 64.), 0, 63)
-        var j := clampi(int((p.z / size - c.at.y) * 64.), 0, 63)
-        var now := Vector2(map[(j * 64 + i) * 2], map[(j * 64 + i) * 2 + 1]) / 255.
-        here = here.lerp(now, 1. - exp(-delta * 5.))
+    here = here.lerp(light_at(player.global_position, here), 1. - exp(-delta * 5.))
     RenderingServer.global_shader_parameter_set(&"shade_here", here)
+
+## How much sun and sky reaches the ground at a place, or `otherwise` if it is not loaded.
+func light_at(p: Vector3, otherwise := Vector2.ONE) -> Vector2:
+    var c: Chunk = chunks.get(Vector2i(floori(p.x / size), floori(p.z / size)))
+    if not c or not c.near:
+        return otherwise
+    var map: PackedByteArray = c.near.get_meta("light")
+    var i := clampi(int((p.x / size - c.at.x) * 64.), 0, 63)
+    var j := clampi(int((p.z / size - c.at.y) * 64.), 0, 63)
+    return Vector2(map[(j * 64 + i) * 2], map[(j * 64 + i) * 2 + 1]) / 255.
+
+## The height of the land at a place, or NAN if it is not loaded.
+func height_at(x: float, z: float) -> float:
+    var c: Chunk = chunks.get(Vector2i(floori(x / size), floori(z / size)))
+    if not c or not c.near:
+        return NAN
+    var land: CollisionShape3D = c.near.get_node("Body/Land")
+    var map: HeightMapShape3D = land.shape
+    var step := land.scale.x
+    var u := (x - c.at.x * size) / step
+    var v := (z - c.at.y * size) / step
+    var i := mini(int(u), map.map_width - 2)
+    var j := mini(int(v), map.map_depth - 2)
+    var h := map.map_data
+    var k := j * map.map_width + i
+    return lerpf(lerpf(h[k], h[k + 1], u - i), lerpf(h[k + map.map_width], h[k + map.map_width + 1], u - i), v - j) * step
 
 ## The brook is heard from its nearest point.
 func _flow() -> void:

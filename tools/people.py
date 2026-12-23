@@ -24,6 +24,9 @@ def finish(p, quick=False):
     """Unwrap, bake, rig, animate and export one person."""
     t0 = time.time()
     name = p.name
+    # everything is written aside and swapped in at the end: what is in people/ is always complete
+    stage = os.path.join(OUT, ".stage_" + name)
+    os.makedirs(stage, exist_ok=True)
     arm_body = p.body
     main = [x for x in p.parts if x.mat == 0]
     hair = [x for x in p.parts if x.mat == 1]
@@ -35,10 +38,10 @@ def finish(p, quick=False):
     occ_parts = [(x.V, x.F) for x in main]
     B.occlusion(highs, G.join(*occ_parts), rays=16 if quick else 32)
     print("occlusion", round(time.time() - t0, 1))
-    used = B.bake(main, size, os.path.join(OUT, name + "_albedo.jpg"), os.path.join(OUT, name + "_normal.jpg"))
+    used = B.bake(main, size, os.path.join(stage, name + "_albedo.jpg"), os.path.join(stage, name + "_normal.jpg"))
     print("bake", round(time.time() - t0, 1), "atlas used %.0f%%" % (used * 100))
     if hair:
-        B.bake_alpha(hair, 512, os.path.join(OUT, name + "_hair.png"))
+        B.bake_alpha(hair, 512, os.path.join(stage, name + "_hair.png"))
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
     rig = A.Rig(arm_body)
@@ -56,13 +59,18 @@ def finish(p, quick=False):
     A.bake_clips(arm, rig, p.clips)
     bpy.context.scene.render.fps = A.FPS
     bpy.ops.export_scene.gltf(
-        filepath=os.path.join(OUT, name + ".glb"), export_format="GLB", export_yup=True,
+        filepath=os.path.join(stage, name + ".glb"), export_format="GLB", export_yup=True,
         export_image_format="NONE", export_materials="EXPORT", export_texcoords=True, export_normals=True,
         export_tangents=False, export_vertex_color="ACTIVE", export_all_vertex_colors=True,
         export_active_vertex_color_when_no_material=True, export_animations=True,
         export_animation_mode="ACTIONS", export_force_sampling=True, export_frame_range=False,
         export_skins=True, export_influence_nb=4, export_apply=False, export_optimize_animation_size=True,
         export_anim_single_armature=True, export_def_bones=False, export_morph=False)
+    for fn in sorted(os.listdir(stage), key=lambda f: f.endswith(".glb")):
+        os.replace(os.path.join(stage, fn), os.path.join(OUT, fn))
+    os.rmdir(stage)
+    if not hair and os.path.exists(os.path.join(OUT, name + "_hair.png")):
+        os.remove(os.path.join(OUT, name + "_hair.png"))
     print("exported", name, round(time.time() - t0, 1), "s")
 
 

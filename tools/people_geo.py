@@ -299,3 +299,78 @@ def seg_dist(P, a, b):
     ab = b - a
     t = np.clip((P - a) @ ab / (ab @ ab), 0, 1)
     return np.linalg.norm(P - a - t[:, None] * ab, axis=1), t
+
+
+def iso_clip(V, F, val):
+    """Keep the part of a surface where val > 0, cutting the triangles so that the edge is a clean line."""
+    T = tris_of(F)
+    V = list(np.asarray(V, float))
+    val = np.asarray(val, float)
+    made = {}
+
+    def cross(a, b):
+        k = (min(a, b), max(a, b))
+        if k not in made:
+            t = val[a] / (val[a] - val[b])
+            made[k] = len(V)
+            V.append(V[a] + (V[b] - V[a]) * t)
+        return made[k]
+
+    out = []
+    for tri in T:
+        poly = []
+        for i in range(3):
+            a, b = int(tri[i]), int(tri[(i + 1) % 3])
+            if val[a] > 0:
+                poly.append(a)
+            if (val[a] > 0) != (val[b] > 0):
+                poly.append(cross(a, b))
+        for i in range(1, len(poly) - 1):
+            out.append([poly[0], poly[i], poly[i + 1]])
+    V, F, _ = compact(np.array(V), out)
+    return V, F
+
+
+def longest_loop(V, F):
+    """The longest open edge of a surface, as points in order."""
+    nxt = dict(boundary_loops(F))
+    seen, best, length = set(), [], 0.0
+    for s in list(nxt):
+        if s in seen:
+            continue
+        loop, i = [], s
+        while i in nxt and i not in seen:
+            seen.add(i)
+            loop.append(i)
+            i = nxt[i]
+        l = sum(np.linalg.norm(V[a] - V[b]) for a, b in zip(loop, loop[1:]))
+        if l > length:
+            best, length = loop, l
+    return V[best]
+
+
+def resample(P, n):
+    """n points evenly spaced round a closed line, gently smoothed."""
+    Q = np.vstack([P, P[:1]])
+    d = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(Q, axis=0), axis=1))])
+    s = np.linspace(0, d[-1], n, endpoint=False)
+    R = np.stack([np.interp(s, d, Q[:, k]) for k in range(3)], 1)
+    for _ in range(2):
+        R = (np.roll(R, 1, 0) + 2 * R + np.roll(R, -1, 0)) / 4
+    return R
+
+
+def closed_tube(P, radius, n=5):
+    """A round edge along a closed line."""
+    m = len(P)
+    rings = []
+    for i in range(m):
+        t = norm(P[(i + 1) % m] - P[i - 1])
+        x = norm(np.cross(t, UP if abs(t[2]) < 0.9 else np.array([1.0, 0, 0])))
+        y = np.cross(t, x)
+        rings.append(np.array([P[i] + (x * np.cos(a) + y * np.sin(a)) * radius for a in np.linspace(0, 2 * np.pi, n, endpoint=False)]))
+    V, F = loft(rings + [rings[0]], False)
+    mid = V[F[0]].mean(0) - P[:2].mean(0)
+    if np.dot(np.cross(V[F[0][1]] - V[F[0][0]], V[F[0][2]] - V[F[0][0]]), mid) < 0:
+        F = [f[::-1] for f in F]
+    return V, F

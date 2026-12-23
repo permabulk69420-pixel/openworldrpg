@@ -3,6 +3,7 @@ mesh with the detailed surface and the world-space shader its textures are baked
 import os
 import numpy as np, bpy, bmesh
 from mathutils import Vector
+from scipy.ndimage import maximum_filter
 import people_mh as MH
 import people_geo as G
 import people_bake as B
@@ -80,9 +81,46 @@ class Person:
         ch = v[(abs(v[:, 0]) < 0.012) & (v[:, 1] < self.mouth[1] + 0.028) & (v[:, 2] < mouth[2]) & (v[:, 2] > mouth[2] - 0.09)]
         self.chin_z = ch[:, 2].min()
         self.top = v[:, 2].max()
+        # a calm face: heavy upper lids, the lips together
+        m = self.mouth
+        for c, r in self.eyes:
+            d = np.linalg.norm(V - c, axis=1)
+            lid = sstep(r * 1.75, r * 1.05, d) * sstep(-0.0005, 0.0035, V[:, 2] - c[2]) * (V[:, 1] < c[1])
+            low = sstep(r * 1.5, r * 1.05, d) * sstep(-0.001, -0.004, V[:, 2] - c[2]) * (V[:, 1] < c[1])
+            V[:, 2] += -0.0031 * lid + 0.0006 * low
+            moved = lid + low > 0.01                        # the lids stay on the ball
+            d2 = np.linalg.norm(V - c, axis=1)
+            V[moved] = c + (V[moved] - c) * (np.maximum(d2, d)[moved] / np.maximum(d2[moved], 1e-6))[:, None]
+        near = sstep(0.028, 0.018, np.abs(V[:, 0])) * sstep(0.01, 0.004, np.abs(V[:, 2] - m[2])) * sstep(m[1] + 0.018, m[1] + 0.012, V[:, 1])
+        near[base.NBODY:] = 0
+        lower = near * (V[:, 2] < m[2] - 0.0004)
+        V[:, 2] += 0.0009 * lower - (V[:, 2] - m[2]) * 0.45 * near
+        V[:, 1] -= 0.0022 * lower
+        self._face_bones()
         self.neck = self.J["neck_01"]
         self.head_j = self.J["head"]
         self.cy = self.J["pelvis"][1]
+
+    def _face_bones(self):
+        """An eyeball bone and an upper lid bone for each eye, so that a face can look and blink."""
+        b, V = self.body, self.V
+        W = np.hstack([b.W, np.zeros((len(b.W), 4), np.float32)])
+        n = len(b.bones)
+        b.bones = b.bones + ["eye_l", "eye_r", "lid_l", "lid_r"]
+        for i, (s, (c, r)) in enumerate(zip("lr", self.eyes)):
+            for k, name in enumerate(("eye_" + s, "lid_" + s)):
+                b.parent[name] = "head"
+                b.head[name] = c.copy()
+                b.tail[name] = c + [0, -0.025, 0.004 * k]
+                self.J[name] = c.copy()
+            d = np.linalg.norm(V - c, axis=1)
+            w = sstep(r * 1.9, r * 1.2, d) * sstep(-0.0022, 0.0004, V[:, 2] - c[2]) * sstep(0.017, 0.009, V[:, 2] - c[2])
+            w *= sstep(r * 1.12, r * 0.7, np.abs(V[:, 0] - c[0])) * (V[:, 1] < c[1] - r * 0.3)
+            w[self.base.NBODY:] = 0
+            col = n + 2 + i
+            W *= (1 - w)[:, None].astype(np.float32)
+            W[:, col] += w.astype(np.float32)
+        b.W = W
 
     # ------------------------------------------------------------ helpers
     def add(self, *a, **k):
@@ -104,17 +142,27 @@ class Person:
 
     # ------------------------------------------------------------ skin
     def face_masks(self, P):
-        """Beard growth region 0..1 for points of the head."""
+        """How thickly the beard grows (0..1) at points of the face: along the jaw, thinning to the
+        cheeks and sideburns, nothing on the underside."""
         x, y, z = P[:, 0], P[:, 1], P[:, 2]
         m = self.mouth
-        ax = np.abs(x)
-        top = m[2] + 0.013 + np.maximum(ax - 0.03, 0) * 1.1 + (B.vnoise(P, 130, 41) - 0.5) * 0.008
-        beard = sstep(0.010, -0.006, z - top)
-        beard *= sstep(self.chin_z - 0.05, self.chin_z - 0.012, z)
-        beard *= sstep(m[1] + 0.115, m[1] + 0.075, y)
+        out = np.zeros(len(P))
+        sel = np.where((z > self.chin_z - 0.025) & (z < self.eye_z) & (y < m[1] + 0.12) & (np.abs(x) < 0.09))[0]
+        if not len(sel):
+            return out
+        x, y, z, Q = x[sel], y[sel], z[sel], P[sel]
+        dy = y - m[1]
+        rag = (B.vnoise(Q, 130, 41) - 0.5) * 0.009 + (B.vnoise(Q, 380, 42) - 0.5) * 0.004
+        top = m[2] + np.interp(dy, [0, 0.012, 0.035, 0.06, 0.085, 0.1, 0.115], [0.018, 0.012, 0.000, 0.004, 0.020, 0.046, 0.05])
+        jaw = self.chin_z + np.interp(dy, [0, 0.03, 0.06, 0.085, 0.105], [-0.001, 0.001, 0.010, 0.023, 0.04])
+        b = sstep(0.011, -0.012, z - top + rag) * sstep(-0.009, 0.007, z - jaw + rag * 0.5)
+        nz = np.array([self.tree.find_nearest(Vector(q))[1][2] for q in Q])
+        b *= sstep(-0.92, -0.55, nz)
+        b *= sstep(0.110, 0.088, dy) * (1 - 0.45 * sstep(0.07, 0.1, dy))
         lips = np.sqrt((x / 0.029) ** 2 + ((z - m[2] + 0.002) / 0.0115) ** 2)
-        beard *= sstep(0.85, 1.25, lips)
-        return beard
+        b *= sstep(0.85, 1.3, lips)
+        out[sel] = b
+        return out
 
     def scalp_mask(self, P, front=0.068, temple=0.045, back=-0.05):
         x, y, z = P[:, 0], P[:, 1], P[:, 2]
@@ -139,6 +187,8 @@ class Person:
                 t, x, y, bar = B.raster(q[None], S)
                 a = B.sample(tex, *(bar @ uv).T)[:, 3]
                 img[y, x] = np.maximum(img[y, x], a)
+        if not self.female:                                     # a man's brows are heavier
+            img = 0.5 * (img + maximum_filter(img, size=(5, 3)))
         return img[::-1].copy(), z0
 
     def creases(self, P):
@@ -189,14 +239,17 @@ class Person:
             lip = B.sample(lipm, uv[:, 0], uv[:, 1])[:, 0] * head
             col = col * (1 - lip[:, None] * 0.22) + lip[:, None] * 0.22 * np.array([0.55, 0.28, 0.25])
             inside = np.linalg.norm((P - self.mouth) * [0.55, 0.6, 1], axis=1)
-            seam = sstep(0.0024, 0.0006, np.abs(z - self.mouth[2] + 0.0004)) * sstep(0.015, 0.011, inside) * head
-            col += (np.array([0.23, 0.11, 0.09]) - col) * (seam * 0.85)[:, None]
+            seam = sstep(0.0019, 0.0004, np.abs(z - self.mouth[2] + 0.0004)) * sstep(0.015, 0.009, inside) * head
+            col += (np.array([0.32, 0.17, 0.13]) - col) * (seam * 0.7)[:, None]
+            ao = np.where((inside < 0.016) & (np.abs(z - self.mouth[2]) < 0.006), np.maximum(ao, 0.72), ao)
             if lines:
-                col *= 1 - (self.creases(P) * head * lines * 0.22)[:, None]
+                col *= 1 - (self.creases(P) * head * lines * 0.17)[:, None]
             if stubble:
-                s = self.face_masks(P) * head
-                dots = sstep(0.52, 0.72, B.vnoise(P, 900, 3))
-                col += (np.array(hair_col) - col) * (s * (0.28 + 0.5 * dots) * stubble)[:, None]
+                s = sstep(0.0, 0.55, self.face_masks(P)) * head
+                dots = sstep(0.45, 0.75, B.vnoise(P, 1300, 3))
+                salt = sstep(0.70, 0.80, B.vnoise(P, 1000, 13))
+                col += (np.array(hair_col) - col) * (s * np.clip((0.36 + 0.26 * dots) * stubble, 0, 0.82))[:, None]
+                col += (np.array([0.55, 0.50, 0.45]) - col) * (s * salt * 0.35 * min(stubble, 1))[:, None]
             if scalp is not None:
                 s = scalp(P) * head
                 dots = 0.6 + 0.4 * B.vnoise(P, (700, 700, 250), 4)
@@ -277,11 +330,13 @@ class Person:
             w[d < 0.027] = np.maximum(w[d < 0.027], 0.8)
             w[d < 0.020] = 0.95
         w[np.linalg.norm((Vl - self.mouth) * [0.6, 1, 1], axis=1) < 0.022] = 0.93
+        ears = (np.abs(Vl[:, 0]) > 0.066) & (Vl[:, 2] > self.eye_z - 0.055) & (Vl[:, 2] < self.eye_z + 0.03)
+        w[ears] = 0.6
         w[(np.abs(Vl[:, 0]) < 0.022) & (Vl[:, 1] < self.mouth[1] + 0.012) & (Vl[:, 2] > self.mouth[2]) & (Vl[:, 2] < self.eye_z)] = 0.9
         Vl, Fl = G.decimate(Vl, Fl, ntri, protect=w, factor=6.0)
         # a dark card behind the lips, so that a parted mouth never shows the sky
         m = self.mouth
-        cv = np.array([m + [x, 0.019, z] for x, z in ((-0.012, -0.009), (0.012, -0.009), (0.012, 0.009), (-0.012, 0.009))])
+        cv = np.array([m + [x, 0.023, z] for x, z in ((-0.019, -0.011), (0.019, -0.011), (0.019, 0.011), (-0.019, 0.011))])
         cf = [[0, 1, 2], [0, 2, 3]]
         dark = lambda P, N, ao, uv: (np.tile([0.09, 0.04, 0.035], (len(P), 1)), np.zeros_like(P))
         self.add("mouthcard", cv, cf, high_of(cv, cf), dark, self.rigid(4, "head"), density=0.5)
@@ -293,7 +348,7 @@ class Person:
             gaze = norm([-sg * 0.035, -1, -0.03])
             x, y, a = G.frame(gaze, (1, 0, 0))
             rings = []
-            for th in np.radians([80, 58, 38, 20, 7]):
+            for th in np.radians([94, 66, 40, 20, 7]):
                 rings.append(G.ring(c + a * r * np.cos(th), a, r * np.sin(th), r * np.sin(th), 10, x))
             Vv, Ff = G.loft(rings, False)
             Ff = Ff + [[40 + k for k in range(10)]]
@@ -322,7 +377,7 @@ class Person:
                 col += (1 - col) * (glint * 0.95)[:, None]
                 col += (1 - col) * (sstep(0.0008, 0.0003, np.hypot(u + 0.002, w + 0.0022)) * 0.4)[:, None]
                 return col, np.zeros_like(P)
-            self.add("eye%d" % i, Vv, Ff, high_of(Vv, Ff), shader, self.rigid(len(Vv), "head"), density=2.6, uv_angle=85)
+            self.add("eye%d" % i, Vv, Ff, high_of(Vv, Ff), shader, self.rigid(len(Vv), "eye_" + "lr"[i]), density=2.6, uv_angle=85)
 
     def hands_part(self, shader, ntri=2300, up=0.06):
         """Hands and as much of the forearm above the wrist as `up` metres."""
@@ -556,29 +611,79 @@ class Person:
         col += (np.array(grey) * (0.7 + 0.4 * streak + 0.2 * fine)[:, None] - col) * (g * 0.8)[:, None]
         return col
 
-    def hair_shader(self, dark, grey=(0.6, 0.57, 0.53), frac=lambda P: 0.3, seed=0, mask=None,
-                    skin=(0.54, 0.36, 0.27)):
+    def hair_shader(self, dark, grey=(0.6, 0.57, 0.53), frac=lambda P: 0.3, seed=0, mask=None, under=None):
+        """`under` is (skin shader, the head's high surface): where the mask thins, the skin shows."""
         def f(P, N, ao, uv):
             col = self.hair_colour(P, dark, grey, frac(P), seed)
-            if mask:                                        # thinning into the skin at the edge
-                thin = sstep(0.95, 0.35, mask(P) + (B.vnoise(P, (600, 600, 200), 60) - 0.5) * 0.7)
-                col += (np.array(skin) - col) * (thin * 0.75)[:, None]
-            col *= (0.45 + 0.55 * ao)[:, None]
+            strand = B.vnoise(P, (1000, 1000, 240), 60 + seed)
+            cover = np.ones(len(P))
+            if mask:
+                cover = sstep(0.22, 0.88, mask(P) + (strand - 0.5) * 0.75)
+            col *= (0.55 + 0.45 * ao)[:, None]
+            if under:
+                shade, high = under
+                Q, Nq, _, suv = high.lookup(P)
+                base, _ = shade(Q, Nq, np.maximum(ao, 0.75), suv)
+                col = base + (col - base) * (cover * 0.94)[:, None]
             e = 0.0007
-            h = lambda Q: B.vnoise(Q, (600, 600, 110), 30) * 0.0014
+            h = lambda Q_: B.vnoise(Q_, (800, 800, 160), 30) * 0.0011
             h0 = h(P)
             grad = np.stack([(h(P + np.eye(3)[k] * e) - h0) / e for k in range(3)], 1)
             grad -= N * (grad * N).sum(1)[:, None]
-            return col, -grad * 0.5
+            return col, -grad * (0.5 * cover)[:, None]
         return f
 
     def hair_alpha_shader(self, mask, dark, grey=(0.6, 0.57, 0.53), frac=lambda P: 0.3, seed=0):
         def f(P, N, ao, uv):
-            col = self.hair_colour(P, dark, grey, frac(P), seed) * (0.6 + 0.4 * ao)[:, None]
-            a = sstep(0.50, 0.66, B.vnoise(P, (750, 750, 170), 50 + seed))
-            a = a * sstep(0.08, 0.55, mask(P))
-            return np.column_stack([col, sstep(0.25, 0.6, a)])
+            col = self.hair_colour(P, dark, grey, frac(P), seed) * (0.65 + 0.35 * ao)[:, None]
+            a = sstep(0.55, 0.68, B.vnoise(P, (1100, 1100, 260), 50 + seed))
+            a = a * sstep(0.1, 0.7, mask(P))
+            return np.column_stack([col, sstep(0.2, 0.55, a)])
         return f
+
+    # ------------------------------------------------------------ caps
+    def cap_value(self, P, theta, height):
+        """Positive above the edge of a cap: the edge is given by height over the eyes against the angle
+        round the head (0 at the brow, pi at the nape)."""
+        th = np.abs(np.arctan2(P[:, 0], -(P[:, 1] - (self.head_j[1] - 0.005))))
+        return P[:, 2] - self.eye_z - np.interp(th, theta, height)
+
+    def cap(self, name, value, shader, ntri=520, off=0.0062, hem=0.0034, seed=1, lumpy=0.0014):
+        """A close cap of cloth or leather over the skull, with a clean turned edge."""
+        sel = (self.V[:, 2] > self.chin_z - 0.01) & (np.abs(self.V[:, 0]) < 0.13) & (self.body.bw("head", "neck") > 0.4)
+        sel[self.base.NBODY:] = False
+        F = self.body_faces(sel)
+        # the ears lie flat under a cap: it is shaped over a skull without them
+        V = self.V.copy()
+        z = V[:, 2] - self.eye_z
+        skull = np.abs(V[sel & (np.abs(z - 0.045) < 0.008), 0]).max()
+        ear = sel & (z > -0.065) & (z < 0.04)
+        V[ear, 0] = np.clip(V[ear, 0], -skull, skull)
+        tree = G.bvh(V, self.T)
+        Vh, Fh = G.keep_faces(V, F, [True] * len(F))
+        Vh, Fh = subdivide(Vh, Fh, 1)
+        Vh = Vh + G.vnormals(Vh, G.tris_of(Fh)) * off
+        Vh = G.smooth(Vh, Fh, 14, 0.6)
+        Vh = G.clearance(Vh, tree, off * 0.8)
+        Vh = G.smooth(Vh, Fh, 3, 0.5)
+        Vh = G.clearance(Vh, tree, off * 0.55)
+        near = np.where(value(Vh) < 0.016)[0]                  # the edge sits down on the skin
+        k = sstep(0.016, 0.002, value(Vh[near]))
+        for i, kk in zip(near, k):
+            hit, n, _, _ = tree.find_nearest(Vector(Vh[i]))
+            Vh[i] = Vh[i] * (1 - kk) + (np.array(hit) + np.array(n) * 0.0028) * kk
+        N = G.vnormals(Vh, G.tris_of(Fh))
+        Vh = Vh + N * (G.fbm(Vh, 38, seed) * lumpy)[:, None]
+        Vh, Fh = G.iso_clip(Vh, Fh, value(Vh))
+        Vh, Fh = G.largest_shell(Vh, Fh)
+        high = high_of(Vh, Fh)
+        Vl, Fl = G.decimate(Vh, Fh, ntri)
+        W = self.weights(Vl, Fl, 2)
+        self.add(name, Vl, Fl, high, shader, W, density=1.25, uv_angle=70)
+        edge = G.resample(G.longest_loop(Vh, Fh), 40)
+        hv, hf = G.closed_tube(edge, hem, 5)
+        self.add(name + "hem", hv, hf, high_of(hv, hf), shader, self.weights(np.asarray(hv), hf, 1), density=1.1)
+        return high
 
     # ------------------------------------------------------------ belts and gear
     def band(self, name, high, z, height, shader, W_src, n=36, off=0.006, centre=None, thick=0.006, tilt=0.0,

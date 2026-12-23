@@ -1615,9 +1615,6 @@ def smithy_yard(b):
           tone=0.45)
     b.box((ax - 0.21, 0.74, az - 0.09), (ax + 0.23, 0.82, az + 0.09), "iron", tone=0.6)
     b.cyl((ax - 0.21, 0.775, az), (ax - 0.45, 0.79, az), 0.07, 0.008, sides=7, mat="iron", tone=0.5, caps=(False, False))
-    if L == 0:  # hammer lying on the face, a hot bar in tongs
-        rod(b, (ax + 0.02, 0.835, az + 0.02), (ax + 0.1, 0.84, az + 0.34), 0.016, "plank", 5)
-        b.box((ax - 0.06, 0.82, az - 0.02), (ax + 0.1, 0.875, az + 0.05), "iron", tone=0.3)
     # quench trough of planks on two sleepers
     tx, tz = 0.9, 0.25
     for s in (-1, 1):

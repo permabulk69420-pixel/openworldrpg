@@ -453,6 +453,16 @@ func alive(root: Node) -> void:
     for v: Array in info.voices:
         heard.append([v[0], Vector3(v[1], v[2], v[3])])
     root.set_meta("voices", heard)
+    var who := {}
+    for kind: String in info.people:
+        var p: Array = info.people[kind]
+        who[kind] = [Vector3(p[0], 0, p[1]), p[2], p[3]]
+    var way := PackedVector3Array()
+    for p: Array in info.maid:
+        way.append(Vector3(p[0], 0, p[1]))
+    who.maid.append(way)
+    root.set_meta("people", who)
+    root.set_meta("sun", Vector3(info.sun[0], info.sun[1], info.sun[2]))
     var luck := RandomNumberGenerator.new()
     luck.seed = 6
     var quad := QuadMesh.new()
@@ -464,7 +474,7 @@ func alive(root: Node) -> void:
     var m := swarm(root, "Smoke", "smoke", quad, puffs, func(i: int): return Color(puffs[i][5], puffs[i][3], puffs[i][4], puffs[i][6]), 14.)
     m.set_shader_parameter("puff", load("res://art/puff.png"))
     m.render_priority = 2
-    swarm(root, "Motes", "motes", quad, info.motes, func(_i: int): return Color(luck.randf(), luck.randf_range(.2, .7), luck.randf_range(.012, .028), pow(luck.randf(), 2.)), 1.5)
+    swarm(root, "Motes", "motes", quad, info.motes, func(_i: int): return Color(luck.randf(), luck.randf_range(.2, .7), luck.randf_range(.02, .045), pow(luck.randf(), 2.)), 1.5)
     # A bird is a body and two wings.
     var st := SurfaceTool.new()
     st.begin(Mesh.PRIMITIVE_TRIANGLES)

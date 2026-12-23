@@ -23,14 +23,17 @@ func _ready() -> void:
     if immersive:
         get_viewport().use_xr = true
         DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
-        xr.session_focussed.connect(_request_refresh.bind(xr))
+        xr.session_focussed.connect(_focussed.bind(xr))
         left.button_pressed.connect(_left_pressed)
     else:
         head.position.y = 1.64
         if DisplayServer.get_name() != "headless":
             Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
-func _request_refresh(xr: OpenXRInterface) -> void:
+func _focussed(xr: OpenXRInterface) -> void:
+    # Ask for full clocks, so that the picture is not made smaller to keep up.
+    xr.set_cpu_level(OpenXRInterface.PERF_SETTINGS_LEVEL_SUSTAINED_HIGH)
+    xr.set_gpu_level(OpenXRInterface.PERF_SETTINGS_LEVEL_SUSTAINED_HIGH)
     for hz in xr.get_available_display_refresh_rates():
         if is_equal_approx(hz, 72.):
             xr.display_refresh_rate = hz

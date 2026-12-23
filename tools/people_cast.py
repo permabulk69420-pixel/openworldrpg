@@ -190,18 +190,45 @@ def blade(p, r=0.017):
     p.grips["r"] = p.grips["l"] = r
 
 
+def coif_paint(p, value):
+    def paint(P, N, col):
+        e = value(P)
+        col = col * (1 - 0.3 * sstep(0.0028, 0.001, np.abs(e - 0.010)))[:, None]      # the stitched hem
+        col = col * (1 - 0.35 * sstep(0.0026, 0.0008, np.abs(P[:, 0])) * (e > 0.004))[:, None]     # centre seam
+        col = col * (1 - 0.18 * sstep(0.03, 0.0, e) * sstep(0.45, 0.75, B.fbm(P, 30, 46)))[:, None]   # sweat at the edge
+        return col
+    return paint
+
+
+def chin_strap(p, shader, value):
+    """The coif's ties, passing under the chin."""
+    def on_skin(q, gap=0.0045):
+        hit, n, _, _ = p.tree.find_nearest(Vector(q))
+        return np.array(hit) + np.array(n) * gap
+    path = [(0.074, p.head_j[1] - 0.012, p.eye_z - 0.060), (0.066, p.head_j[1] - 0.038, p.eye_z - 0.088),
+            (0.045, p.mouth[1] + 0.058, p.chin_z + 0.006), (0.022, p.mouth[1] + 0.042, p.chin_z - 0.008)]
+    pts = [on_skin(v(*q)) for q in path]
+    pts += [on_skin(v(0, p.mouth[1] + 0.040, p.chin_z - 0.012))]
+    pts += [q * v(-1, 1, 1) for q in pts[-2::-1]]
+    fine = []
+    for a, b in zip(pts, pts[1:]):
+        fine += [a, on_skin((a + b) / 2)]
+    fine.append(pts[-1])
+    V, F = G.tube(fine, [(0.0065, 0.0022)] * len(fine), 6, ref=(0, -1, 0), power=0.6)
+    p.add("chinstrap", V, F, high_of(V, F), shader, p.weights(np.asarray(V), F, 2), density=1.2)
+
+
 # ---------------------------------------------------------------- the swordmaster
 def swordmaster(base):
     p = Person(base, "swordmaster", 1.77, gender=1.0, age=47, muscle=0.66, weight=0.45, size=2048,
                skin="middleage_caucasian_male",
                details=[("cheek/*-cheek-volume-decr", 0.55), ("cheek/*-cheek-bones-incr", 0.6), ("nose/nose-hump-incr", 0.6),
                         ("chin/chin-bones-incr", 0.4), ("chin/chin-width-incr", 0.25), ("forehead/forehead-scale-vert-incr", 0.15),
-                        ("eyebrows/eyebrows-trans-down", 0.35), ("mouth/mouth-scale-vert-decr", 0.25), ("nose/nose-scale-horiz-incr", 0.2)])
-    hair_dark, grey = (0.16, 0.12, 0.09), (0.60, 0.57, 0.52)
-    temple = lambda P: 0.24 + 0.4 * sstep(0.04, 0.07, np.abs(P[:, 0])) * sstep(p.eye_z + 0.07, p.eye_z, P[:, 2])
-    chin = lambda P: 0.34 + 0.4 * sstep(0.035, 0.008, np.abs(P[:, 0])) * sstep(p.mouth[2], p.mouth[2] - 0.03, P[:, 2])
+                        ("eyebrows/eyebrows-trans-down", 0.08), ("mouth/mouth-scale-vert-decr", 0.25), ("nose/nose-scale-horiz-incr", 0.2)])
+    hair_dark, grey = (0.20, 0.16, 0.12), (0.60, 0.57, 0.52)
+    chin = lambda P: 0.66 + 0.24 * sstep(0.035, 0.008, np.abs(P[:, 0])) * sstep(p.mouth[2], p.mouth[2] - 0.03, P[:, 2])
     scalp = lambda P: p.scalp_mask(P, front=0.073, temple=0.06)
-    skin = p.skin_shader(tone=(0.90, 0.79, 0.72), stubble=0.9, hair_col=(0.20, 0.16, 0.13), brow="eyebrow006",
+    skin = p.skin_shader(tone=(0.90, 0.79, 0.72), stubble=0.85, hair_col=(0.24, 0.20, 0.17), brow="eyebrow006",
                          brow_col=(0.17, 0.13, 0.10), scalp=scalp, grime=0.55, aged=("old_caucasian_male", 0.55), lines=0.8)
 
     def scarred(P, N, ao, uv):                                 # an old cut through the left brow and cheek
@@ -215,7 +242,11 @@ def swordmaster(base):
         col += (np.array([0.66, 0.42, 0.36]) * col.mean(1, keepdims=True) * 2.1 - col) * (s * 0.5)[:, None]
         return col, off
 
-    p.head_part(scarred, 2900)
+    theta = [0, 0.6, 1.0, 1.25, 1.45, 1.7, 2.2, np.pi]
+    edge = [0.062, 0.058, 0.036, -0.018, -0.062, -0.070, -0.076, -0.080]
+    coif_value = lambda P: p.cap_value(P, theta, edge)
+    p.head_part(scarred, 2800, drop=lambda P: coif_value(P) > 0.018)
+    head_high = next(x for x in p.parts if x.name == "head").high
     p.eye_parts((0.19, 0.21, 0.21))
     p.hands_part(skin, 2050, up=0.045)
 
@@ -243,13 +274,16 @@ def swordmaster(base):
     belt(p, high, (Vl, W), waist)
     blade(p)
 
-    # hair: cropped short and going grey; a short full beard
-    p.hair_shell("hair", scalp, 0.4, 0.0008, 0.0042, 650, p.hair_shader(hair_dark, grey, temple, mask=scalp), lumpy=0.0014)
-    p.hair_shell("beard", p.face_masks, 0.55, 0.0006, 0.0052, 620, p.hair_shader(hair_dark, grey, chin, 2, mask=p.face_masks), lumpy=0.003,
-                 droop=0.002, density=1.2)
-    p.hair_shell("hairfuzz", scalp, 0.05, 0.0024, 0.0042, 300, p.hair_alpha_shader(scalp, hair_dark, grey, temple), mat=1, lumpy=0.0014, density=1.0)
-    p.hair_shell("beardfuzz", p.face_masks, 0.14, 0.0018, 0.0058, 320,
-                 p.hair_alpha_shader(p.face_masks, hair_dark, grey, chin, 3), mat=1, lumpy=0.003, droop=0.004, density=1.3)
+    # a linen arming coif tied under the chin; a short grizzled beard
+    linen = p.cloth((0.60, 0.53, 0.40), "rough_linen", 0.11, 0.65, 1.2, 0.14, grime=0.0, seed=45, stain=0.3,
+                    paint=coif_paint(p, coif_value))
+    p.cap("coif", coif_value, linen, 520)
+    chin_strap(p, linen, coif_value)
+    p.hair_shell("beard", p.face_masks, 0.34, 0.0011, 0.0048, 560,
+                 p.hair_shader(hair_dark, grey, chin, 2, mask=p.face_masks, under=(scarred, head_high)),
+                 lumpy=0.0011, density=1.35)
+    p.hair_shell("beardfuzz", p.face_masks, 0.3, 0.0023, 0.0056, 420,
+                 p.hair_alpha_shader(p.face_masks, hair_dark, grey, chin, 3), mat=1, lumpy=0.0014, droop=0.0025, density=1.3)
     p.clips = swordmaster_clips(p)
     return p
 
@@ -362,11 +396,15 @@ def swordmaster_clips(p):
 
 
 # ---------------------------------------------------------------- shared dressing
-def garment(p, name, shader_args, waist, hem, ease, flare=0.05, skirt_ease=0.022, sleeve=0.015, neck=(0.012, 0.3),
-            tris=2400, seed=3, skirt_amp=0.012, v_neck=0.0, leg=0.85, steps=9, density=1.0, after=None, **kw):
+def garment(p, name, shader_args, waist, hem, ease, bust=False, flare=0.05, skirt_ease=0.022, sleeve=0.015, neck=(0.012, 0.3),
+            tris=2400, seed=3, skirt_amp=0.012, v_neck=0.0, leg=0.85, steps=9, density=1.0, after=None,
+            gathers=True, **kw):
     """A tunic, shirt or kirtle: loose shell, lofted skirt, folds, decimated, hemmed and weighted."""
     rings = p.skirt_rings(waist + 0.02, hem - 0.05, skirt_ease, flare, steps=steps)
-    V, F = p.shell(ease, [G.loft(rings, True)])
+    extra = [G.loft(rings, True)]
+    if bust:                                              # cloth bridges under and between the breasts
+        extra.append(G.loft(p.skirt_rings(p.neck[2] - 0.135, waist + 0.005, 0.0, 0.0, steps=7)[:], True))
+    V, F = p.shell(ease, extra)
     V, F = neck_cut(p, V, F, *neck)
     if v_neck:                                            # a slit opened at the throat
         N = G.vnormals(V, G.tris_of(F))
@@ -378,7 +416,7 @@ def garment(p, name, shader_args, waist, hem, ease, flare=0.05, skirt_ease=0.022
     V, F = p.cut_wrists(V, F, sleeve)
     V, F = hem_cut(V, F, hem, 0.6)
     V, F = G.largest_shell(V, F)
-    V = folds(p, V, F, waist, hem, seed, skirt_amp)
+    V = folds(p, V, F, waist, hem, seed, skirt_amp, under_belt=gathers)
     if after:
         V = after(V, F)
     sh = p.cloth(*shader_args, **kw)
@@ -388,6 +426,16 @@ def garment(p, name, shader_args, waist, hem, ease, flare=0.05, skirt_ease=0.022
     W = p.cloth_weights(Vl, Fl, waist - 0.07, hem, leg)
     p.add(name, Vl, Fl, high, sh, W, density=density, uv_angle=70)
     return high, Vl, W
+
+
+def fold_shade(p, hem, waist, seed):
+    """Darker hollows where a long skirt hangs in folds (in step with the sculpted folds)."""
+    def paint(P, N, col):
+        th = np.arctan2(P[:, 0], -(P[:, 1] - p.cy))
+        s = np.sin(th * 13 + (B.fbm(P, 3, seed) * 2 - 1) * 3)
+        k = sstep(waist - 0.05, hem + 0.1, P[:, 2]) * (np.abs(P[:, 0]) < 0.36)
+        return col * (1 + 0.17 * s * k)[:, None]
+    return paint
 
 
 def seams(p, hem, extra=None):
@@ -441,7 +489,7 @@ def hammer_and_tongs(p):
                   paint=lambda P, N, col: col + sstep(0.07, 0.0, np.linalg.norm(P - at_l(0.41), axis=1))[:, None] * v(0.45, 0.16, 0.02))
     p.gear("billet", [box(at_l(0.375), sd * 0.016, nl * 0.008, ul * 0.052, 0.4, 8)], hot, bone="hand_l")
     p.grips["l"] = rl
-    p.tool = dict(c=c, u=u, face=face, strike=at + face * 0.08, rest=hand, cl=cl, ul=ul, tip=at_l(0.40), handl=handl, nl=nl)
+    p.tool = dict(c=c, u=u, face=face, strike=at + face * 0.08, rest=hand, cl=cl, ul=ul, bar=at_l(0.375), handl=handl, nl=nl)
 
 
 def smith(base):
@@ -449,11 +497,11 @@ def smith(base):
                skin="middleage_caucasian_male",
                details=[("head/head-square", 0.5), ("nose/nose-scale-horiz-incr", 0.5), ("nose/nose-hump-decr", 0.2),
                         ("chin/chin-width-incr", 0.5), ("neck/neck-scale-horiz-incr", 0.55), ("neck/neck-scale-depth-incr", 0.4),
-                        ("cheek/*-cheek-volume-incr", 0.25), ("eyebrows/eyebrows-trans-down", 0.5),
-                        ("forehead/forehead-nubian-incr", 0.3), ("mouth/mouth-scale-vert-decr", 0.2)])
+                        ("cheek/*-cheek-volume-incr", 0.25), ("eyebrows/eyebrows-trans-down", 0.1),
+                        ("forehead/forehead-nubian-incr", 0.15), ("mouth/mouth-scale-vert-decr", 0.2)])
     hair_dark, grey = (0.17, 0.10, 0.06), (0.45, 0.38, 0.30)
     scalp = lambda P: p.scalp_mask(P, front=0.082, temple=0.063, back=-0.055)
-    skin = p.skin_shader(tone=(0.93, 0.79, 0.71), stubble=0.9, hair_col=(0.18, 0.12, 0.08), brow="eyebrow008",
+    skin = p.skin_shader(tone=(0.93, 0.79, 0.71), stubble=1.45, hair_col=(0.14, 0.095, 0.07), brow="eyebrow008",
                          brow_col=(0.15, 0.09, 0.06), grime=0.75, aged=("old_caucasian_male", 0.25), lines=0.35,
                          scalp=scalp)
 
@@ -466,7 +514,10 @@ def smith(base):
         col += (v(0.16, 0.10, 0.07) - col) * (hairs * 0.35)[:, None]
         return col, off
 
-    p.head_part(sooty, 2850, low=0.085)
+    theta = [0, 0.6, 1.0, 1.25, 1.5, 1.75, 2.3, np.pi]
+    edge = [0.064, 0.060, 0.047, 0.032, 0.034, 0.022, -0.022, -0.040]
+    cap_value = lambda P: p.cap_value(P, theta, edge)
+    p.head_part(sooty, 2850, low=0.085, drop=lambda P: cap_value(P) > 0.018)
     p.eye_parts((0.20, 0.13, 0.07))
     sleeve = 0.19
     p.hands_part(sooty, 2300, up=sleeve + 0.035)
@@ -516,15 +567,15 @@ def smith(base):
         meshes.append(G.tube(path, [(0.016, 0.004)] * len(path), 6, ref=(1, 0, 0), power=0.5))
     p.gear("neckstrap", meshes, strap, W_src=(W, Vl))
     hammer_and_tongs(p)
-    p.hair_shell("beard", p.face_masks, 0.55, 0.0006, 0.0048, 560, p.hair_shader(hair_dark, grey, lambda P: 0.12, 4, mask=p.face_masks),
-                 lumpy=0.0028, density=1.2)
-    p.hair_shell("beardfuzz", p.face_masks, 0.14, 0.0018, 0.0056, 340,
-                 p.hair_alpha_shader(p.face_masks, hair_dark, grey, lambda P: 0.12, 5), mat=1, lumpy=0.003, droop=0.004, density=1.3)
-    # head shorn close
-    p.hair_shell("hair", scalp, 0.45, 0.0006, 0.0022, 560, p.hair_shader(hair_dark, grey, lambda P: 0.08, 6, mask=scalp),
-                 lumpy=0.0006, density=0.9)
-    p.hair_shell("hairfuzz", scalp, 0.08, 0.0016, 0.0024, 300,
-                 p.hair_alpha_shader(scalp, hair_dark, grey, lambda P: 0.08, 7), mat=1, lumpy=0.0008, density=1.0)
+    def seams4(P, N, col):
+        th = np.arctan2(P[:, 0], -(P[:, 1] - p.head_j[1]))
+        d = np.abs(((th - 0.02) / (TAU / 4)) % 1.0 - 0.5)
+        col = col * (1 - 0.4 * sstep(0.485, 0.497, d))[:, None]
+        col[(np.abs(d - 0.465) < 0.006) & (np.sin(P[:, 2] * 1100) > 0)] *= 1.6
+        col = col * (1 - 0.3 * sstep(0.0028, 0.001, np.abs(cap_value(P) - 0.011)))[:, None]
+        return col + (v(0.42, 0.30, 0.19) - col) * (sstep(0.55, 0.75, B.fbm(P, 45, 75)) * 0.3)[:, None]
+    hide = p.cloth((0.30, 0.19, 0.11), "brown_leather", 0.12, 0.75, 1.3, 0.3, grime=0.0, seed=43, paint=seams4, stain=0.4)
+    p.cap("cap", cap_value, hide, 480, off=0.0068, hem=0.0042, seed=7, lumpy=0.0022)
     p.clips = smith_clips(p)
     return p
 
@@ -543,25 +594,25 @@ def smith_clips(p):
     def grip(pos, d, pal):
         return (v(*pos), norm(d), v(*pal))
 
-    # the tongs hold the bar flat on the anvil, 0.75 high and 0.55 in front
-    bar = v(0.03, -0.56, 0.775)
-    td = norm(v(-0.55, -0.82, -0.12))
-    tpal = v(0.1, 0.1, -1)
+    # the anvil's face is 0.82 high, 0.55 in front; the tongs hold the bar flat on it
+    bar = v(0.03, -0.555, 0.829)
+    td = norm(v(-0.55, -0.82, 0.0))
+    tpal = v(0.0, 0.0, -1)
     Dl = A.frame(td, tpal) @ A.frame(T["ul"], T["handl"].n).T
-    tongs = (bar - Dl @ (T["tip"] - T["cl"]), td, tpal)
+    tongs = (bar - Dl @ (T["bar"] - T["cl"]), td, tpal)
 
     stand = dict(hip=v(0, 0.02, -0.055), pelvis=v(4, 8, 0), spine=v(17, 2, 0), head=v(10, -6, 0),
                  foot_l=v(0.075, -0.17, 0), foot_r=v(-0.085, 0.09, 0), footyaw_l=10.0, footyaw_r=-30.0,
                  grip_l=tongs, elbow_l=v(1, 0.4, -0.3), elbow_r=v(-0.85, 0.7, -0.2), shrug_l=0.0, shrug_r=0.0)
-    down = norm(v(0.30, -0.93, -0.22))
+    down = norm(v(0.30, -0.954, 0.0))
     ready = dict(stand, grip_r=grip((-0.27, -0.27, 1.13), (0.15, -0.8, 0.55), (1, 0, 0)))
     back = dict(stand, spine=v(11, -8, 0), head=v(15, 4, 0), pelvis=v(3, 2, 0), shrug_r=9.0,
                 grip_r=grip((-0.34, -0.22, 1.38), (0.02, -0.3, 0.95), (1, -0.1, 0.0)), elbow_r=v(-1, 0.35, -0.3))
     hitp = dict(stand, spine=v(23, 9, 0), head=v(8, -10, 0), hip=v(0, 0.015, -0.075),
-                grip_r=hammer((-0.02, -0.55, 0.77), down))
-    bounce = dict(hitp, spine=v(21, 7, 0), grip_r=hammer((-0.035, -0.53, 0.87), down))
+                grip_r=hammer((-0.015, -0.55, 0.828), down))
+    bounce = dict(hitp, spine=v(21, 7, 0), grip_r=hammer((-0.03, -0.535, 0.905), down))
     rest_ = dict(stand, spine=v(10, 3, 0), head=v(8, -4, 0), grip_r=grip((-0.33, -0.16, 0.90), (0.12, -0.85, -0.5), (1, 0, 0)))
-    turned = tongs[0], tongs[1], v(0.95, -0.1, -0.3)       # the bar rolled over with a turn of the wrist
+    turned = tongs[0], tongs[1], v(0.55, -0.4, -0.73)       # the bar rolled over with a turn of the wrist
     lifted = (tongs[0] + v(0.02, 0.05, 0.13), tongs[1], tongs[2])
 
     K = [(0.0, ready)]
@@ -625,3 +676,263 @@ def smith_clips(p):
         return P
 
     return {"idle": (8.0, idle), "work": (9.6, work)}
+
+
+# ---------------------------------------------------------------- the innkeeper
+def gorget(p, hood, sh):
+    """The cloth falling from the throat over the shoulders, laid onto the dress as drawn."""
+    dress = next(x for x in p.parts if x.name == "kirtle")
+    tree = G.bvh(dress.V, dress.F)
+    axis = v(0, p.neck[1] + 0.008, 0)
+    n, rows = 44, 7
+    z_top = p.neck[2] + 0.018
+    V = np.zeros((rows, n, 3))
+    c0 = axis + v(0, 0, p.neck[2] - 0.19)
+    for j, t in enumerate(np.linspace(0, TAU, n, endpoint=False)):
+        d = v(np.sin(t), -np.cos(t), 0)
+        hit = hood.tree.ray_cast(Vector(axis + v(0, 0, z_top)), Vector(d), 0.3)[0]
+        r0 = (np.linalg.norm(np.array(hit)[:2] - axis[:2]) if hit is not None else 0.07) + 0.005
+        front, side = max(np.cos(t), 0), abs(np.sin(t))
+        r1 = max(0.125 + 0.02 * side, r0 + 0.045)
+        # the dress's surface along this bearing, from the throat outwards over chest or shoulder
+        prof = []
+        for phi in np.radians(np.linspace(88, 12, 60)):
+            u = d * np.cos(phi) + v(0, 0, np.sin(phi))
+            h = tree.ray_cast(Vector(c0 + u * 0.6), Vector(-u), 0.6)[0]
+            if h is not None:
+                q = np.array(h) + u * 0.014
+                rr = np.linalg.norm(q[:2] - axis[:2])
+                if not prof or rr > prof[-1][0] + 0.001:
+                    prof.append((rr, q[2]))
+        pr, pz = np.array(prof).T
+        for i in range(rows):
+            f = i / (rows - 1)
+            r = r0 + (r1 - r0) * f ** 0.85
+            ripple = 0.004 * f * (1 + np.sin(t * 15 + 1.7 * np.sin(t * 4)))
+            z = np.interp(r, pr, pz) + ripple
+            k = sstep(0.0, 0.3, f)
+            z = max(z, p.neck[2] - 0.16) * k + max(z_top, z) * (1 - k)
+            q = axis + d * r
+            V[i, j] = (q[0], q[1], z)
+    F = []
+    for i in range(rows - 1):
+        for j in range(n):
+            k = (j + 1) % n
+            F.append([i * n + j, (i + 1) * n + j, (i + 1) * n + k, i * n + k])
+    V = V.reshape(-1, 3)
+    if np.cross(V[F[0][1]] - V[F[0][0]], V[F[0][2]] - V[F[0][0]])[2] < 0:
+        F = [f[::-1] for f in F]
+    D, Nn = G.nearest_dist(tree, V)
+    close = (D < 0.011) & (D > -0.05)
+    V[close] += Nn[close] * (0.011 - D[close])[:, None]
+    high = high_of(V, F)
+    Vr, Fr, _ = G.rim(V, F[:], 0.004, 0.002)
+    W = G.transfer_weights(dress.V, dress.W, Vr)
+    p.add("gorget", Vr, Fr, high, sh, W, density=1.2)
+
+
+def opening(p):
+    """The oval of the face left bare by the wimple: centre height, half width, half height."""
+    top, bottom = p.eye_z + 0.058, p.chin_z + 0.001
+    return (top + bottom) / 2, 0.0645, (top - bottom) / 2
+
+
+def wimple(p, over, shader_args, tris=1250):
+    """Linen over head and throat, open at the face, falling to the shoulders."""
+    V0 = p.V[:p.base.NBODY]
+    head = p.body.bw("head", "neck")[:p.base.NBODY]
+    sel = np.zeros(len(p.V), bool)
+    sel[:p.base.NBODY] = (head > 0.4) & (V0[:, 2] > p.chin_z - 0.02) & (np.abs(V0[:, 0]) < 0.13)
+    F = p.body_faces(sel)
+    Vh, Fh = G.keep_faces(p.V, F, [True] * len(F))
+    Vh = Vh + G.vnormals(Vh, G.tris_of(Fh)) * 0.014
+    head_solid = p._capped(Vh, Fh)
+    arm = p.body.bw("upperarm", "lowerarm", "hand")[:p.base.NBODY]
+    Vb = V0[arm < 0.6]
+    th = np.linspace(0, TAU, 40, endpoint=False)
+    dirs = np.stack([np.sin(th), -np.cos(th)], 1)
+    rings = []
+    cy = p.head_j[1] + 0.012
+    for z, ease, wide in ((p.neck[2] - 0.11, 0.012, 0.112), (p.neck[2] - 0.055, 0.02, 0.112), (p.neck[2] + 0.005, 0.026, 0.092),
+                          (p.chin_z + 0.015, 0.020, 0.085), (p.mouth[2] + 0.02, 0.014, 0.095), (p.eye_z, 0.013, 0.095),
+                          (p.eye_z + 0.04, 0.012, 0.095)):
+        s = Vb[(np.abs(Vb[:, 2] - z) < 0.022) & (np.abs(Vb[:, 0]) < wide)]
+        c = v(0, (s[:, 1].min() + s[:, 1].max()) / 2 if z < p.neck[2] + 0.02 else cy)[:2]
+        r = ((s[:, :2] - c) @ dirs.T).max(0) + ease
+        if z > p.chin_z + 0.01:                           # cloth hangs straight from the crown at the back and sides
+            r = np.maximum(r, 0.078 + 0.016 * np.clip(-np.cos(th), 0, 1))
+        rings.append(np.column_stack([c + dirs * r[:, None], np.full(len(th), z)]))
+    V, F = G.remesh(*G.join(head_solid, G.loft(rings, True)), 0.006)
+    V = G.smooth(V, F, 16, 0.55)
+    V = G.clearance(V, p.tree, 0.008)
+    low_ = np.where(V[:, 2] < p.neck[2] + 0.0)[0]           # the drape lies over the kirtle
+    V[low_] = G.clearance(V[low_], over.tree, 0.012)
+    V = G.smooth(V, F, 3, 0.5)
+    V[low_] = G.clearance(V[low_], over.tree, 0.009)
+    zc, a, b = opening(p)
+
+    def rad(P):
+        return np.sqrt((P[:, 0] / a) ** 2 + ((P[:, 2] - zc) / b) ** 2)
+
+    # the opening, cut as a clean line; the edge of the cloth lies back against the face
+    front = V[:, 1] < p.head_j[1]
+    V, F = G.iso_clip(V, F, np.where(front, rad(V) - 1.09, 1.0))
+    V, F = G.cut(V, F, (0, 0, p.neck[2] + 0.0), (0, 0, -1))
+    V, F = G.largest_shell(V, F)
+    N = G.vnormals(V, G.tris_of(F))
+    ang = np.arctan2(V[:, 0], -(V[:, 1] - p.neck[1]))
+    low = sstep(p.chin_z + 0.02, p.neck[2] - 0.03, V[:, 2])
+    d = low * 0.0025 * np.sin(ang * 17 + G.fbm(V, 9, 5) * 4) + G.fbm(V, 12, 6) * 0.0032
+    d += np.sin(V[:, 2] * 230 + np.abs(V[:, 0]) * 90) * 0.0022 * sstep(p.chin_z + 0.05, p.chin_z - 0.01, V[:, 2]) * (1 - low)
+    hold = sstep(1.1, 1.45, rad(V))
+    V = V + N * (d * np.maximum(hold, low))[:, None]
+
+    # where the face is round the oval (smoothed, so the hem cannot jump)
+    ts = np.linspace(0, TAU, 40, endpoint=False)
+    ys = []
+    for t in ts:
+        x, z = a * 1.02 * np.cos(t), zc + b * 1.02 * np.sin(t)
+        hit = p.tree.ray_cast(Vector((x, -1.0, z)), Vector((0, 1, 0)), 2.0)[0]
+        ys.append(min(hit.y, p.mouth[1] + 0.082) if hit is not None else p.mouth[1] + 0.082)
+    ys = np.array(ys)
+    for _ in range(3):
+        ys = np.minimum(ys, (np.roll(ys, 1) + 2 * ys + np.roll(ys, -1)) / 4)
+    r = rad(V)
+    for i in np.where((r < 1.5) & (V[:, 1] < p.head_j[1]))[0]:
+        t = np.arctan2((V[i, 2] - zc) / b, V[i, 0] / a) % TAU
+        k = sstep(1.5, 1.12, r[i])
+        V[i, 1] = V[i, 1] * (1 - k) + (np.interp(t, ts, ys, period=TAU) + 0.003) * k
+
+    def paint(P, N_, col):
+        r = rad(P)
+        veil = p.eye_z + 0.088 - 1.9 * P[:, 0] ** 2 / 0.1 - 0.55 * np.maximum(P[:, 1] - p.head_j[1] + 0.02, 0)
+        col = col * (1 - 0.22 * sstep(0.004, 0.001, np.abs(P[:, 2] - veil)) * (P[:, 2] > p.eye_z + 0.02) * (P[:, 1] < p.head_j[1] - 0.02))[:, None]
+        col = col * (1 - 0.2 * sstep(0.0022, 0.0008, np.abs(r - 1.14) * a) * (P[:, 1] < p.head_j[1] - 0.01))[:, None]
+        col = col * (1 - 0.25 * sstep(0.004, 0.0015, np.abs(P[:, 2] - p.neck[2] + 0.060)))[:, None]
+        return col
+    sh = p.cloth(*shader_args, paint=paint, grime=0.0, mott=0.07, stain=0.1, seed=51, contrast=0.45, bump=1.0)
+    high = high_of(V, F)
+    Vl, Fl = G.decimate(V, F, tris)
+    Vl, Fl, _ = G.rim(Vl, Fl, 0.006, 0.003)
+    W = p.weights(Vl, Fl, 5)
+    p.add("wimple", Vl, Fl, high, sh, W, density=1.35, uv_angle=70)
+    # the folded hem: from under the edge, over a soft roll, to lie flat and tuck into the hood
+    rows = []
+    for scale, dy in ((0.985, 0.004), (0.99, -0.0028), (1.05, -0.0062), (1.13, -0.0042), (1.17, 0.010)):
+        rows.append(np.array([(a * scale * np.cos(t), y + dy, zc + b * scale * np.sin(t)) for t, y in zip(ts, ys)]))
+    hv, hf = G.loft(rows, False)
+    if np.cross(hv[hf[0][1]] - hv[hf[0][0]], hv[hf[0][2]] - hv[hf[0][0]])[1] > 0:
+        hf = [f[::-1] for f in hf]
+    p.add("wimplehem", hv, hf, high_of(hv, hf), sh, p.weights(hv, hf, 3), density=1.3)
+    gorget(p, high, sh)
+    return high
+
+
+def innkeeper(base):
+    p = Person(base, "innkeeper", 1.62, gender=0.0, age=52, muscle=0.5, weight=0.92, size=2048,
+               skin="middleage_caucasian_female",
+               details=[("head/head-round", 0.4), ("head/head-fat-incr", 0.45), ("head/head-age-incr", 0.55), ("cheek/*-cheek-volume-incr", 0.7), ("nose/nose-scale-horiz-incr", 0.35),
+                        ("nose/nose-point-up", 0.2), ("chin/chin-width-incr", 0.4), ("neck/neck-scale-horiz-incr", 0.4),
+                        ("mouth/mouth-scale-vert-decr", 0.2), ("breast/female-old-averagemuscle-averageweight-maxcup-minfirmness", 0.55),
+                        ("cheek/*-cheek-trans-down", 0.4)])
+    skin = p.skin_shader(tone=(0.91, 0.84, 0.79), brow="eyebrow001", brow_col=(0.26, 0.19, 0.14), grime=0.3,
+                         aged=("old_caucasian_female", 0.85), lines=1.05)
+
+    def ruddy(P, N, ao, uv):
+        col, off = skin(P, N, ao, uv)
+        for sg in (1, -1):
+            d = np.linalg.norm((P - v(sg * 0.042, p.eyes[0][0][1] + 0.0, p.eye_z - 0.036)) * [1, 0.6, 1.2], axis=1)
+            col += (col * v(1.01, 0.945, 0.94) - col) * sstep(0.036, 0.004, d)[:, None]
+        zc, a, b = opening(p)                            # the hem's soft shadow on brow and cheeks
+        r = np.sqrt((P[:, 0] / a) ** 2 + ((P[:, 2] - zc) / b) ** 2)
+        col *= (1 - 0.42 * sstep(0.74, 1.02, r) * (P[:, 1] < p.head_j[1]))[:, None]
+        return col, off
+
+    p.head_part(ruddy, 2800, low=0.05)
+    p.eye_parts((0.20, 0.17, 0.09))
+    p.hands_part(ruddy, 2100, up=0.10)
+    waist = p.J["pelvis"][2] + 0.085
+    hem = 0.075
+    ease = p.ease(0.014, 0.012, 0.009, 0.008)
+    madder = (0.40, 0.18, 0.12)
+    high, Vl, W = garment(p, "kirtle", (madder, "rough_linen", 0.2), waist, hem, ease, flare=0.085, skirt_ease=0.02,
+                          bust=True, gathers=False, sleeve=0.075, neck=(-0.012, 0.35), tris=2350, contrast=0.6, bump=1.1, seed=53, skirt_amp=0.021,
+                          paint=seams(p, hem, fold_shade(p, hem, waist, 9)), grime=0.85, steps=16, leg=0.75)
+    cuff = p.cloth((0.46, 0.22, 0.15), "rough_linen", 0.2, 0.6, 1.0, 0.16, grime=0.2, seed=55)
+    for s in "lr":
+        w, e = p.J["hand_" + s], p.J["lowerarm_" + s]
+        ax = norm(w - e)
+        roll(p, "cuff_" + s, high, w - ax * 0.09, ax, cuff, (W, Vl), n=11, length=0.042, swell=0.008)
+
+    def apron_paint(P, N, col):
+        x, z = np.abs(P[:, 0]), P[:, 2]
+        col = col * (1 - 0.2 * sstep(0.0025, 0.0008, np.abs(z - 0.335)))[:, None]
+        for cz, cx, s in ((0.74, 0.06, 0.09), (0.55, -0.05, 0.12), (0.9, -0.09, 0.06)):
+            d = np.hypot(P[:, 0] - cx, z - cz) + (B.fbm(P, 45, 81) - 0.5) * 0.08
+            col = col * (1 - (v(0.055, 0.085, 0.125)[None, :] * sstep(s, s * 0.45, d)[:, None]))
+        col = col * (1 - 0.1 * sstep(0.05, 0.0, np.abs(np.abs(P[:, 0]) - 0.07)) * sstep(0.008, 0.0, np.abs(np.sin(P[:, 0] * 45))))[:, None]
+        return col
+    linen = p.cloth((0.66, 0.60, 0.48), "rough_linen", 0.16, 0.55, 1.2, 0.12, grime=0.8, seed=57, paint=apron_paint, stain=0.16)
+    panel(p, "apron", high, [(waist + 0.01, 0.135), (waist - 0.10, 0.175), (0.60, 0.205), (0.30, 0.235)], linen, (W, Vl),
+          nx=13, gap=0.022, fold=0.008, pleats=11, wrap=0.035, seed=2)
+    p.band("girdle", high, waist + 0.012, 0.042, p.cloth((0.55, 0.49, 0.38), "rough_linen", 0.12, 0.6, 1.0, 0.15, grime=0.3, seed=59),
+           (W, Vl), n=30, off=0.008)
+    shoe = p.boot_shader((0.20, 0.13, 0.085), 0.13, 61)
+    p.boots(0.13, shoe, 420)
+    wimple(p, high, ((0.74, 0.66, 0.52), "rough_linen", 0.13), 950)
+    p.clips = innkeeper_clips(p, high, waist)
+    return p
+
+
+def innkeeper_clips(p, high, waist):
+    def surface(frm, to):
+        d = norm(v(*to) - v(*frm))
+        hit = high.tree.ray_cast(Vector(frm), Vector(d), 3.0)[0]
+        return np.array(hit) if hit is not None else v(*to)
+
+    hipz = waist + 0.0
+    hips = {}
+    for s, sg in (("l", 1), ("r", -1)):
+        q = surface((sg * 1.0, 0.0, hipz - 0.02), (0, 0.0, hipz - 0.02))
+        hips[s] = (q + v(sg * 0.035, 0.028, 0.038), v(-sg * 0.28, -0.88, -0.38), v(-sg * 0.92, -0.05, -0.38))
+    fz = waist - 0.12
+    front = surface((0.06, -1.0, fz), (0.06, 0.0, fz))[1] - 0.04
+    base = dict(hip=v(0, 0, -0.01), pelvis=v(0, 0, 0), spine=v(1, 0, 0), head=v(2, 0, 0),
+                foot_l=v(0.02, -0.03, 0), foot_r=v(-0.02, 0.02, 0), footyaw_l=16.0, footyaw_r=-14.0,
+                hand_l=hips["l"], hand_r=hips["r"], elbow_l=v(1, 0.45, 0.05), elbow_r=v(-1, 0.45, 0.05),
+                shrug_l=0.0, shrug_r=0.0)
+
+    def wiping(k):
+        out = dict(base, spine=v(9, 0, 0), head=v(20, 0, 0), elbow_l=v(0.9, 0.55, -0.1), elbow_r=v(-0.9, 0.55, -0.1))
+        for s, sg, ph in (("l", 1, 0.0), ("r", -1, 1.0)):
+            up = np.sin(k * np.pi + ph * np.pi)
+            out["hand_" + s] = (v(sg * (0.082 - 0.018 * up), front - 0.028, fz + 0.075 + 0.04 * up),
+                                v(-sg * 0.45, -0.18, -0.88), v(-sg * 0.45, 0.89, 0.0))
+        return out
+
+    # fingers down the front of the apron: the hands go by way of the sides to stay out of the skirt
+    via = {}
+    for s, sg in (("l", 1), ("r", -1)):
+        via["hand_" + s] = (v(sg * 0.27, front + 0.02, fz + 0.12), v(-sg * 0.35, -0.55, -0.75), v(-sg * 0.8, 0.45, -0.2))
+    mid = dict(base, spine=v(5, 0, 0), head=v(10, 0, 0), **via)
+
+    K = [(0.0, {}), (1.6, dict(head=v(0, 27, -2), spine=v(1, 6, 0))), (2.9, dict(head=v(1, 30, -2), spine=v(1, 7, 0))),
+         (4.2, dict(head=v(3, -8, 3))), (4.9, dict(head=v(2, -12, 3))), (5.45, mid), (5.95, wiping(0)), (6.35, wiping(1)),
+         (6.75, wiping(2)), (7.15, wiping(3)), (7.55, wiping(4)), (7.95, mid), (8.6, dict(head=v(0, -24, -1), spine=v(1, -5, 0))),
+         (9.5, dict(head=v(1, -20, 0), spine=v(1, -4, 0))), (10.0, {})]
+
+    def idle(t):
+        t = t % 10.0
+        P = A.keys(base, K, t)
+        a = TAU * t / 10.0
+        sway, br = np.sin(a), np.sin(a * 3)
+        P["hip"] = base["hip"] + v(0.022 * sway, 0, -0.004 - 0.003 * np.cos(2 * a))
+        P["pelvis"] = v(0, 0, -1.8 * sway)
+        P["spine"] = P["spine"] + v(0.8 * br, 0, 2.0 * sway)
+        P["shrug_l"] = P["shrug_r"] = 1.2 + 1.2 * br
+        for s in "lr":                                   # hands on hips ride the sway
+            w, f, n = P["hand_" + s]
+            P["hand_" + s] = (w + v(0.022 * sway, 0, 0.004 * br), f, n)
+        return P
+
+    return {"idle": (10.0, idle)}

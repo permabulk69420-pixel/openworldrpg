@@ -46,6 +46,7 @@ class Builder:
         self.m = Matrix.Identity(4)
         self.lean = False  # square thin timbers (fewer triangles) on big buildings
         self.tuft = 0.0  # metres of thatch eave per loose wisp of straw at LOD0 (0: none)
+        self.sparse = False
         self.pegs = False  # oak pegs at the ends of wall posts at LOD0
         self.worn = False  # hollowed door steps at LOD0
         self.foot = True  # darken the foot of things near the ground

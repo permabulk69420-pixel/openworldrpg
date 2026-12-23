@@ -76,6 +76,9 @@ void fragment() {
 #endif
     // What gives light of its own. Runes are blue, and breathe.
     v.a *= t.b > t.r ? .62 + .38 * sin(TIME * .9 + UV.y * 9.) : 1.;
-    c = mix(c, t.rgb * (.6 + 2.4 * t.a), v.a);
+    vec3 shine = t.rgb * (.6 + 2.4 * t.a);
+    // Anything else that glows is hot.
+    if (layer < 12.5) shine = mix(vec3(.9, .10, .01), vec3(3.2, 1.0, .16), smoothstep(.25, .8, grey + .22 * sin(TIME * 2.3 + UV.x * 31.) * sin(TIME * 1.7 + UV.y * 23.)));
+    c = mix(c, shine, v.a);
     ALBEDO = seen(mix(c, mist.rgb, mist.a));
 }

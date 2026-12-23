@@ -70,10 +70,10 @@ def setup(name):
     bg.inputs["Color"].default_value = (0.42, 0.52, 0.70, 1)
     bg.inputs["Strength"].default_value = 0.85
     sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN"))
-    sun.data.energy = 3.4
-    sun.data.color = (1.0, 0.93, 0.82)
+    sun.data.energy = 3.6
+    sun.data.color = (1.0, 0.82, 0.60)
     sun.data.angle = math.radians(3)
-    sun.rotation_euler = (math.radians(47), 0, math.radians(-32))
+    sun.rotation_euler = (math.radians(70), 0, math.radians(-42))
     sc.collection.objects.link(sun)
     gm = bpy.data.meshes.new("g")
     gm.from_pydata([(-6, -6, 0), (6, -6, 0), (6, 6, 0), (-6, 6, 0)], [], [(0, 1, 2, 3)])
@@ -160,9 +160,9 @@ def main():
         first = [a.name for a in bpy.data.actions]
         clip = part[1] if len(part) > 1 else next((c for c in first if c.startswith("idle")), first[0])
         tiles = []
-        if clip == "work":                          # a stand-in anvil, top 0.75 high and 0.55 ahead
+        if clip == "work":                          # a stand-in anvil: face 0.82 high, 0.44 x 0.18, centre 0.55 ahead
             am = bpy.data.meshes.new("anvil")
-            vs = [(x, y, z) for z in (0.0, 0.75) for y in (-0.66, -0.46) for x in (-0.16, 0.16)]
+            vs = [(x, y, z) for z in (0.0, 0.82) for y in (-0.64, -0.46) for x in (-0.22, 0.22)]
             am.from_pydata(vs, [], [(0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5)])
             m = bpy.data.materials.new("anvil")
             m.diffuse_color = (0.04, 0.04, 0.045, 1)
@@ -176,6 +176,18 @@ def main():
                     pose(sc, arm, clip, float(t) * 30 / (a1 - a0))
                     tiles.append(("%s %ss" % (clip, t), look(sc, cam, orbit(2.9, ang, 1.65), (0, -0.2, 0.95), 55, 360, 520, tmp)))
             sheet(tiles, os.path.join(SHOTS, "%s_%s.jpg" % (name, clip)), len(part[2].split(",")))
+        elif part[0] == "blink":
+            sys.path.insert(0, os.path.join(ROOT, "tools"))
+            import people_anim
+            act = next(a for a in bpy.data.actions if a.name.startswith(clip))
+            dur = (act.frame_range[1] - act.frame_range[0]) / 30
+            b = people_anim.blink_times(dur)[0]
+            for t in (b - 0.3, b - 0.035, b):
+                pose(sc, arm, clip, t / dur)
+                h = bone_at(arm, "head")
+                e = Vector(orbit(0.6, 12, 1.65)) + Vector((h.x, h.y, 0))
+                tiles.append(("%.2f" % t, look(sc, cam, e, (h.x, h.y, h.z + 0.045), 130, 480, 420, tmp)))
+            sheet(tiles, os.path.join(SHOTS, "%s_blink.jpg" % name), 3)
         elif part[0] == "face":
             pose(sc, arm, clip, 0.02)
             h = bone_at(arm, "head")
