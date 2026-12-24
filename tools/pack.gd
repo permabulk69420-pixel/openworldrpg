@@ -462,8 +462,8 @@ func alive(root: Node) -> void:
         way.append(Vector3(p[0], 0, p[1]))
     who.maid.append(way)
     root.set_meta("people", who)
-    var s: Array = info.sword
-    root.set_meta("sword", Transform3D(Vector3(s[0][0], s[1][0], s[2][0]), Vector3(s[0][1], s[1][1], s[2][1]), Vector3(s[0][2], s[1][2], s[2][2]), Vector3(s[0][3], s[1][3], s[2][3])))
+    var held: Array = info.sword
+    root.set_meta("sword", Transform3D(Vector3(held[0][0], held[1][0], held[2][0]), Vector3(held[0][1], held[1][1], held[2][1]), Vector3(held[0][2], held[1][2], held[2][2]), Vector3(held[0][3], held[1][3], held[2][3])))
     root.set_meta("ring", Vector4(info.ring[0], info.ring[1], info.ring[2], info.ring[3]))
     root.set_meta("dummies", info.dummies.map(func(d: Array): return Vector3(d[0], d[1], d[2])))
     root.set_meta("sun", Vector3(info.sun[0], info.sun[1], info.sun[2]))

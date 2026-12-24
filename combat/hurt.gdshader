@@ -4,7 +4,7 @@ render_mode unshaded, fog_disabled, depth_test_disabled, depth_draw_never, blend
 uniform float much = 0.;
 
 void fragment() {
-    float r = length(UV - .5) * 2.;
+    float r = length(UV - .5) * 1.6 / .3; // how far off the middle of sight, as a slope
     ALBEDO = vec3(.05, .004, .002);
-    ALPHA = much * smoothstep(.22, .95, r) * .85;
+    ALPHA = much * smoothstep(.25, 1.15, r) * .9;
 }

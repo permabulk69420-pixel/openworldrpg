@@ -374,6 +374,29 @@ def fence_rail(k, lod, broken=False):
     k.col((0, .65, 0), (3, 1.3, .16))
 
 
+def ring_rail(k, lod):
+    """The low rail round the sparring ring, two metres of it; the post is at the left end only."""
+    post(k, -1.0, 0, 1.02, 0.078, lod, "ring", lean=.008)
+    for i, (y, r) in enumerate(((0.45, 0.047), (0.92, 0.056))):
+        rnd = R("ring", i)
+        n = (7 - i, 2, 1)[lod] if i == 0 else (8, 2, 1)[lod]
+        pts, radii = [], []
+        for j in range(n + 1):
+            f = j / n
+            inner = 0 < j < n
+            # peeled poles, a little crooked; both ends keep one section so that lengths meet
+            pts.append((-1.0 + 2.0 * f, y + (rnd.uniform(-.009, .009) - .006 * math.sin(math.pi * f) if inner else 0),
+                        rnd.uniform(-.009, .009) if inner else 0))
+            radii.append(r * (rnd.uniform(.9, 1.08) if inner else 1.0))
+        # the top one is where people lean: pale and polished, nothing grows on it
+        k.tube(pts, radii, ((6, 8)[i], 4 - (lod == 2), 3)[lod], "boards", smooth=lod == 0, roll=0.4, caps=(lod < 2,) * 2,
+               tone=(.45, .88)[i], moss=(.12, 0.0)[i])
+    if lod == 0:
+        for y in (0.45, 0.92):       # oak pins holding the poles in the post
+            k.beam((-1.0, y, -.096), (-1.0, y, .096), .022, .022, "plank", tone=.2, caps=(True, True))
+    k.col((0, .5, 0), (2.0, 1.0, .14))
+
+
 def fence_post(k, lod):
     post(k, 0, 0, 1.3, 0.085, lod, "end", lean=.015)
     if lod == 0:
@@ -1838,7 +1861,7 @@ def rack(k, lod):
     k.beam((-.98, .90, -.03), (.98, .895, -.03), .05, .09, "boards", seg=2, bend=.008)
     k.beam((-.98, .14, .1), (.98, .14, .1), .14, .045, "boards")
     k.beam((-.95, 1.22, -.1), (.95, 1.215, -.1), .06, .07, "beam")
-    for i, x in enumerate((-.62, -.38, -.14) if lod == 0 else (-.62, -.14)):
+    for i, x in enumerate((-.62, -.38)):      # the third place is for the sword the player can take
         sword(k, x, .12, lod, i, -.13)
     if lod == 0:
         for x in (-.74, -.5, -.26, -.02, .2):
@@ -1921,7 +1944,7 @@ def fence_rail_b(k, lod):
 
 KITS = {  # name: (function, levels)
     **{n: (f, lv) for f, lv, n in [(f, lv, f.__name__) for f, lv in (
-        (fence_rail, 3), (fence_rail_b, 3), (fence_wattle, 3), (fence_pale, 3), (wall_dry, 3), (fence_post, 2), (gate_field, 3),
+        (fence_rail, 3), (fence_rail_b, 3), (ring_rail, 3), (fence_wattle, 3), (fence_pale, 3), (wall_dry, 3), (fence_post, 2), (gate_field, 3),
         (gate_open, 3), (cart, 3), (wagon, 3), (haystack, 3), (hayrack, 2), (woodpile, 3), (stall_a, 3), (stall_b, 3), (trough, 2),
         (plough, 2), (beehives, 3), (midden, 3), (barrel, 2), (barrels, 2), (crate, 2), (crates, 2), (sacks, 2), (basket, 2), (bucket, 2),
         (ladder, 2), (chopping, 2), (bench, 2), (table, 2), (laundry, 3), (lantern, 3), (noticeboard, 3), (scarecrow, 3),
