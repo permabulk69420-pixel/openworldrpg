@@ -346,7 +346,7 @@ def cottage_a(b):
     xa, xb = x1, 4.5
     for z in (-2.0, 0.1, 2.2):
         b.beam((xb - 0.1, -0.6, z), (xb - 0.1, 1.98, z), 0.14, 0.14, out=(1, 0, 0), back=True, major=True)
-        b.beam((xa, 1.75, z + 0.1), (xb - 0.15, 1.62, z + 0.1), 0.07, 0.07, out=(0, 0, 1), back=True) if z < 0 else None
+        b.beam((xa, 1.75, z + 0.08), (xb - 0.12, 1.62, z + 0.08), 0.07, 0.07, out=(0, 0, 1), back=True) if z < 0 else None
     b.beam((xb - 0.1, 2.02, -2.3), (xb - 0.1, 2.02, 2.5), 0.14, 0.11, out=(0, 1, 0), back=True, major=True)
     slope(b, [((4.78, 1.98, 2.62), (4.78, 1.98, -2.45)), ((3.8, 2.3, 2.62), (3.8, 2.3, -2.45)),
               ((2.9, 2.6, 2.62), (2.9, 2.6, -2.45))], "shingle", 0.08, 0.035, 0.035, under=-1,
@@ -375,6 +375,41 @@ def casing(b, w, u0, u1, y0, y1, n0, n1):
         b.face(q, "beam", grime=0.6)
 
 
+def log_end(b, c, way, r):
+    """The sawn end of a log: bark knocked back at the rim, weathered end grain, checks running in from it."""
+    c, way = V(c), V(way).normalized()
+    a = UP
+    s = way.cross(a)
+    n = 20
+    at = lambda q, rr, d: c + (s * math.cos(q) + a * math.sin(q)) * rr + way * d
+    tone = b.tone(0.1, 0.3)
+    face = []
+    for i in range(n):
+        q0, q1 = math.tau * i / n, math.tau * (i + 1) / n
+        quad = [at(q0, r, 0.0), at(q1, r, 0.0), at(q1, r * 0.86, 0.018), at(q0, r * 0.86, 0.018)]
+        if (quad[1] - quad[0]).cross(quad[2] - quad[0]).dot(way) < 0:
+            quad.reverse()
+        b.face(quad, "beam", tone=tone + 0.1, grime=0.85)
+        face.append(at(q0, r * 0.86, 0.018))
+    if (face[1] - face[0]).cross(face[2] - face[0]).dot(way) < 0:
+        face.reverse()
+    b.face(face, "plank", tone=tone, grime=0.75, vaxis=UP)
+    for k in range(b.rng.randrange(2, 4)):
+        q = b.rng.uniform(0, math.tau)
+        wide = b.rng.uniform(0.006, 0.012)
+        side = a * math.cos(q) - s * math.sin(q)
+        tri = [at(q, r * 0.84, 0.0215) + side * wide, at(q, r * b.rng.uniform(0.0, 0.3), 0.0215), at(q, r * 0.84, 0.0215) - side * wide]
+        if (tri[1] - tri[0]).cross(tri[2] - tri[0]).dot(way) < 0:
+            tri.reverse()
+        b.face(tri, "beam", tone=0.1, grime=0.22)
+
+
+def board(b, p0, p1, w, t, out, mat="plank", tone=None, ends=(True, True)):
+    """A sawn or riven board on its own: eased edges, closed all round."""
+    b.beam(p0, p1, w, t, out=out, mat=mat, chamfer=0.008, back=True, ends=ends,
+           tone=b.tone(0.18, 0.42) if tone is None else tone)
+
+
 def log_wall(b, w, ys, holes, r=0.135, over=0.24, tone=0.45, under_roof=99.0):
     for k, y in enumerate(ys):
         cuts = [(h.u0 - 0.04, h.u1 + 0.04) for h in holes if h.y0 - r * 0.7 < y < h.y1 + r * 0.7]
@@ -383,14 +418,21 @@ def log_wall(b, w, ys, holes, r=0.135, over=0.24, tone=0.45, under_roof=99.0):
             ov = 0.03  # or the log end would come up through the eaves
         for a, c in cut(-ov, w.L + ov, cuts):
             rr = r * b.rng.uniform(0.9, 1.1)
-            b.cyl(w.pt(a, y), w.pt(c, y + b.rng.uniform(-0.012, 0.012)), rr, rr * b.rng.uniform(0.92, 1.06), 20, "beam",
-                  caps=(True, True), segs=max(1, int((c - a) / (0.9 if b.hewn else 2.2))), wobble=0.014, side=w.n,
+            rise, taper = b.rng.uniform(-0.012, 0.012), b.rng.uniform(0.92, 1.06)
+            if b.hewn:
+                if a < 0:
+                    log_end(b, w.pt(a, y), -w.d, rr)
+                if c > w.L:
+                    log_end(b, w.pt(c, y + rise), w.d, rr * taper)
+            b.cyl(w.pt(a, y), w.pt(c, y + rise), rr, rr * taper, 20, "beam",
+                  caps=(not (b.hewn and a < 0), not (b.hewn and c > w.L)), segs=max(1, int((c - a) / (0.9 if b.hewn else 2.2))), wobble=0.014, side=w.n,
                   arc=(-112, 112), tone=(t := tone + b.rng.uniform(-0.15, 0.22)), cap_mat="plank",
                   grime=1.0 if k else 0.8)
             # where a log runs on past the corner it is seen from behind as well
             for s0, s1 in ((a, min(c, 0.34)), (max(a, w.L - 0.34), c)):
                 if s1 - s0 > 0.05 and (s0 < 0 or s1 > w.L):
-                    b.cyl(w.pt(s0, y), w.pt(s1, y), rr * 0.98, rr * 0.98, 20, "beam", caps=(s0 < 0, s1 > w.L), side=w.n,
+                    b.cyl(w.pt(s0, y), w.pt(s1, y), rr * 0.98, rr * 0.98, 20, "beam",
+                          caps=(False, False) if b.hewn else (s0 < 0, s1 > w.L), side=w.n,
                           arc=(108, 252), tone=t)
 
 
@@ -459,7 +501,16 @@ def cottage_b(b):
         tri = [(dx - 0.95, 2.3, zb - 0.05), (dx + 0.95, 2.3, zb - 0.05), (dx, 3.08, zb - 0.05)]
         b.face(tri, "boards", tone=0.4)
         b.face(tri[::-1], "boards", tone=0.4, grime=0.5)
-    b.box((dx - 1.02, -0.6, z1 + 0.3), (dx + 1.02, 0.09, zb + 0.08), "plank", skip=("-y",), tone=0.3, grime=0.8)
+    if b.hewn and b.lod == 0:
+        x = dx - 1.02
+        while x < dx + 1.0:
+            wd = min(b.rng.uniform(0.17, 0.27), dx + 1.02 - x)
+            board(b, (x + wd / 2, 0.02 + b.rng.uniform(-0.008, 0.008), z1 + 0.2),
+                  (x + wd / 2, 0.02, zb + 0.08 + b.rng.uniform(-0.025, 0.02)), wd - 0.008, 0.07, UP, tone=b.tone(0.12, 0.3))
+            x += wd
+        board(b, (dx - 1.04, -0.14, zb + 0.02), (dx + 1.04, -0.14, zb + 0.02), 0.2, 0.05, (0, 0, 1), "beam")
+    else:
+        b.box((dx - 1.02, -0.6, z1 + 0.3), (dx + 1.02, 0.09, zb + 0.08), "plank", skip=("-y",), tone=0.3, grime=0.8)
     for s in (-1, 1):
         u = 3.65 + s * 0.92
         for y in (2.23, 1.74, 0.3):
@@ -484,6 +535,7 @@ def cottage_b(b):
 
 def cottage_c(b):
     b.pegs, b.worn, b.tuft = True, True, 0.15
+    b.coarse = 1.12  # a longhouse: the same work over more wall
     x0, xm, x1, z0, z1, H = -5.6, 0.45, 5.6, -3.0, 3.0, 2.42
     walls = rect(b, x0, x1, z0, z1)
     front, right, back, left = walls
@@ -527,9 +579,9 @@ def cottage_c(b):
     else:
         bfront.reveal(split, 0.12)
         bfront.poly([(split.u0, 0.1), (split.u1, 0.1), (split.u1, 2.0), (split.u0, 2.0)], "boards", -0.12, grime=0.22)
-        bfront.leaf(split.u0 + 0.01, split.u1 - 0.01, 0.11, 1.12, -0.06, tone=0.55)
-        bfront.leaf(split.u0 + 0.01, split.u1 - 0.01, 1.17, 1.98, -0.055, 0.0, 0.14, tone=0.45)
-        if b.lod == 0:
+        bfront.leaf(split.u0 + 0.01, split.u1 - 0.01, 0.11, 1.12, -0.06, tone=0.55, strap=-1)
+        bfront.leaf(split.u0 + 0.01, split.u1 - 0.01, 1.17, 1.98, -0.055, 0.0, 0.14, tone=0.45, strap=-1)
+        if b.lod == 0 and not b.hewn:  # (the leaves bring their own straps)
             for y in (0.32, 0.92, 1.36, 1.8):
                 b.beam(bfront.pt(split.u0, y, -0.02), bfront.pt(split.u0 + 0.85, y, -0.02), 0.05, 0.015,
                        out=bfront.n, mat="iron", chamfer=0.004)
@@ -557,7 +609,15 @@ def cottage_c(b):
     if b.lod < 2:
         heap(b, 4.55, z1 + 0.62, 0.7, 0.5, 0.5, n=7)
         # feeding trough and a pitchfork
-        b.box((0.75, 0.22, z1 + 0.12), (1.65, 0.5, z1 + 0.55), "boards", skip=("+y",), tone=0.4)
+        if b.hewn and b.lod == 0:
+            for y in (0.29, 0.43):
+                for z, n in ((z1 + 0.14, (0, 0, -1)), (z1 + 0.53, (0, 0, 1))):
+                    board(b, (0.75, y, z), (1.65, y, z), 0.135, 0.032, n)
+                for x, n in ((0.78, (-1, 0, 0)), (1.62, (1, 0, 0))):
+                    board(b, (x, y, z1 + 0.14), (x, y, z1 + 0.53), 0.135, 0.032, n)
+            board(b, (0.76, 0.19, z1 + 0.335), (1.64, 0.19, z1 + 0.335), 0.4, 0.03, UP)
+        else:
+            b.box((0.75, 0.22, z1 + 0.12), (1.65, 0.5, z1 + 0.55), "boards", skip=("+y",), tone=0.4)
         b.box((0.82, -0.1, z1 + 0.18), (0.92, 0.22, z1 + 0.5), "beam")
         b.box((1.48, -0.1, z1 + 0.18), (1.58, 0.22, z1 + 0.5), "beam")
         b.face([(0.75, 0.4995, z1 + 0.55), (1.65, 0.4995, z1 + 0.55), (1.65, 0.4995, z1 + 0.12), (0.75, 0.4995, z1 + 0.12)],
@@ -602,7 +662,12 @@ def stair(b, x0, x1, z_foot, z_head, top, steps=13):
         for i in range(steps):
             y = rise * (i + 1)
             z = z_foot - run * i
-            b.box((x0, y - 0.06, z - run - 0.04), (x1, y, z + 0.01), "plank", tone=b.tone(0.25, 0.4))
+            if b.hewn:
+                zc = z - run / 2 - 0.015
+                board(b, (x0, y - 0.058, zc + b.rng.uniform(-0.01, 0.01)), (x1 + b.rng.uniform(-0.01, 0.02), y - 0.058, zc),
+                      run + 0.05, 0.055, UP)
+            else:
+                b.box((x0, y - 0.06, z - run - 0.04), (x1, y, z + 0.01), "plank", tone=b.tone(0.25, 0.4))
     else:
         for i in range(0, steps, 2 if b.lod == 1 else steps):
             y = rise * (i + 2)
@@ -706,6 +771,7 @@ def cottage_d(b):
 
 
 def farmhouse(b):
+    b.coarse = 1.6
     b.lean = True
     b.worn, b.tuft, b.sparse = True, 0.7, True
     G, F = 2.4, 2.56
@@ -845,6 +911,22 @@ def farmhouse(b):
         # washing over the rail
         for x, c in ((gx0 + 3.0, 0.75), (gx0 + 3.75, 0.35)):
             for z, s in ((gz + 0.1, 1), (gz - 0.07, -1)):
+                if b.hewn:
+                    hang = 0.62 if s > 0 else 0.4
+                    cols = []
+                    for i in range(8):
+                        fold = math.sin(i * 1.9 + x * 3) * 0.022
+                        cols.append([V((x + 0.55 * i / 7, yt + 1.06, z)),
+                                     V((x + 0.55 * i / 7 + fold * 0.4, yt + 1.06 - hang * 0.45, z + s * (0.012 + fold * 0.6))),
+                                     V((x + 0.55 * i / 7 + fold, yt + 1.06 - hang + b.rng.uniform(-0.03, 0.02), z + s * (0.02 + fold)))])
+                    for l, r in zip(cols, cols[1:]):
+                        for j in range(2):
+                            q = [l[j + 1], r[j + 1], r[j], l[j]]
+                            if s < 0:
+                                q = q[::-1]
+                            b.face(q, "linen", tone=c)
+                            b.face([p - V((0, 0, s * 0.004)) for p in q[::-1]], "linen", tone=c - 0.2)
+                    continue
                 q = [(x, yt + 0.45, z), (x + 0.55, yt + 0.42, z), (x + 0.55, yt + 1.06, z), (x, yt + 1.06, z)]
                 b.face(q if s > 0 else q[::-1], "linen", tone=c)
                 q = [(px_, py_, z - s * 0.003) for px_, py_, _ in q]
@@ -944,6 +1026,7 @@ def dormer(b, x, zf, roof_y, w=1.5):
 
 
 def inn(b):
+    b.coarse = 1.6
     b.sparse = True  # so much timber that at the far level only half of it is drawn
     b.lean = True
     b.worn = True
@@ -1138,7 +1221,7 @@ def inn(b):
 
 
 def barn_a(b):
-    b.tuft = 0.53
+    b.tuft, b.coarse = 0.53, 1.7
     x0, x1, z0, z1, H = -6.9, 6.9, -3.9, 3.9, 3.15
     walls = rect(b, x0, x1, z0, z1)
     front, right, back, left = walls
@@ -1310,7 +1393,12 @@ def stable(b):
         px = x
         if b.lod < 2:
             b.beam((px, -0.3, 0.45), (px, 1.55, 0.45), 0.15, 0.15, out=(0, 0, 1), back=True)
-            b.box((px - 0.04, 0.12, z0 + t), (px + 0.04, 1.32, 0.46), "boards", skip=("-z", "+z"), tone=b.tone(), grime=0.7)
+            if b.hewn and b.lod == 0:
+                for k in range(6):
+                    board(b, (px - 0.026, 0.22 + 0.2 * k, z0 + t), (px - 0.026, 0.22 + 0.2 * k + b.rng.uniform(-0.01, 0.01), 0.44),
+                          0.19, 0.052, (1, 0, 0), ends=(False, False))
+            else:
+                b.box((px - 0.04, 0.12, z0 + t), (px + 0.04, 1.32, 0.46), "boards", skip=("-z", "+z"), tone=b.tone(), grime=0.7)
             b.beam((px, 1.38, z0 + t), (px, 1.38, 0.42), 0.12, 0.11, out=(0, 1, 0), back=True, ends=(False, False))
         else:
             b.box((px - 0.04, 0.0, z0 + t), (px + 0.04, 1.35, 0.45), "boards", skip=("-y", "-z"), grime=0.6)
@@ -1319,7 +1407,11 @@ def stable(b):
         for a, c in zip(xs[0:4], xs[1:5]):
             xa, xb = a + 0.16, c - 0.16
             zm0, zm1 = z0 + t, z0 + t + 0.5
-            b.face([(xa, 0.62, zm1), (xb, 0.62, zm1), (xb, 0.95, zm1 + 0.08), (xa, 0.95, zm1 + 0.08)], "plank", tone=b.tone(0.2, 0.35))
+            if b.hewn and b.lod == 0:  # the front of the manger: two planks with a gap
+                for y, z in ((0.705, zm1 + 0.022), (0.87, zm1 + 0.062)):
+                    board(b, (xa - 0.02, y, z), (xb + 0.02, y, z), 0.155, 0.03, (0, -0.24, 1), tone=b.tone(0.15, 0.35))
+            else:
+                b.face([(xa, 0.62, zm1), (xb, 0.62, zm1), (xb, 0.95, zm1 + 0.08), (xa, 0.95, zm1 + 0.08)], "plank", tone=b.tone(0.2, 0.35))
             b.face([(xb, 0.95, zm1 + 0.05), (xa, 0.95, zm1 + 0.05), (xa, 0.64, zm1 - 0.03), (xb, 0.64, zm1 - 0.03)], "plank", grime=0.5)
             b.face([(xa, 0.62, zm0), (xa, 0.62, zm1), (xa, 0.95, zm1 + 0.08), (xa, 0.95, zm0)], "plank", tone=0.35)
             b.face([(xb, 0.62, zm1), (xb, 0.62, zm0), (xb, 0.95, zm0), (xb, 0.95, zm1 + 0.08)], "plank", tone=0.35)
@@ -1465,7 +1557,14 @@ def coop(b):
             t = k / 6
             y, z = f + 0.035 - (f + 0.02) * t, z1 + 0.02 + 0.8 * t
             b.beam((xa, y, z), (xb, y, z), 0.035, 0.018, out=(0, 1, 0.55), mat="beam", back=True, chamfer=0.004)
-        heap(b, -0.45, z1 + 0.15, 0.32, 0.22, 0.09, n=5)
+        if b.hewn:
+            for _ in range(150):
+                p = V((-0.45 + b.rng.gauss(0, 0.17), 0.008, z1 + 0.17 + b.rng.gauss(0, 0.1)))
+                a = b.rng.uniform(0, math.tau)
+                spike(b, p, p + V((math.cos(a) * 0.1, b.rng.uniform(-0.004, 0.025), math.sin(a) * 0.1)), UP, 0.0035, "straw",
+                      tone=b.tone(0.2, 0.55))
+        else:
+            heap(b, -0.45, z1 + 0.15, 0.32, 0.22, 0.09, n=5)
     b.col_box(x0, x1, -0.6, Hb + 0.1, z0, z1)
 
 

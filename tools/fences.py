@@ -194,6 +194,18 @@ def rod(k, pts, radii, sides=6, mat="beam", smooth=True, caps=(False, False), to
     return rings
 
 
+def spike(k, base, tip, r, mat="straw", tone=0.5, ao=1.0):
+    """A stalk or splinter: a three sided point, open at the foot."""
+    base, tip = V(base), V(tip)
+    t = (tip - base).normalized()
+    e1 = t.orthogonal().normalized()
+    e2 = t.cross(e1)
+    verts = [base + (e1 * math.cos(TAU * j / 3) + e2 * math.sin(TAU * j / 3)) * r for j in range(3)] + [tip]
+    faces = [face_out(verts, [j, (j + 1) % 3, 3], [(j * .02, 0), (j * .02 + .02, 0), (j * .02, .1)], mat,
+                      (verts[j] + verts[(j + 1) % 3]) / 2 - base) for j in range(3)]
+    add(k, verts, faces, False, tone, ao)
+
+
 def blade(k, base, tip, wide, moss=1.0, tone=0.5, mat="straw"):
     """One blade of grass: a bent sliver seen from both sides."""
     base, tip = V(base), V(tip)
@@ -242,7 +254,7 @@ def pin(k, a, b, r=.014, key=0, tone=.2):
 
 # ------------------------------------------------------------------ posts
 
-def riven_post(k, x, z, top, r, lod, key, lean=.012, depth=-.5, crack=True, slant=.05, moss=.2):
+def riven_post(k, x, z, top, r, lod, key, lean=.012, depth=-.5, crack=True, slant=.05, moss=.2, few=False):
     """Riven oak: an uneven many sided billet, its head cut aslant and weathered, split from the top."""
     rnd = R("post", key)
     lx, lz = rnd.uniform(-lean, lean), rnd.uniform(-lean, lean)
@@ -273,6 +285,8 @@ def riven_post(k, x, z, top, r, lod, key, lean=.012, depth=-.5, crack=True, slan
             sec.append((mid + e * .002, 3))
     n = len(sec)
     levels = [depth, -.02, .16, .42, .68, .90, top - .09, top - .018, top]
+    if few:
+        levels = [depth, -.02, .25, .7, top - .07, top]
     sa = rnd.uniform(0, TAU)
     cut = V((math.cos(sa), math.sin(sa))) * slant / r / 2
     start_y = top * rnd.uniform(.42, .6)
@@ -346,7 +360,7 @@ def cleft(k, pts, radii, lod, key, roll, bark=None, tone=.55, moss=.1, caps=(Fal
             add(k, verts, faces, False, .85, 1.0, 0.0)
             for i in range(3):
                 q = ring[rnd.randrange(7)].lerp(tip, .3)
-                k.spike(q, q + way * rnd.uniform(.05, .11) + V((0, rnd.uniform(-.03, .02), 0)), .008, "beam", tone=.85)
+                spike(k, q, q + way * rnd.uniform(.05, .11) + V((0, rnd.uniform(-.03, .02), 0)), .008, "beam", tone=.85)
         elif caps[end]:
             end_grain(k, ring, way, "beam", tone + .1, key=key)
     if bark:
@@ -415,7 +429,7 @@ def lashing(k, x, z, y, r, key, turns=3):
         h = y - .03 + .06 * i / n + rnd.uniform(-.006, .006)
         pts.append((x + math.cos(a) * (r + .007), h, z + math.sin(a) * (r + .007)))
     rod(k, pts, .008, 3, "beam", smooth=True, tone=.82, key=key)
-    k.spike(V(pts[-1]), V(pts[-1]) + V((.05, -.09, .03)), .008, "beam", tone=.8)
+    spike(k, V(pts[-1]), V(pts[-1]) + V((.05, -.09, .03)), .008, "beam", tone=.8)
 
 
 def rail_posts(k, lod, key, xs=(-1.5, 0.0)):
@@ -498,7 +512,7 @@ def stone(k, centre, size, lod, key, yaw=0.0, roll=0.0, tone=.5, moss=0.0, ao=1.
     c = corner * rnd.uniform(.7, 1.4)
     out = [(1, -1 + c), (1 - c * .3, 1 - c), (.15, 1.02), (-1 + c * .6, 1 - c * .5), (-1, -1 + c * 1.5), (-.1, -1.02)]
     if rnd.random() < .5:
-        out = [(-x, y) for x, y in out]
+        out = [(-x, y) for x, y in out][::-1]
     if lod:
         out = [(1, -.6), (.8, .9), (-.8, 1), (-1, -.6)]
     n = len(out)
@@ -517,23 +531,20 @@ def stone(k, centre, size, lod, key, yaw=0.0, roll=0.0, tone=.5, moss=0.0, ao=1.
     for i in range(len(rings) - 1):
         for j in range(n):
             q = (j + 1) % n
-            faces.append([i * n + j, i * n + q, (i + 1) * n + q, (i + 1) * n + j])
+            faces.append([(i + 1) * n + j, (i + 1) * n + q, i * n + q, i * n + j])
     for j in range(n):
         q = (j + 1) % n
         faces.append([j, q, ends[0]])
         if both:
-            faces.append([(len(rings) - 1) * n + j, (len(rings) - 1) * n + q, ends[1]])
+            faces.append([(len(rings) - 1) * n + q, (len(rings) - 1) * n + j, ends[1]])
+    faces = [t for f in faces for t in ([f] if len(f) == 3 else [f[:3], [f[0], f[2], f[3]]])]
     x0, y0, x1, y1 = patch
     du, dv = rnd.random(), rnd.random()
     scale = 1024 / 2.5        # pixels of the sheet to a metre
     made = []
     for idx in faces:
         pts = [verts[i] for i in idx]
-        middle = sum(pts, V()) / len(pts)
         nrm = normal_of(pts)
-        want = V((middle.x / sx ** 2, middle.y / sy ** 2, middle.z / sz ** 2))
-        if nrm.dot(want) < 0:
-            idx, pts, nrm = idx[::-1], pts[::-1], -nrm
         a = max(range(3), key=lambda i: abs(nrm[i]))
         ua, va = ((2, 1), (0, 2), (0, 1))[a]
         us = [p[ua] * scale for p in pts]
@@ -548,6 +559,8 @@ def stone(k, centre, size, lod, key, yaw=0.0, roll=0.0, tone=.5, moss=0.0, ao=1.
     low = min(p.y for p in world)
     high = max(p.y for p in world)
     shade = [ao * (.62 + .38 * clamp((p.y - low) / max(high - low, .01) * 1.5)) for p in world]
+    if lod:                    # far stones have no gaps between them to darken them
+        shade = [q * .82 for q in shade]
     add(k, world, made, False, tone, shade, moss)
 
 
@@ -617,6 +630,7 @@ def wall_dry(k, lod):
                             stone(k, (x + w / 2 + q.uniform(-.02, .02), y + hh * dy, z), (w, hh * f, deep), lod, (*key, j),
                                   tone=q.uniform(.25, .85), moss=green, **args)
                     else:
+                        args["both"] = lod == 0 and (c == len(courses) - 1 or i in (0, len(widths) - 1))
                         stone(k, (x + w / 2, y + q.uniform(-.015, .015), z), (w * 1.02, hh, deep), lod, key,
                               tone=q.uniform(.25, .85), moss=green, **args)
                     # pinnings: chips wedged into the bigger gaps
@@ -659,8 +673,8 @@ def pale(k, x, w, h, key, z=.012, t=.022, lod=0, lift=0.0, lean=0.0, turn=0.0):
     """A cleft pale: flat behind, rounded in front, its point cut with two or three blows."""
     rnd = R("pale", key)
     tipx = rnd.uniform(-.3, .3) * w
-    tone = rnd.uniform(.3, .8)
-    levels = [(-.1 + lift, 1.0), (.3, rnd.uniform(.94, 1.06)), (.72, rnd.uniform(.92, 1.04)), (h - rnd.uniform(.07, .13), .98)]
+    tone = rnd.uniform(.4, .9)
+    levels = [(-.1 + lift, 1.0), (.48, rnd.uniform(.92, 1.05)), (h - rnd.uniform(.07, .13), .98)]
     if lod:
         levels = [(-.1, 1.0), (h - .08, 1.0)]
     rings = []
@@ -705,8 +719,8 @@ PALE_RAILS = (.30, .86)
 def fence_pale(k, lod):
     for x, key in ((-1.5, "a"), (0.0, "m")):
         if lod == 0:
-            riven_post(k, x, -.07, 1.06, .058, 0, "pale" + key, lean=.01, slant=.035)
-            foot(k, x, -.06, .06, "pale" + key, grass=8)
+            riven_post(k, x, -.07, 1.06, .058, 0, "pale" + key, lean=.01, slant=.035, few=True)
+            foot(k, x, -.06, .06, "pale" + key, grass=4)
         else:
             riven_post(k, x, -.07, 1.06, .058, lod, "pale" + key)
     if lod < 2:
@@ -749,7 +763,7 @@ def fence_pale(k, lod):
                     if not (i == 6 and y < .5):
                         nail(k, (q.uniform(-.015, .015), y, .0225), m)
         if lod == 0:
-            for i in range(20):
+            for i in range(9):
                 q = R("palegrass", i)
                 p = V((q.uniform(-1.5, 1.5), -.01, q.uniform(.04, .09)))
                 for j in range(2):
@@ -778,7 +792,7 @@ def fence_wattle(k, lod):
             y = .045 + row * .0335
             sign = 1 if row % 2 else -1
             lift = [rnd.uniform(-.012, .012) for _ in range(13)]
-            thick = rnd.uniform(.0145, .022)
+            thick = rnd.uniform(.0165, .0235)
             tone = rnd.uniform(.2, .95)
             pts, radii = [], []
             for i in range(13):
@@ -786,11 +800,11 @@ def fence_wattle(k, lod):
                 join = i in (0, 12)
                 z = sign * amp * math.cos(math.pi * (x + 1.5) / .5)
                 pts.append((x, y + (lift[0] if join else lift[i]), z))
-                radii.append(.017 if join else thick * rnd.uniform(.88, 1.12))
+                radii.append(.019 if join else thick * rnd.uniform(.88, 1.12))
             rod(k, pts, radii, 3, "beam", smooth=True, tone=tone, roll=.5 + sign * .2, ao=.72 + .28 * (row % 2),
                 moss=.25 if row < 4 else .03, per=.9, key=("weave", row))
         # rod ends where a new one was started
-        for j in range(26):
+        for j in range(22):
             rnd = R("twig", j)
             i = rnd.randrange(6)
             side = rnd.choice((-1, 1))
@@ -798,7 +812,7 @@ def fence_wattle(k, lod):
             y = rnd.uniform(.08, 1.0)
             p = V((x, y, side * .02))
             d = V((rnd.choice((-1, 1)) * rnd.uniform(.06, .13), rnd.uniform(-.015, .045), side * rnd.uniform(.035, .065)))
-            rod(k, [p, p + d], [.012, .007], 4, "beam", smooth=False, caps=(False, True), tone=rnd.uniform(.5, 1), cap="flat",
+            rod(k, [p, p + d], [.009, .0035], 5, "beam", smooth=True, caps=(False, True), tone=rnd.uniform(.4, .8), cap="flat",
                 key=("twig", j))
         for x in stakes:
             foot(k, x, 0, .045, ("wat", x), grass=7, earth=False)
@@ -916,13 +930,13 @@ def gate_open(k, lod):
 def ring_rail(k, lod):
     """Peeled round poles, two metres of them; the post is at the left end only."""
     if lod == 0:
-        riven_post(k, -1.0, 0, 1.02, .08, 0, "ring", lean=.0, crack=True, slant=.022, moss=.08)
+        riven_post(k, -1.0, 0, 1.02, .08, 0, "ring", lean=.0, crack=True, slant=.022, moss=.08, few=True)
         foot(k, -1.0, 0, .08, "ring", grass=7)
     else:
         riven_post(k, -1.0, 0, 1.02, .08, lod, "ring", lean=.0)
     for i, (y, r) in enumerate(((.45, .047), (.92, .056))):
         rnd = R("ringpole", i)
-        n = (9, 2, 1)[lod]
+        n = (6, 2, 1)[lod]
         pts, radii = [], []
         for j in range(n + 1):
             inner = 0 < j < n
@@ -931,7 +945,7 @@ def ring_rail(k, lod):
             radii.append(r * (rnd.uniform(.93, 1.07) if inner else 1.0))
         # the top one is where people lean: pale and polished, nothing grows on it
         top = i == 1
-        rod(k, pts, radii, ((16, 4, 3) if top else (12, 4, 3))[lod], "beam", smooth=lod == 0, caps=(False, lod < 2), cap="flat",
+        rod(k, pts, radii, ((14, 4, 3) if top else (10, 4, 3))[lod], "beam", smooth=lod == 0, caps=(False, lod < 2), cap="flat",
             per=1.6, rough=.035 if lod == 0 else 0, key=("ringpole", i),
             tone=(lambda a, b, p: .96 + .06 * math.sin(p.x * 7 + b)) if top else .66,
             moss=0.0 if top else .1)
@@ -950,10 +964,10 @@ def ring_rail(k, lod):
             for s in (-1, 1):
                 # crossed lashing of rawhide or withy round post and pole
                 pts = []
-                for j in range(33):
-                    a = TAU * j / 16
-                    pts.append((-1.0 + math.cos(a) * .092, y + s * math.cos(a) * r * .95 + (j / 32 - .5) * .022, math.sin(a) * .092))
-                rod(k, pts, .0075, 4, "beam", smooth=True, tone=.9 if s > 0 else .75, key=("ringlash", y, s))
+                for j in range(23):
+                    a = TAU * j / 11
+                    pts.append((-1.0 + math.cos(a) * .086, y + s * math.cos(a) * r * .9 + (j / 22 - .5) * .022, math.sin(a) * .086))
+                rod(k, pts, .0075, 3, "beam", smooth=True, tone=.9 if s > 0 else .75, key=("ringlash", y, s))
             pin(k, (-.945, y, .05), (-.935, y + .004, .11), .012, key=("ringpin", y))
     k.col((0, .5, 0), (2.0, 1.0, .14))
 
@@ -981,7 +995,7 @@ def wheel(k, x, y, z, radius, lod, key):
                   (ri, .034)]
         around(felloe, n, "beam", wob=.003, per=1.1, name="felloe",
                tone=lambda i, j, p: .42 + .2 * R(key, "f", min(i, n - 1) * 6 // n).random(), moss=.08)
-        around([(radius - .016, -.047), (radius, -.042), (radius, .042), (radius - .016, .047)], n, "iron", skip=(3,), name="tyre",
+        around([(radius - .016, -.047), (radius, -.042), (radius, .042), (radius - .016, .047)], n, "iron", name="tyre",
                tone=lambda i, j, p: .75 if j == 1 else .4)
         for i in range(16):       # nail heads on the tyre
             a = TAU * (i + .5) / 16
@@ -1002,8 +1016,8 @@ def wheel(k, x, y, z, radius, lod, key):
         rnd = R(key, "spoke", i)
         tone = rnd.uniform(.45, .75)
         if lod == 0:
-            rod(k, [c + d * .10, c + d * .17, c + d * (ri - .09), c + d * (ri - .02), c + d * (ri + .012)],
-                [.034, .03, .024, .02, .019], 8, "beam", smooth=True, tone=tone, squash=1.0, key=(key, "sp", i), per=1.0)
+            rod(k, [c + d * .10, c + d * .17, c + d * (ri - .04), c + d * (ri + .012)],
+                [.034, .029, .02, .019], 7, "beam", smooth=True, tone=tone, squash=1.0, key=(key, "sp", i), per=1.0)
         else:
             rod(k, [c + d * .08, c + d * (ri + .01)], [.035, .028], 3, "beam", smooth=False, tone=tone, key=(key, "sp", i))
     if lod == 0:
@@ -1011,10 +1025,10 @@ def wheel(k, x, y, z, radius, lod, key):
                             (.082, .142), (.06, .15)], 20, "beam", axis=(1, 0, 0), smooth=True, tone=.45, per_tile=1.0)
         for at, r in ((-.122, .0915), (-.062, .128), (.062, .128), (.122, .0915)):
             k.lathe((x, y, z), [(r, at - .016), (r + .006, at - .012), (r + .006, at + .012), (r, at + .016)], 20, "iron",
-                    axis=(1, 0, 0), smooth=False, caps=(False, False), tone=.55)
+                    axis=(1, 0, 0), smooth=False, tone=.55)
         # the axle's end and the pin that holds the wheel on
         k.lathe((x + out * .15, y, z), [(.05, -.01), (.05, .028), (.038, .042)], 12, "beam", axis=(out, 0, 0), smooth=False,
-                caps=(False, True), tone=.3)
+                tone=.3)
         timber(k, (x + out * .178, y - .055, z), (x + out * .178, y + .085, z), .014, .022, "iron", c=0, up=(1, 0, 0),
                tone=.6, grain=False, key=(key, "linch"))
     else:
@@ -1059,7 +1073,7 @@ def rave(k, x, z0, z1, floor, height, lod, key, posts, flare=.06):
         head = V((x + out * flare + rnd.uniform(-.012, .012), floor + height + rnd.uniform(.035, .075), z + rnd.uniform(-.02, .02)))
         if lod == 0:
             rod(k, [foot_, foot_.lerp(head, .5) + V((rnd.uniform(-.006, .006), 0, rnd.uniform(-.008, .008))), head],
-                [.025, .022, .019], 10, "beam", smooth=True, caps=(False, True), tone=rnd.uniform(.4, .75), key=(key, "st", i))
+                [.025, .022, .019], 8, "beam", smooth=True, caps=(False, True), tone=rnd.uniform(.4, .75), key=(key, "st", i))
         else:
             rod(k, [foot_, head], [.025, .022], 3, "beam", smooth=False, key=(key, "st", i))
     for j, (f, h, dz) in enumerate(((.45, .065, .07), (1.0, .08, .11))):
@@ -1071,11 +1085,30 @@ def rave(k, x, z0, z1, floor, height, lod, key, posts, flare=.06):
         if lod == 0:
             for i in range(n):
                 z = z0 + (z1 - z0) * i / (n - 1)
-                pin(k, (xx, y - .004, z), (xx + out * .03, y - .004, z), .009, key=(key, "rp", i, j))
+                if j:
+                    pin(k, (xx, y - .004, z), (xx + out * .03, y - .004, z), .009, key=(key, "rp", i, j))
 
 
 def axle(k, half, y, z, lod):
     rod(k, [(-half, y, z), (half, y, z)], .048, (12, 5, 3)[lod], "beam", smooth=lod == 0, tone=.35, key=("axle", z))
+
+
+def straw(k, centre, rx, ry, rz, lod, key, stalks):
+    """A heap of loose straw: a ragged body with stalks lying every way over it."""
+    rnd = R("heap", key)
+    k.lump(centre, rx * .9, ry * .85, rz * .9, "straw", sides=(13, 5)[lod], stacks=(3, 1)[lod], rough=.34, seed=key, flat=.75,
+           tone=.3, ao=.7, smooth=False, per_tile=.9)
+    if lod:
+        return
+    c = V(centre)
+    for i in range(stalks):
+        a, e = rnd.uniform(0, TAU), math.asin(rnd.random() ** .8)
+        d = V((math.cos(a) * math.cos(e), math.sin(e), math.sin(a) * math.cos(e)))
+        p = c + V((d.x * rx, d.y * ry, d.z * rz)) * rnd.uniform(.78, 1.0)
+        run = V((rnd.uniform(-1, 1), rnd.uniform(-.25, .3), rnd.uniform(-1, 1)))
+        run = (run - d * run.dot(d) * .8).normalized() * rnd.uniform(.1, .28)
+        spike(k, p - run / 2, p + run / 2 + d * rnd.uniform(0, .05), rnd.uniform(.0045, .0075), "straw", tone=rnd.uniform(.3, 1.0),
+                ao=rnd.uniform(.7, 1.0))
 
 
 def cart(k, lod):
@@ -1109,8 +1142,8 @@ def cart(k, lod):
             rnd = R("tail", y)
             timber(k, (-.70, floor + y, -1.015), (.70, floor + y + rnd.uniform(-.014, .014), -1.015), .13, .032 if lod == 0 else .03,
                    c=.008 if lod == 0 else 0, up=(0, 0, 1), tone=rnd.uniform(.35, .8), key=("tail", y), grain=lod == 0)
-    P.straw_heap(k, (.05, floor + .07, -.35), .57, .20, .62, lod, "cartstraw", 90)
-    P.straw_heap(k, (-.18, floor + .05, .2), .36, .12, .48, lod, "cartstraw2", 50)
+    straw(k, (.05, floor + .07, -.35), .57, .21, .62, lod, "cartstraw", 420)
+    straw(k, (-.18, floor + .05, .2), .36, .13, .48, lod, "cartstraw2", 180)
     if lod == 0:
         # a hay fork thrown in on top
         rod(k, [(.22, floor + .29, .72), (.02, floor + .31, -.05), (-.14, floor + .30, -.62)], [.019, .018, .019], 9, "beam",
@@ -1141,12 +1174,19 @@ def cart(k, lod):
 def cask(k, x, y, z, lod, key, lying=False, yaw=0.0, s=1.0):
     """A stave cask with proud hoops and its head sunk in the chime."""
     rnd = R("cask", key)
-    sides = (22, 6)[lod]
+    sides = (20, 6)[lod]
     H = .90 * s
-    bulge = lambda h: (.338 - (.338 - .262) * ((h - .45) / .45) ** 2) * s
+    curve = lambda h: (.338 - (.338 - .262) * ((h - .45) / .45) ** 2) * s
     tone = rnd.uniform(.4, .7)
     mark = k.mark()
-    heights = (0, .09, .22, .34, .45, .56, .68, .81, .9) if lod == 0 else (0, .45, .9)
+    heights = (0, .09, .22, .45, .68, .81, .9) if lod == 0 else (0, .45, .9)
+
+    def bulge(h):                 # the staves as they are built: straight between their rings
+        for a, b in zip(heights, heights[1:]):
+            if h <= b:
+                return curve(a) + (curve(b) - curve(a)) * (h - a) / (b - a)
+        return curve(h)
+
     rings = []
     for h in heights:
         rings.append([V((bulge(h) * math.cos(TAU * j / sides), h * s, bulge(h) * math.sin(TAU * j / sides))) for j in range(sides)])
@@ -1190,13 +1230,13 @@ def sack(k, x, y, z, size, lod, key, yaw=0.0, lying=False):
     """A full sack, slumped, its mouth gathered and tied."""
     rnd = R("wsack", key)
     s = size
-    sides = (20, 5)[lod]
+    sides = (14, 5)[lod]
     body = [(.20, 0, .6), (.262, .035, .6), (.272, .11, .65), (.245, .22, .75), (.222, .33, .8), (.175, .43, .85), (.085, .49, 1),
             (.055, .515, 1), (.082, .555, 1), (.105, .60, 1)]
     if lod:
         body = [(.26, .02, .6), (.23, .34, .8), (.055, .50, 1), (.09, .58, 1)]
     lean = V((rnd.uniform(-.06, .06), 0, rnd.uniform(-.05, .05)))
-    creases = [rnd.uniform(-.07, .07) for _ in range(sides)]
+    creases = [rnd.uniform(-.1, .1) for _ in range(sides)]
     mark = k.mark()
     rings = []
     for j, (r, h, sq) in enumerate(body):
@@ -1207,13 +1247,17 @@ def sack(k, x, y, z, size, lod, key, yaw=0.0, lying=False):
             q = r * s * (1 + creases[i] * (.4 + (j > 4)) + rnd.uniform(-.035, .035))
             dy = rnd.uniform(-.018, .018) * s if j not in (0,) else 0
             if j == len(body) - 1 and lod == 0:
-                q *= 1 + .25 * (i % 2)
-                dy = rnd.uniform(-.03, .025) * s
+                q *= 1 + .1 * (i % 2)
+                dy = rnd.uniform(-.022, .012) * s
             ring.append(V((math.copysign(abs(c) ** sq, c) * q * 1.08, h * s + dy, math.copysign(abs(sn) ** sq, sn) * q * .85))
                         + lean * (h / .55) ** 2)
         rings.append(ring)
-    skin(k, rings, "linen", True, .8, key=key, tone=rnd.uniform(.05, .3), ao=lambda i, j, p: .42 + .12 * min(i, 3) / 3)
-    lid(k, rings[-1], V((0, 1, 0)), "linen", .02, .35, per=.8)
+    skin(k, rings, "linen", True, .35, key=key, tone=rnd.uniform(.0, .3), ao=lambda i, j, p: .3 + .14 * min(i, 3) / 3 + .07 * R(key, i, j).random())
+    lid(k, rings[0], V((0, -1, 0)), "linen", .1, .5, per=.8)
+    mouth = sum(rings[-1], V()) / sides - V((0, .03 * s, 0))
+    verts = rings[-1] + [mouth]
+    add(k, verts, [face_out(verts, [j, (j + 1) % sides, sides], [(j * .03, 0), (j * .03 + .03, 0), (j * .03, .06)], "linen",
+                            V((0, 1, 0))) for j in range(sides)], False, .05, [.45] * sides + [.25])
     if lod == 0:
         rod(k, [lean * .85 + V((.064 * s * math.cos(a), .515 * s, .053 * s * math.sin(a))) for a in [TAU * i / 12 for i in range(13)]],
             .01 * s, 4, "beam", tone=.7, key=(key, "tie"))
@@ -1276,9 +1320,9 @@ def wagon(k, lod):
     if lod == 0:      # wedges under the lying cask, and a coil of rope
         for dz in (-.3, .3):
             timber(k, (-.18, top + .03, .04 + dz), (.4, top + .03, .04 + dz), .08, .06, c=.02, key=("chock", dz))
-        pts = [(-.34 + math.cos(TAU * i / 20) * (.15 - .006 * i / 20), top + .016 + .022 * i / 60,
-                .12 + math.sin(TAU * i / 20) * (.15 - .006 * i / 20)) for i in range(61)]
-        rod(k, pts, .012, 5, "linen", tone=.0, ao=.45, key="rope")
+        pts = [(-.34 + math.cos(TAU * i / 12) * (.15 - .006 * i / 12), top + .016 + .022 * i / 36,
+                .12 + math.sin(TAU * i / 12) * (.15 - .006 * i / 12)) for i in range(37)]
+        rod(k, pts, .012, 4, "linen", tone=.0, ao=.45, key="rope")
     k.col((0, 1.0, 0), (2.0, 1.3, 3.4))
     k.col((0, .25, 2.25), (.3, .4, 1.3))
 
@@ -1306,8 +1350,8 @@ def ladder(k, lod):
         a_, b_ = p + V((-half - .052, rnd.uniform(-.012, .012), 0)), p + V((half + .052, rnd.uniform(-.012, .012), 0))
         if lod == 0:
             # worn thin where the boots go
-            rod(k, [a_, a_.lerp(b_, .2), a_.lerp(b_, .5) + V((0, -.006, 0)), a_.lerp(b_, .8), b_], [.02, .022, .017, .022, .02], 12,
-                "beam", caps=(True, True), tone=rnd.uniform(.5, .95), key=("rung", j), per=.9)
+            rod(k, [a_, a_.lerp(b_, .2), a_.lerp(b_, .5) + V((0, -.006, 0)), a_.lerp(b_, .8), b_], [.02, .022, .017, .022, .02], 9,
+                "beam", caps=(True, True), tone=rnd.uniform(.5, .95), key=("rung", j), per=.9, cap="flat")
             if j % 3 == 0:
                 for side, end in ((-1, a_), (1, b_)):
                     timber(k, end + V((side * -.008, -.03, .004)), end + V((side * -.006, .034, .004)), .009, .018, c=0, up=(1, 0, 0),
@@ -1348,7 +1392,7 @@ def shield(k, centre, r, lod, key, rect, yaw=0.0, lean=0.0):
             a = TAU * (i + .5) / 10
             nail(k, (math.cos(a) * (r - .004), math.sin(a) * (r - .004), .034), r=.01)
     k.lathe((0, 0, .02), [(.085, 0), (.085, .012), (.066, .016), (.058, .04), (.036, .057), (.008, .064)], (18, 5)[lod], "iron",
-            axis=(0, 0, 1), smooth=lod == 0, caps=(False, True), tone=.55)
+            axis=(0, 0, 1), smooth=lod == 0, tone=.55)
     k.move(mark, Matrix.Translation(centre) @ Matrix.Rotation(yaw, 4, "Y") @ Matrix.Rotation(lean, 4, "X"))
 
 
@@ -1367,7 +1411,7 @@ def waster(k, x, z, lod, key, lean):
             rod(k, [(math.cos(TAU * j / 9) * .0235, .80 + i * .032 + .008 * j / 9, math.sin(TAU * j / 9) * .0235) for j in range(10)],
                 .0045, 3, "linen", tone=.0, ao=.4, key=("bind", key, i))
     k.lathe((0, .965, 0), [(.017, 0), (.034, .014), (.038, .032), (.03, .05), (.012, .058)], (12, 5)[lod], "beam", smooth=lod == 0,
-            caps=(False, True), tone=.5)
+            tone=.5)
     k.move(mark, Matrix.Translation((x, .06, z)) @ Matrix.Rotation(lean, 4, "X"))
 
 
@@ -1376,8 +1420,7 @@ def rack(k, lod):
         for x in (-.85, .85):
             timber(k, (x, -.6, -.1), (x, 1.32, -.1), .11, .11, c=0, up=(0, 0, 1), ends=(False, False), key=("rf", x))
         for x, rect in ((.52, P.GREEN), (.92, P.BLUE)):
-            k.lathe((x, .49, .18), [(.3, -.02), (.3, .02)], 4, "painted", axis=(0, .2, 1), rect=rect, smooth=False,
-                    caps=(False, True))
+            k.lathe((x, .49, .18), [(.3, -.02), (.3, .02)], 4, "painted", axis=(0, .2, 1), rect=rect, smooth=False)
         return
     for x in (-.85, .85):
         timber(k, (x, -.6, -.1), (x, 1.32 + (x > 0) * .012, -.1), .11, .11, c=.018 if lod == 0 else 0, segs=3 if lod == 0 else 1,

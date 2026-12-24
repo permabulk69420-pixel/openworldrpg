@@ -13,7 +13,7 @@ sys.path.insert(0, "tools")
 import timber  # noqa: E402
 
 _tiles = dict(timber.TILE)
-from tavern import bar, facing, tube  # noqa: E402
+from tavern import bar as _bar, facing, tube  # noqa: E402
 
 timber.TILE.update(_tiles)  # tavern changes two tile sizes for the indoors
 
@@ -23,7 +23,17 @@ V = Vector
 TAU = math.tau
 
 
-def quad(b, pts, mat, nrm=None, uv=None, tone=0.5, grime=1.0, moss=0.0, want=None):
+def bar(b, p0, p1, w, h=None, mat="beam", *a, **k):
+    """tavern.py's chamfered timber, but with the grain of the "plank" sheet (which runs across it) turned along."""
+    n = len(b.faces)
+    _bar(b, p0, p1, w, h, mat, *a, **k)
+    if mat == "plank":
+        for i in range(n, len(b.faces)):
+            f = b.faces[i]
+            b.faces[i] = (f[0], [(v, u) for u, v in f[1]], *f[2:])
+
+
+def quad(b, pts, mat, nrm=None, uv=None, tone=0.5, grime=1.0, moss=0.0, want=None, glow=0.0):
     """A face turned to look along its normals (or `want`); lists given per point are turned with it."""
     pts = [V(p) for p in pts]
     n = V((0, 0, 0))
@@ -37,7 +47,7 @@ def quad(b, pts, mat, nrm=None, uv=None, tone=0.5, grime=1.0, moss=0.0, want=Non
         uv = uv[::-1] if uv else None
         grime = grime[::-1] if isinstance(grime, list) else grime
         tone = tone[::-1] if isinstance(tone, list) else tone
-    b.face(pts, mat, uv=uv, normals=nrm, tone=tone, grime=grime, moss=moss)
+    b.face(pts, mat, uv=uv, normals=nrm, tone=tone, grime=grime, moss=moss, glow=glow)
 
 
 class Round:

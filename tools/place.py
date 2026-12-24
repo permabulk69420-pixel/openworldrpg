@@ -341,7 +341,10 @@ def farmland(out):
     add(out, "ring_rail", lengths(line([tuple(corners[i % 12]) for i in range(12)], 2.0)))
     add(out, "fence_post", rows(corners[11][None], 0.8, 0.0, 0.0, yaw=np.zeros(1)))
     # A length of rail has its posts at the start and in the middle, so whatever stops needs one more.
-    ends = [gap_in(town.YARD, 0, 0.36, 3.2)[0]] + [points for points, kind in town.fronts() if kind == "fence_rail"]
+    ends = [gap_in(town.YARD, 0, 0.36, 3.2)[0]] + [points for points, _ in town.fronts()]
+    for corners, _, _ in town.gardens():
+        ring = gap_in(corners, 0, 0.5, 2.2)[0]
+        ends.append(ring[1:-1] if len(ring) > 5 else ring)
     for points in ends:
         l = line(points)[-1]
         x, z = points[-1]

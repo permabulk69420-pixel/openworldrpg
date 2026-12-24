@@ -52,7 +52,9 @@ class Builder:
         self.worn = False  # hollowed door steps at LOD0
         self.foot = True  # darken the foot of things near the ground
         self.hewn = False  # close-up work at LOD0: stone by stone, hewn timbers, single boards, cut thatch
+        self.coarse = 1.0  # above 1: the same close-up work in bigger pieces, for the big buildings
         self._group = 0
+        self.corners = ([], [])  # footings: where quoins were laid, and room left for quoins to come
 
     # ---- transforms
     def at(self, x=0.0, y=0.0, z=0.0, turn=0.0):
@@ -68,6 +70,13 @@ class Builder:
                 b.m = self.old
 
         return Frame()
+
+    def finish(self):
+        """Room left at the end of a footing for a neighbour's quoins that never came: fill it with stone."""
+        laid, left = self.corners
+        for point, stones in left:
+            if not any((point - p).length < 0.2 for p in laid):
+                stones()
 
     def group(self):
         self._group += 1
@@ -231,7 +240,7 @@ class Builder:
         """A timber squared with an axe: waney edges, a slight bend and twist, long drying cracks."""
         rng = self.rng
         t = TILE["beam"]
-        n = max(2, min(9, round(length / (0.62 if length < 4 else 0.9))))
+        n = max(2, min(9, round(length / ((0.62 if length < 4 else 0.9) * self.coarse ** 2))))
         bend = rng.uniform(-0.012, 0.012) * min(1.0, length / 1.6)
         twist = math.radians(rng.uniform(-2.2, 2.2))
         flip = s.cross(o).dot(axis) < 0
@@ -265,7 +274,7 @@ class Builder:
                 edge = 1.0 if (j, k) == (2, 3) else 0.9
                 self.face(q, "beam", uv=u, normals=nn, tone=tone, moss=moss, grime=grime * edge)
         for end, ring_, direction in ((ends[0], rings[0], -axis), (ends[1], rings[-1], axis)):
-            if not end:
+            if not end or (self.coarse > 1.4 and not back):
                 continue
             q = ring_[0][:6]
             if (q[1] - q[0]).cross(q[2] - q[0]).dot(direction) < 0:
@@ -278,8 +287,8 @@ class Builder:
             g = f * n - i
             a, b_ = rings[i], rings[i + 1]
             x = x * (a[6] + (b_[6] - a[6]) * g)
-            pa = a[3] + a[4] * x + a[5] * (a[7] + 0.0035)
-            pb = b_[3] + b_[4] * x + b_[5] * (b_[7] + 0.0035)
+            pa = a[3] + a[4] * x + a[5] * (a[7] + 0.0045)
+            pb = b_[3] + b_[4] * x + b_[5] * (b_[7] + 0.0045)
             return pa.lerp(pb, g)
 
         # drying cracks: thin dark slivers following the grain
@@ -473,8 +482,8 @@ class Wall:
         boarded = close and mat == "boards"
         plaster = close and mat in ("lime", "daub")
         if plaster:
-            self.infill, self.holes = mat, ops
-            step = 0.34
+            self.infill, self.holes, self.span = mat, ops, (y0, y1)
+            step = 0.45 * b.coarse
         us = {u0, u1}
         ys = {y0, y1}
         for o in ops:
@@ -493,6 +502,8 @@ class Wall:
             us |= set(bays)  # posts, so that each bay of infill can weather its own way
         us = sorted(u for u in us if u0 - 1e-6 <= u <= u1 + 1e-6)
         ys = sorted(y for y in ys if y0 - 1e-6 <= y <= y1 + 1e-6)
+        if plaster:
+            self.grid = (us, ys)
         tone = b.tone(0.1) if tone is None else tone
         off = b.off()
         shade = {k: (b.rng.uniform(-0.13, 0.13), b.rng.uniform(0.86, 1.0)) for k in range(len(bays) + 1)} if bays and b.lod == 0 else {}
@@ -518,14 +529,26 @@ class Wall:
         if boarded:
             self.boards(y0, y1, ops, clips, n, u0, u1, tone, grime, eaves, moss)
 
+    def proud(self, poly):
+        """A depth that clears every corner of the infill's grid around a polygon lying on it."""
+        def around(values, lo, hi):
+            a = max([v for v in values if v <= lo] or values[:1])
+            c = min([v for v in values if v >= hi] or values[-1:])
+            return [v for v in values if a <= v <= c]
+
+        us = around(self.grid[0], min(u for u, _ in poly), max(u for u, _ in poly))
+        ys = around(self.grid[1], min(y for _, y in poly), max(y for _, y in poly))
+        return max(self.bulge(u, y) for u in us for y in ys) + 0.0045
+
     def bulge(self, u, y):
         """How far the daub stands off the true face of the wall here (nothing at holes and corners)."""
-        fade = min(1.0, u / 0.25, (self.L - u) / 0.25)
+        # nothing at the panel's own edges either: flat pieces join on there
+        fade = min(1.0, u / 0.25, (self.L - u) / 0.25, (y - self.span[0]) / 0.25, (self.span[1] - y) / 0.25)
         for o in self.holes:
             du = max(o.u0 - u, u - o.u1, 0.0)
             dy = max(o.y0 - y, y - o.y1, 0.0)
             fade = min(fade, math.hypot(du, dy) / 0.3)
-        if fade <= 0:
+        if fade <= 0 or self.b.coarse > 1.8:  # (the church: dressed flat work joins its plaster everywhere)
             return 0.0
         p = self.pt(u, y)
         return fade * (noise.noise(p * 1.9) * 0.024 + noise.noise(p * 5.0 + V((3, 1, 7))) * 0.008)
@@ -586,7 +609,7 @@ class Wall:
         while f < 1.0:
             size = rng.uniform(0.07, 0.34)
             end = min(1.0, f + size / length)
-            if rng.random() < 0.42 and end - f > 0.03:
+            if rng.random() < 0.42 / b.coarse ** 2 and end - f > 0.03:
                 deep = rng.uniform(0.02, 0.075)
                 pts = []
                 for i in range(6):
@@ -606,7 +629,7 @@ class Wall:
                             continue
                         if area < 0:
                             q = q[::-1]
-                        b.face([self.pt(u, y, self.bulge(u, y) + 0.0045) for u, y in q], "daub", tone=0.22, grime=0.62)
+                        b.face([self.pt(u, y, self.proud(q)) for u, y in q], "daub", tone=0.22, grime=0.62)
             f = end + rng.uniform(0.02, 0.3)
 
     def stonework(self, y1, out, u0, u1, openings=(), dressed=False, quoins=(True, True), y0=-0.6):
@@ -627,7 +650,7 @@ class Wall:
         bed = out - 0.038  # the face of the mortar
         top = y1 - 0.025
         low = -0.1
-        count = max(2, round((top - low) / (0.27 if dressed else 0.175)))
+        count = max(2, round((top - low) / ((0.27 if dressed else 0.175) * min(b.coarse, 1.9))))
         frac = [0.0, 0.57, 1.0] if count == 2 else [i / count for i in range(count + 1)]
         lines = [low + (top - low) * f for f in frac]
         phase = self.a.x * 3.1 + self.a.z * 1.7
@@ -636,11 +659,14 @@ class Wall:
             if i in (0, len(lines) - 1):
                 return lines[i] + noise.noise(V((u * 2.1 + phase, i * 5.3, 0))) * 0.022
             fade = min(1.0, max(0.0, min(u - a, c - u) / 0.4))
-            return lines[i] + noise.noise(V((u * 1.6 + phase, i * 5.3, 0))) * 0.06 * fade
+            return lines[i] + noise.noise(V((u * 1.6 + phase, i * 5.3, 0))) * 0.085 * fade
 
-        lo_len, hi_len = (0.42, 0.6) if dressed else (0.2, 0.47)
+        lo_len, hi_len = (0.42, 0.62) if dressed else (0.21, 0.56)
+        lo_len, hi_len = lo_len * b.coarse, hi_len * b.coarse
         for a, c in spans:
             start, stop = corner0 and a <= u0 + 1e-6, corner1 and c >= u1 - 1e-6
+            if start:
+                b.corners[0].append(self.pt(0, 0))
             # mortar behind the stones, and the sloped bed that sheds water off the top course
             ua, ub = (-bed if start else a), (self.L + bed if stop else c)
             m = b.tone(0.05, 0.3)
@@ -659,24 +685,47 @@ class Wall:
                 if not is_corner:
                     q = [self.pt(x, y0, bed), self.pt(x, y0, -0.02), self.pt(x, y1 + 0.012, -0.02), self.pt(x, top - 0.03, bed)]
                     b.face(q[::-1] if s < 0 else q, "lime", tone=m, grime=0.5)
+            tall = []  # stretches of the next course already filled by a big stone from below
             for i in range(len(lines) - 1):
                 even = i % 2 == 0
                 x = a
+                taken, tall = tall, []
                 if start:
                     qa, qc = (0.44, 0.25) if even else (0.25, 0.44)
                     n1 = out + rng.uniform(-0.01, 0.012)
-                    block(b, self, -n1, qa - 0.008, line(i, 0.0, a, c) + 0.009, line(i + 1, 0.0, a, c) - 0.009, -qc + 0.008, n1,
-                          b.tone(0.14, 0.47), moss=0.3 if i == 0 else 0.0)
+                    block(b, self, -n1, qa - 0.008 - rng.uniform(0, 0.04), line(i, 0.0, a, c) + 0.011,
+                          line(i + 1, 0.0, a, c) - 0.011, -qc + 0.008, n1, b.tone(0.2, 0.47), bevel=rng.uniform(0.035, 0.055),
+                          jitter=0.017, moss=0.3 if i == 0 else 0.0)
                     x = qa + 0.008
                 end = c - ((0.25 if even else 0.44) if stop else 0.0)
+                if stop:
+                    def fill(i=i, a=a, c=c, end=end, m=b.m.copy()):
+                        keep, b.m = b.m, m
+                        um = (end + c) / 2
+                        fieldstone(b, self, end + 0.007, c - 0.005, line(i, um, a, c) + 0.009, line(i + 1, um, a, c) - 0.009,
+                                   bed - 0.004, out - 0.008, b.tone(0.2, 0.47))
+                        b.m = keep
+
+                    b.corners[1].append((self.pt(self.L, 0), fill))
                 while end - x > 0.07:
+                    covered = next((t_ for t_ in taken if t_[0] - 0.01 <= x < t_[1] - 0.01), None)
+                    if covered:
+                        x = covered[1]
+                        continue
+                    stop_at = min([t_[0] for t_ in taken if t_[0] > x] + [end])
                     wd = rng.uniform(lo_len, hi_len)
-                    if end - x - wd < lo_len * 0.7:
-                        wd = end - x
+                    if stop_at - x - wd < lo_len * 0.7:
+                        wd = stop_at - x
                         if wd > hi_len * 1.15:
                             wd *= 0.5
+                    if wd < 0.06:
+                        x += wd
+                        continue
                     um = x + wd / 2
                     ya, yb = line(i, um, a, c), line(i + 1, um, a, c)
+                    if not dressed and i + 2 < len(lines) and 0.2 < wd < 0.42 and rng.random() < 0.2:
+                        yb = line(i + 2, um, a, c)  # a big one, two courses high
+                        tall.append((x, x + wd))
                     n1 = out + rng.uniform(-0.018, 0.012 if dressed else 0.018)
                     turn = rng.uniform(-0.04, 0.04) * (0.3 if dressed else 1.0)
                     dy = 0.0
@@ -685,8 +734,8 @@ class Wall:
                         dy = -rng.uniform(0.012, 0.03)
                         n1 += 0.028
                     g = 1.0 - 0.3 * max(0.0, 0.6 - (ya + yb) * 3)
-                    fieldstone(b, self, x + 0.007, x + wd - 0.007, ya + 0.008 + dy, yb - 0.008 + dy, bed - 0.004, n1,
-                               b.tone(0.1 if dressed else 0.2, 0.46), turn, 0.35 if dressed else 1.0, g,
+                    fieldstone(b, self, x + 0.007, x + wd - 0.007, ya + 0.008 + dy, yb - 0.008 - (0.0 if dressed else rng.random() * 0.02) + dy,
+                               bed - 0.004, n1, b.tone(0.1 if dressed else 0.3, 0.47), turn, 0.35 if dressed else 1.5, g,
                                moss=max(0.0, noise.noise(V((um * 1.9, ya * 4, phase))) - 0.05) * (1.0 if i == 0 else 0.3))
                     x += wd
             # fallen and half buried stones and spills of earth along the foot
@@ -753,8 +802,12 @@ class Wall:
         if self.b.lod and not k.get("back"):
             p, q = [(min(max(u, w * 0.75), self.L - w * 0.75), y) for u, y in (p, q)]
         k.setdefault("ends", (False, False))
-        self.b.beam(self.pt(p[0], p[1], n), self.pt(q[0], q[1], n), w, d, out=self.n, **k)
         length = math.dist(p, q)
+        a, c = self.pt(p[0], p[1], n), self.pt(q[0], q[1], n)
+        if self.b.hewn and self.b.lod == 0 and length > 0.6:
+            over = (c - a).normalized() * w * 0.45  # run into the timbers it meets, no wedge of daylight
+            a, c = a - over, c + over
+        self.b.beam(a, c, w, d, out=self.n, **k)
         if self.b.hewn and self.b.pegs and self.b.lod == 0 and length > 0.8 and w > 0.09:
             for f in (0.11 / length, 1 - 0.11 / length):
                 self.peg(p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f, n + d - 0.002, 0.018)
@@ -836,7 +889,7 @@ class Wall:
                 a, c = (i + 0.5) / 3 + b.rng.uniform(-0.06, 0.06), (j + 0.5) / 2 + b.rng.uniform(-0.09, 0.09)
                 m = (self.pt(o.u0 + W * a, o.y0 + H * c, n + b.rng.uniform(-0.012, 0.014)),
                      (su0 + (su1 - su0) * a, sv0 + (sv1 - sv0) * c))
-                tone = 0.5 + b.rng.uniform(-0.2, 0.3)
+                tone = 0.58 + b.rng.uniform(-0.16, 0.34)
                 for k in range(4):
                     tri = [q[k], q[(k + 1) % 4], m]
                     b.face([p for p, _ in tri], "painted", uv=[v for _, v in tri], tone=tone, glow=1.0 if lit else 0.0)
@@ -875,15 +928,16 @@ class Wall:
                     hu, fu = (u0, u0 + W * 0.82) if strap < 0 else (u1, u1 - W * 0.82)
                     b.beam(p(hu, y, front(hu) + top), p(fu, y, front(fu) + top), 0.032, 0.007, out=self.n, mat="iron",
                            chamfer=0.002, tone=0.5)
-                    b.cyl(p(hu + strap * 0.01, y - 0.035, front(hu) + top), p(hu + strap * 0.01, y + 0.035, front(hu) + top), 0.011,
-                          sides=8, mat="iron", tone=0.45)
-                    for f in (0.15, 0.5, 0.92):
+                    if b.coarse < 1.4:
+                        b.cyl(p(hu + strap * 0.01, y - 0.035, front(hu) + top), p(hu + strap * 0.01, y + 0.035, front(hu) + top), 0.011,
+                              sides=8, mat="iron", tone=0.45)
+                    for f in (0.15, 0.5, 0.92) if b.coarse < 1.4 else (0.5,):
                         x = hu + (fu - hu) * f
                         nail(b, self, x, y, front(x) + top + 0.007, 0.008)
                 else:
                     for x in (u0 + 0.06, u1 - 0.06):
                         nail(b, self, x, y, front(x) + top, 0.008)
-        if strap and ledges:
+        if strap and ledges and b.coarse < 1.4:
             x = u1 - 0.035 if strap < 0 else u0 + 0.035
             ring(b, p(x, (y0 + y1) / 2, front(x) + 0.01), 0.032, self.n, 0.006)
 
@@ -1170,7 +1224,7 @@ def ring(b, c, r, normal, thick=0.012, mat="iron", sides=8, back=False):
     if b.lod:
         return
     if b.hewn:
-        sides = max(sides, 16)
+        sides = max(sides, 12)
     c, normal = V(c), V(normal).normalized()
     a = UP
     s = normal.cross(a)
@@ -1370,7 +1424,7 @@ def slope(b, rows, mat, thick, sag=0.0, ragged=0.0, under=1, verges=(True, True)
         # fine ends of straw poking out of the cut, too small to read as anything but roughness
         run = (top[0][-1] - top[0][0]).length
         along = across.normalized()
-        for _ in range(int(run * 11)):
+        for _ in range(int(run * 8)):
             f = b.rng.random() * cols
             j = min(int(f), cols - 1)
             f -= j
@@ -1406,7 +1460,7 @@ def cut_edge(b, mat, tops, bots, away, uv, thick, moss, tone, swell):
     ua, va, ub, vb = uv
     t = TILE[mat]
     away = V(away)
-    k = max(1, round((b_top - a_top).length / 0.085))
+    k = max(1, round((b_top - a_top).length / (0.11 * b.coarse)))
     profile = [(0.0, 0.0, 1.0, 0.0), (0.13, 0.25, 1.0, 0.0), (0.43, 0.34, 0.9, 0.6), (0.77, 0.28, 0.75, 1.0),
                (1.06, 0.12, 0.55, 1.0), (1.0, 0.0, 0.45, 0.0)]  # down, swell, clean, how ragged
     cols = []
@@ -1425,15 +1479,18 @@ def cut_edge(b, mat, tops, bots, away, uv, thick, moss, tone, swell):
                 p = p + (out * (r * 0.045 + r2 * 0.02) + V((0, -max(0.0, r + 0.2) * 0.055 + r2 * 0.015, 0))) * rag
                 g *= 1.0 + 0.35 * r2 + 0.2 * r
             line.append((p, down * thick / t, min(1.0, g)))
-        cols.append((line, ua + (ub - ua) * f, va + (vb - va) * f))
+        along = (b_top - a_top).normalized()
+        cols.append((line, top.dot(along) / t, va + (vb - va) * f))
     g = b.group()
     for i in range(k):
-        (l0, u0, v0), (l1, u1, v1) = cols[i], cols[i + 1]
+        (l0, u0, _), (l1, u1, _) = cols[i], cols[i + 1]
+        v0 = v1 = 0.0
         for m in range(len(profile) - 1):
             pts = [l0[m + 1][0], l1[m + 1][0], l1[m][0], l0[m][0]]
             uvs = [(u0, v0 - l0[m + 1][1]), (u1, v1 - l1[m + 1][1]), (u1, v1 - l1[m][1]), (u0, v0 - l0[m][1])]
             gg = [l0[m + 1][2], l1[m + 1][2], l1[m][2], l0[m][2]]
-            if (pts[1] - pts[0]).cross(pts[2] - pts[0]).dot(away) < 0:
+            way = away if m < len(profile) - 2 else away * 0.3 + V((0, -1, 0))  # the last strip is the underlip
+            if (pts[1] - pts[0]).cross(pts[2] - pts[0]).dot(way) < 0:
                 pts, uvs, gg = pts[::-1], uvs[::-1], gg[::-1]
             b.face(pts, mat, uv=uvs, grime=gg, moss=moss * 0.5, tone=tone + (0.1 if m >= 2 else 0.0), group=g)
     # the profiles at the two ends, for closing the corners of a half hip
@@ -1816,6 +1873,7 @@ def build_kit(name, fn, seed=None, amp=0.012, directory="kits"):
     for lod in (0, 1, 2):
         b = Builder(lod, seed)
         fn(b)
+        b.finish()
         ob = make_object("%s_LOD%d" % (name, lod), b.faces, amp, lean)
         counts.append(triangles(ob))
         col = col or b.col

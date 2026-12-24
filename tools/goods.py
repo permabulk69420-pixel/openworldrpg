@@ -10,19 +10,21 @@ import math
 import random
 import sys
 
+import bpy
+
 sys.path.insert(0, "tools")
 import timber  # noqa: E402
 from timber import Builder, V, build_kit  # noqa: E402,F401
 
 import bits  # noqa: E402
-from bits import TAU, Round, cask, quad  # noqa: E402
+from bits import TAU, Round, bar, cask, quad  # noqa: E402
 
 _tiles = dict(timber.TILE)
 import tavern  # noqa: E402
 
 timber.TILE.update(_tiles)
 from mathutils import Matrix, Vector, noise  # noqa: E402
-from tavern import bar, blob, facing, lathe, tube, uv_in, FOOD  # noqa: E402,F401
+from tavern import blob, facing, lathe, tube, uv_in, FOOD  # noqa: E402,F401
 
 
 def R(*key):
@@ -105,7 +107,8 @@ def skin(b, rings, mat, out, tone=0.5, grime=1.0, closed=True, uv=None, smooth=T
         def uv(i, k):
             return girth[k] / tile + off[0], down[i] / tile + off[1]
 
-    nrm = []
+    # which way round the grid is turned is settled once, by all the points together, so that folds stay as modelled
+    raw, say = [], 0.0
     for i in range(ni):
         row = []
         for k in range(nk):
@@ -114,13 +117,13 @@ def skin(b, rings, mat, out, tone=0.5, grime=1.0, closed=True, uv=None, smooth=T
             d = rings[min(i + 1, ni - 1)][k] - rings[max(i - 1, 0)][k]
             n = (a - c).cross(d)
             want = V(out(i, k, rings[i][k]))
-            if n.length < 1e-9:
-                n = want
-            n.normalize()
-            if n.dot(want) < 0:
-                n = -n
-            row.append(n)
-        nrm.append(row)
+            if n.length > 1e-9:
+                n.normalize()
+                say += n.dot(want.normalized())
+            row.append((n, want))
+        raw.append(row)
+    sign = 1.0 if say >= 0 else -1.0
+    nrm = [[n * sign if n.length > 0.5 else want.normalized() for n, want in row] for row in raw]
     value = lambda f, i, k: f(i, k) if callable(f) else f
     for i in range(ni - 1):
         for k in range(nk if closed else nk - 1):
@@ -129,7 +132,7 @@ def skin(b, rings, mat, out, tone=0.5, grime=1.0, closed=True, uv=None, smooth=T
             pts, ns, uvs, gr, tn = [], [], [], [], []
             for a, c, cu in idx:
                 p = rings[a][c]
-                if pts and (p - pts[-1]).length < 1e-6 or pts and len(pts) == 3 and (p - pts[0]).length < 1e-6:
+                if any((p - q).length < 1e-6 for q in pts):
                     continue
                 pts.append(p)
                 ns.append(nrm[a][c])
@@ -138,10 +141,9 @@ def skin(b, rings, mat, out, tone=0.5, grime=1.0, closed=True, uv=None, smooth=T
                 tn.append(value(tone, a, c))
             if len(pts) < 3:
                 continue
-            if not smooth:
-                ns = None
-            want = sum((nrm[a][c] for a, c, _ in idx), V((0, 0, 0)))
-            quad(b, pts, mat, ns, uv=uvs, tone=tn, grime=gr, moss=moss, want=None if ns else want)
+            if sign < 0:
+                pts, ns, uvs, gr, tn = pts[::-1], ns[::-1], uvs[::-1], gr[::-1], tn[::-1]
+            b.face(pts, mat, uv=uvs, normals=ns if smooth else None, tone=tn, grime=gr, moss=moss)
 
 
 class Tilt:
@@ -172,12 +174,12 @@ def apple(b, x, y, z, r=0.039, tone=None):
     tone = rnd.uniform(0.35, 0.75) if tone is None else tone
     with Tilt(b, (x, y + r * 0.85, z), rnd.uniform(0, TAU), rnd.uniform(-0.6, 0.6), rnd.uniform(-0.6, 0.6)):
         # deep at the stalk, a small pucker at the eye
-        prof = [(0.0, -0.70), (0.5, -0.87), (0.96, -0.40), (0.99, 0.28), (0.68, 0.82), (0.0, 0.64)]
+        prof = [(0.0, -0.74), (0.72, -0.78), (1.0, 0.0), (0.68, 0.82), (0.0, 0.62)]
         n = 8 if b.lod == 0 else 6
         rings = [loop((0, h * r * 0.95, 0), max(q, 0.001) * r, n) for q, h in prof]
         patch = FOOD["apple"]
         skin(b, rings, "food", lambda i, k, p: p if 0 < i < len(prof) - 1 else (0, -1 if i == 0 else 1, 0), tone=tone,
-             grime=lambda i, k: (0.6, 0.85, 1, 1, 0.9, 0.45)[i],
+             grime=lambda i, k: (0.6, 0.9, 1, 0.9, 0.45)[i],
              uv=lambda i, k: uv_in(patch, [(k / n, i / (len(prof) - 1))])[0])
         tube(b, [(0, r * 0.6, 0), (r * 0.08, r * 0.92, 0), (r * 0.22, r * 1.2, 0)], [0.0022, 0.002, 0.0028], 3, "beam", tone=0.3)
 
@@ -190,7 +192,7 @@ def egg(b, x, y, z, yaw, pitch):
         skin(b, rings, "food", lambda i, k, p: p, tone=b.tone(0.1, 0.55), uv=lambda i, k: uv_in(FOOD["egg"], [(k / 8, i / 5)])[0])
 
 
-def wicker(b, rbot, rtop, height, sides=20, rows=None, squash=1.0, fill=None, handles=False, tone=0.38):
+def wicker(b, rbot, rtop, height, sides=16, rows=None, squash=1.0, fill=None, handles=False, tone=0.38):
     """A round basket woven of withies over stakes, with a twisted rim; stands at the origin."""
     rows = rows or max(4, round(height / 0.038))
     rh = (height - 0.016) / rows
@@ -224,7 +226,7 @@ def wicker(b, rbot, rtop, height, sides=20, rows=None, squash=1.0, fill=None, ha
         pts = []
         for i in range(n + 1):
             a = TAU * i / n
-            q = math.pi * i * 0.5 + strand * math.pi
+            q = math.pi * i * 0.5 + strand * math.pi + 0.35
             rr = mid + math.cos(q) * 0.0085
             pts.append((math.cos(a) * rr, height + 0.003 + math.sin(q) * 0.0085, math.sin(a) * rr * squash))
         tube(b, pts, 0.0105, 4, "straw", tone=tone + 0.1 - strand * 0.08, caps=(False, False))
@@ -247,6 +249,8 @@ def heap_of_apples(b, y, radius, r=0.04, crown=0.055):
         if q2 > r * 0.7:
             n = int(TAU * q2 / (r * 1.9))
             ring += [(math.cos(TAU * i / n + step) * q2, math.sin(TAU * i / n + step) * q2, crown * up) for i in range(n)]
+    # the ones underneath, seen only between the others
+    blob(b, (0, y - r * 1.3, 0), radius - 0.012, r * 1.5, radius - 0.012, "food", 12, 6, 0.12, tone=0.2, grime=0.6, patch="apple", freq=30)
     for x, z, up in ring:
         apple(b, x + b.rng.uniform(-0.006, 0.006), y + up - r + b.rng.uniform(-0.006, 0.008), z + b.rng.uniform(-0.006, 0.006), r * b.rng.uniform(0.9, 1.08))
 
@@ -254,7 +258,7 @@ def heap_of_apples(b, y, radius, r=0.04, crown=0.055):
 def sack(b, r=0.24, h=0.56, sides=28, tone=None, key=0):
     """A full sack of coarse linen: slumped on its seat, creased, the neck tied and the mouth ragged."""
     rnd = R("sack", key, r)
-    tone = rnd.uniform(0.04, 0.22) if tone is None else tone
+    tone = rnd.uniform(0.0, 0.12) if tone is None else tone
     n = sides if b.lod == 0 else (8 if b.lod == 1 else 6)
     # height, radius, squareness, creasing
     prof = [(0.0, 0.86, 0.7, 0.2), (0.025, 1.05, 0.65, 0.5), (0.09, 1.11, 0.7, 1.0), (0.19, 1.06, 0.75, 0.8), (0.31, 0.99, 0.8, 0.6),
@@ -291,7 +295,7 @@ def sack(b, r=0.24, h=0.56, sides=28, tone=None, key=0):
     def shade(i, k):
         f = prof[i][0]
         a = TAU * k / n
-        g = 0.86 + noise.noise(V((math.cos(a) * 5.5, f * 9, math.sin(a) * 5.5)) + seed) * 0.5 + noise.noise(V((math.cos(a) * 1.6, f * 2.5, math.sin(a) * 1.6)) - seed) * 0.3
+        g = 0.78 + noise.noise(V((math.cos(a) * 5.5, f * 9, math.sin(a) * 5.5)) + seed) * 0.5 + noise.noise(V((math.cos(a) * 1.6, f * 2.5, math.sin(a) * 1.6)) - seed) * 0.3
         g -= max(0.0, math.sin(a * 5 + seed.x + f * 4)) ** 6 * 0.35 * max(0.0, 1 - f * 1.3)
         if 0.8 < f < 0.9:
             g *= 0.6
@@ -300,6 +304,7 @@ def sack(b, r=0.24, h=0.56, sides=28, tone=None, key=0):
     axis = lambda i, k, p: (p.x - lean.x * prof[i][0] ** 2, 0.15 if prof[i][0] > 0.6 else 0, p.z - lean.z * prof[i][0] ** 2)
     skin(b, rings, "linen", axis, tone=tone, grime=shade)
     top = rings[-1]
+    quad(b, rings[0], "linen", tone=tone - 0.05, grime=0.4, want=(0, -1, 0))  # its seat: seen when it lies
     if b.lod == 0:
         # inside of the mouth
         inner = [[V((p.x * 0.9 + lean.x * 0.1, p.y - 0.004, p.z * 0.9 + lean.z * 0.1)) for p in top],
@@ -485,8 +490,10 @@ def drape(b, grid, look, thick=0.008, ao=1.0):
             m, r, tn = look(i, j)
             idx = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)]
             for sign in (1, -1):
-                quad(b, [grid[a][c] + nrm[a][c] * sign * thick / 2 for a, c in idx], m, [nrm[a][c] * sign for a, c in idx],
-                     uv=[uv(a, c, m, r, i, j) for a, c in idx], tone=tn, grime=[grime(a, c) for a, c in idx])
+                # both sides cut along the same diagonal, or a twisted patch pokes through itself
+                for tri in ((idx[0], idx[1], idx[2]), (idx[0], idx[2], idx[3])):
+                    quad(b, [grid[a][c] + nrm[a][c] * sign * thick / 2 for a, c in tri], m, [nrm[a][c] * sign for a, c in tri],
+                         uv=[uv(a, c, m, r, i, j) for a, c in tri], tone=tn, grime=[grime(a, c) for a, c in tri])
     edge = [(i, 0) for i in range(ni)] + [(ni - 1, j) for j in range(1, nj)] + \
            [(i, nj - 1) for i in range(ni - 2, -1, -1)] + [(0, j) for j in range(nj - 2, 0, -1)]
     mid = grid[ni // 2][nj // 2]
@@ -525,7 +532,7 @@ def lashing(b, c, axis, r, turns=4, tone=0.25):
 def roll(b, x, y, z, yaw, rect, mat, tone, length=0.5, r=0.072, flap=0.14, seed=0):
     """A soft roll of cloth lying on y: its ends show the winding, a loose end lies out towards +z."""
     rnd = R("roll", seed, x, z)
-    n, m = 20 if b.lod == 0 else 10, 5 if b.lod == 0 else 2
+    n, m = 18 if b.lod == 0 else 10, 4 if b.lod == 0 else 2
     ph = rnd.uniform(0, 6)
 
     def radius(a, f):
@@ -551,7 +558,7 @@ def roll(b, x, y, z, yaw, rect, mat, tone, length=0.5, r=0.072, flap=0.14, seed=
             for f, way in ((0, -1), (1, 1)):
                 quad(b, [at(TAU * k / n, f) for k in range(n)], mat, uv=[look_uv(f, k / n) for k in range(n)], tone=tone, grime=0.7, want=(way, 0, 0))
             return
-        turns, per = 3.0, 12
+        turns, per = 2.8, 11
         total = int(turns * per)
         for f, way in ((0.0, -1), (1.0, 1)):
             centre = V(((f - 0.5) * length, r * 0.665, 0))
@@ -567,8 +574,8 @@ def roll(b, x, y, z, yaw, rect, mat, tone, length=0.5, r=0.072, flap=0.14, seed=
                 (o0, i0), (o1, i1) = pts[i], pts[i + 1]
                 quad(b, [i0, o0, o1, i1], mat, uv=[look_uv(0.1, i / per), look_uv(0.2, i / per), look_uv(0.2, (i + 1) / per), look_uv(0.1, (i + 1) / per)],
                      tone=tone + 0.08, grime=[0.6, 1.0, 1.0, 0.6], want=(way, 0, 0))
-            back = [at(TAU * k / 14, f, 0.985) - V((way * 0.014, 0, 0)) for k in range(14)]
-            quad(b, back, mat, uv=[look_uv(0.5, k / 14) for k in range(14)], tone=tone - 0.1, grime=0.35, want=(way, 0, 0))
+            back = [at(TAU * k / 11, f, 0.985) - V((way * 0.014, 0, 0)) for k in range(11)]
+            quad(b, back, mat, uv=[look_uv(0.5, k / 11) for k in range(11)], tone=tone - 0.1, grime=0.35, want=(way, 0, 0))
         if flap:
             start = [at(-0.25 * math.pi, i / 4, 1.02) for i in range(5)]
             grid = []
@@ -587,7 +594,7 @@ def folded(b, x, y, z, yaw, w, d, h, rect, mat, tone, layers=3):
             y0 = i * lh
             dx, dz = b.rng.uniform(-0.008, 0.008), b.rng.uniform(-0.008, 0.008)
             prof = [(0.92, 0.04), (1.0, 0.3), (1.0, 0.7), (0.93, 0.93), (0.55, 1.04), (0.02, 1.0)]
-            n = 16
+            n = 14
             def ring(q, f):
                 out = []
                 for k in range(n):
@@ -640,7 +647,7 @@ def scales(b, x, y, z, yaw):
         for s, drop in ((-1, 0.185), (1, 0.2)):
             end = V((s * 0.172, 0.266, 0))
             pan = V((s * 0.172, 0.266 - drop, 0))
-            lathe(b, pan, [(0, 0.001), (0.045, 0), (0.066, 0.014), (0.069, 0.018), (0.064, 0.018), (0.043, 0.006), (0, 0.006)], 20, "pewter", tone=0.4)
+            lathe(b, pan, [(0, 0.001), (0.045, 0), (0.066, 0.014), (0.069, 0.018), (0.064, 0.018), (0.043, 0.006), (0, 0.006)], 16, "pewter", tone=0.4)
             for k in range(3):
                 a = TAU * k / 3 + 0.4
                 tube(b, [end, pan + V((math.cos(a) * 0.064, 0.017, math.sin(a) * 0.064))], 0.0018, 3, "iron", tone=0.4, caps=(False, False))
@@ -651,7 +658,7 @@ def scales(b, x, y, z, yaw):
 
 
 def weight(b, x, y, z, r):
-    lathe(b, (x, y, z), [(r, 0), (r, r * 1.1), (r * 0.7, r * 1.4), (r * 0.28, r * 1.45), (r * 0.34, r * 1.9), (0, r * 2.05)], 12, "iron", tone=0.35, cap0=True)
+    lathe(b, (x, y, z), [(r, 0), (r, r * 1.1), (r * 0.28, r * 1.45), (0, r * 2.05)], 10, "iron", tone=0.35, cap0=True)
 
 
 def knife_(b, x, y, z, yaw):
@@ -675,10 +682,10 @@ def straw_bed(b, x, y, z, rx, rz, count, length=0.07, tone=0.6):
 
 
 def onion(b, r):
-    prof = [(0.0, -0.86), (0.62, -0.8), (1.02, -0.2), (0.9, 0.45), (0.42, 0.82), (0.12, 1.02), (0.07, 1.4)]
+    prof = [(0.0, -0.86), (0.82, -0.6), (0.98, 0.2), (0.45, 0.82), (0.07, 1.38)]
     rings = [loop((0, h * r, 0), max(q, 0.001) * r, 8) for q, h in prof]
-    skin(b, rings, "food", lambda i, k, p: (p.x, -r if i == 0 else 0, p.z), tone=b.tone(0.14, 0.55), grime=lambda i, k: (0.6, 0.8, 1, 1, 1, 0.8, 0.6)[i],
-         uv=lambda i, k: uv_in(FOOD["onion"], [(k / 8, i / 6)])[0])
+    skin(b, rings, "food", lambda i, k, p: (p.x, -r if i == 0 else 0, p.z), tone=b.tone(0.14, 0.55), grime=lambda i, k: (0.6, 0.9, 1, 0.85, 0.6)[i],
+         uv=lambda i, k: uv_in(FOOD["onion"], [(k / 8, i / 4)])[0])
     tube(b, [(0, r * 1.36, 0), (r * 0.12, r * 1.65, r * 0.05)], [0.004, 0.0014], 4, "straw", tone=0.4)
 
 
@@ -734,21 +741,21 @@ def stall(b, red):
     rnd = R(name, "posts")
     for (x, z), h in posts.items():
         top = V((x + rnd.uniform(-0.03, 0.03), h, z + rnd.uniform(-0.02, 0.02)))
-        bar(b, (x, -0.6, z), top, 0.09, 0.09, "beam", 0.016 if fine else 0.0, up=(0, 0, 1), segs=5 if fine else 1, adze=0.006 if fine else 0,
+        bar(b, (x, -0.6, z), top, 0.09, 0.09, "beam", 0.016 if fine else 0.0, up=(0, 0, 1), segs=3 if fine else 1, adze=0.006 if fine else 0,
             sag=rnd.uniform(-0.012, 0.012), ends=(False, True), taper=0.92, tone=rnd.uniform(0.3, 0.5))
         if fine:  # a wedge stone at the foot
-            blob(b, (x + 0.07 * (1 if x < 0 else -1), 0.025, z + 0.03), 0.065, 0.05, 0.08, "rubble", 9, 6, 0.3, freq=14, tone=0.4)
+            blob(b, (x + 0.07 * (1 if x < 0 else -1), 0.025, z + 0.03), 0.065, 0.05, 0.08, "rubble", 7, 4, 0.3, freq=14, tone=0.4)
     for z, h in ((-0.75, 2.46), (0.9, 2.10)):
         pole(b, [(-1.45, h + 0.03, z), (0, h - 0.02, z), (1.45, h, z)], 0.036, 10 if fine else 4, tone=0.55)
         if fine:
             for x in (-1.3, 1.3):
-                lashing(b, (x, h - 0.012, z), (0, 1, 0), 0.062, 3)
+                lashing(b, (x, h - 0.012, z), (0, 1, 0), 0.062, 2)
     for x in (-1.3, 1.3):
         pole(b, [(x, 2.50, -0.9), (x, 2.29, 0.08), (x, 2.10, 1.08)], 0.028, 8 if fine else 4, tone=0.5)
         if fine:
             bar(b, (x, 1.72, -0.74), (x, 2.34, -0.33), 0.045, 0.045, "beam", 0.008, segs=3, tone=0.35)
     # the awning, sagging between its poles
-    nu, nv = (18, 12) if fine else (6, 4)
+    nu, nv = (14, 8) if fine else (6, 4)
 
     def awning(u, v):
         x = -1.52 + 3.04 * u
@@ -774,7 +781,7 @@ def stall(b, red):
     under = lambda i, j: 0.55 if j in (0, nv) else 0.74
     drape(b, [[awning(i / nu, j / nv) for j in range(nv + 1)] for i in range(nu + 1)], look, 0.009, ao=under)
     # the valance: scallops along the front, bound at the top
-    n, scallops = (60, 10) if fine else (10, 5)
+    n, scallops = (40, 10) if fine else (10, 5)
     rows = 2 if fine else 1
     grid = []
     for i in range(n + 1):
@@ -788,7 +795,7 @@ def stall(b, red):
     drape(b, grid, lambda i, j: ("painted", dye, 0.62) if (int((i + 0.5) / n * scallops) % 2 == 0) else ("linen", None, 0.42), 0.007,
           ao=0.85)
     if fine:
-        pole(b, [awning(i / 16, 1.0) + V((0, 0.006, 0.006)) for i in range(17)], 0.0085, 5, tone=0.2, mat="straw")
+        pole(b, [awning(i / 12, 1.0) + V((0, 0.006, 0.006)) for i in range(13)], 0.0085, 5, tone=0.2, mat="straw")
         for u in (0.02, 0.98):
             for v, z in ((0.04, -0.75), (0.93, 0.9)):
                 p = awning(u, v)
@@ -800,7 +807,7 @@ def stall(b, red):
     for i, part in enumerate((0.19, 0.215, 0.18, 0.195) if fine else (0.78,)):
         r2 = R(name, "board", i)
         bar(b, (-1.2 - r2.uniform(0, 0.05), 0.842, z + part / 2), (1.2 + r2.uniform(0, 0.05), 0.842, z + part / 2), part - (0.007 if fine else 0), 0.046,
-            "plank", 0.008 if fine else 0.0, segs=9 if fine else 1, adze=0.0016 if fine else 0, tone=r2.uniform(0.3, 0.6))
+            "plank", 0.008 if fine else 0.0, segs=6 if fine else 1, adze=0.0016 if fine else 0, tone=r2.uniform(0.3, 0.6))
         z += part
     for x in (-0.85, 0.85):
         bar(b, (x, 0.78, 0.12), (x, 0.78, 0.82), 0.09, 0.075, "beam", 0.012 if fine else 0, up=(0, 1, 0), segs=2, tone=0.35)
@@ -831,13 +838,12 @@ def food_goods(b, y):
     with b.at(-0.87, y, 0.44):
         wicker(b, 0.17, 0.235, 0.14, fill="apples", handles=True)
     apple(b, -0.57, y, 0.72)
-    apple(b, -1.14, y, 0.76, 0.035)
     # loaves on a board
     bar(b, (-0.60, y + 0.011, 0.34), (-0.13, y + 0.011, 0.33), 0.33, 0.022, "plank", 0.006, segs=4, tone=0.62)
     for i, (x, z, h, rr, turn) in enumerate(((-0.49, 0.27, 0, 0.078, 0.5), (-0.33, 0.43, 0, 0.082, 2.0), (-0.21, 0.26, 0, 0.072, 1.1),
                                              (-0.36, 0.30, 0.087, 0.066, 0.2))):
         with b.at(x, y + 0.022 + h, z, math.degrees(turn)):
-            blob(b, (0, rr * 0.45, 0), rr * 1.12, rr * 0.62, rr, "food", 14, 8, 0.06, flat=0.6, patch="crust", power=0.85, freq=16,
+            blob(b, (0, rr * 0.45, 0), rr * 1.12, rr * 0.62, rr, "food", 12, 7, 0.06, flat=0.6, patch="crust", power=0.85, freq=16,
                  tone=b.tone(0.12, 0.45))
     with b.at(-0.33, y + 0.022, 0.66, 12):
         blob(b, (0, 0.035, 0), 0.155, 0.047, 0.06, "food", 14, 8, 0.05, flat=0.55, patch="crust", power=0.75)
@@ -849,8 +855,8 @@ def food_goods(b, y):
     with b.at(0.41, y, 0.33):
         wicker(b, 0.105, 0.14, 0.065, sides=18, rows=2, tone=0.33)
     straw_bed(b, 0.41, y + 0.028, 0.33, 0.12, 0.12, 110, 0.065)
-    for i, (dx, dz) in enumerate(((0, 0), (0.05, 0.012), (-0.048, -0.018), (0.008, 0.052), (-0.01, -0.052), (0.046, -0.042), (-0.045, 0.038),
-                                  (0.048, 0.056), (-0.082, 0.012), (0.085, -0.004))):
+    for i, (dx, dz) in enumerate(((0, 0), (0.05, 0.012), (-0.048, -0.018), (0.008, 0.052), (0.046, -0.042), (-0.045, 0.038),
+                                  (0.048, 0.056), (-0.082, 0.012))):
         egg(b, 0.41 + dx, y + 0.06 + b.rng.uniform(-0.006, 0.008) + (0.012 if i < 3 else 0), 0.33 + dz, b.rng.uniform(0, TAU), b.rng.uniform(-0.25, 0.25))
     onions(b, 0.49, y, 0.66, 7)
     scales(b, 0.77, y, 0.63, -0.25)
@@ -863,13 +869,8 @@ def food_goods(b, y):
         wicker(b, 0.2, 0.29, 0.26, handles=True)
         cabbage(b, -0.08, 0.14, -0.04, 0.095)
         cabbage(b, 0.11, 0.15, 0.06, 0.085)
-    with b.at(-0.6, 0, -0.3, math.degrees(0.3)):
-        crate(b, 0.52, 0.36, 0.42, key="stall", lid="")
-        for i in range(6):
-            a = i * 2.4
-            onions(b, math.cos(a) * 0.07 * i ** 0.5 * 1.2, 0.26, math.sin(a) * 0.06 * i ** 0.5, 1, 0.055)
     with b.at(0.2, 0, 0.45, 40):
-        sack(b, 0.19, 0.46, sides=20, key="stall_a")
+        sack(b, 0.19, 0.46, sides=14, key="stall_a")
 
 
 def cloth_goods(b, y):
@@ -887,10 +888,15 @@ def cloth_goods(b, y):
             sack(b, 0.22, 0.55, key="stallsack")
         return
     for i, (x, z, h, yaw, rect, mat, tone, flap) in enumerate((
-            (-0.85, 0.25, 0, 0.05, MADDER, "painted", 0.7, 0.0), (-0.83, 0.41, 0, -0.04, WOAD, "painted", 0.75, 0.0),
-            (-0.86, 0.60, 0, 0.09, None, "wool", 0.55, 0.16), (-0.82, 0.33, 0.118, -0.07, None, "linen", 0.6, 0.0),
-            (-0.86, 0.50, 0.12, 0.03, WELD, "painted", 0.95, 0.0))):
-        roll(b, x, y + h, z, yaw, rect, mat, tone, length=0.52 - 0.02 * (i % 3), r=0.07 + 0.004 * (i % 2), flap=flap, seed=i)
+            (-1.09, 0.47, 0, 0.05, MADDER, "painted", 0.7, 0.0), (-0.935, 0.45, 0, -0.04, WOAD, "painted", 0.75, 0.0),
+            (-0.775, 0.48, 0, 0.03, None, "wool", 0.55, 0.0), (-1.012, 0.46, 0.115, -0.06, None, "linen", 0.6, 0.0),
+            (-0.855, 0.46, 0.117, 0.04, WELD, "painted", 0.95, 0.0), (-0.59, 0.42, 0, -0.16, None, "linen", 0.35, 0.2))):
+        roll(b, x, y + h, z, -math.pi / 2 + yaw, rect, mat, tone, length=0.56 - 0.02 * (i % 3), r=0.069 + 0.004 * (i % 2), flap=0, seed=i)
+    # one length pulled off its roll and hanging over the edge
+    grid = [[V((-0.59 + u + noise.noise(V((u * 9, v, 2.0))) * 0.012, yy, zz)) for v, (yy, zz) in enumerate(
+        ((y + 0.11, 0.55), (y + 0.02, 0.72), (y + 0.008, 0.865), (y - 0.03, 0.895), (y - 0.2, 0.9 + u * 0.05), (y - 0.3 + u * 0.12, 0.915)))]
+        for u in (-0.07, -0.023, 0.023, 0.07)]
+    drape(b, grid, lambda i, j: ("linen", None, 0.4), 0.006)
     folded(b, -0.33, y, 0.62, 0.12, 0.34, 0.25, 0.10, MADDER, "painted", 0.6, 3)
     folded(b, -0.33, y + 0.10, 0.62, -0.05, 0.31, 0.23, 0.066, None, "linen", 0.72, 2)
     folded(b, 0.05, y, 0.66, -0.2, 0.30, 0.24, 0.085, WOAD, "painted", 0.8, 3)
@@ -900,8 +906,7 @@ def cloth_goods(b, y):
     pot_(b, 0.33, y, 0.22, 0, 1.0, "crock")
     pot_(b, 0.32, y, 0.47, 30, 0.95, "open")
     pot_(b, 0.30, y, 0.72, 0, 1.05, "bowl")
-    pot_(b, 0.30, y + 0.032, 0.72, 0, 0.92, "bowl")
-    for i, (x, z) in enumerate(((0.49, 0.2), (0.55, 0.72))):
+    for i, (x, z) in enumerate(((0.53, 0.72),)):
         pot_(b, x, y, z, 60 * i + 20, 1.0, "mug")
     with b.at(0.68, y, 0.44):
         wicker(b, 0.13, 0.18, 0.11, handles=True)
@@ -917,10 +922,8 @@ def cloth_goods(b, y):
     roll(b, -0.62, 0.17, 0.2, 0.5, None, "wool", 0.4, length=0.52, r=0.075, flap=0, seed=20)
     roll(b, -0.57, 0.17, 0.37, 0.65, MADDER, "painted", 0.45, length=0.46, r=0.065, flap=0, seed=21)
     with b.at(0.7, 0, -0.25, 40):
-        sack(b, 0.22, 0.55, sides=20, key="stallsack")
-    with b.at(0.45, 0, 0.45):
-        for i, (x, z, s) in enumerate(((0, 0, 1.3), (0.24, 0.1, 1.0))):
-            pot_(b, x, 0, z, 0, 1.25 * s, "crock" if i == 0 else "open")
+        sack(b, 0.22, 0.55, sides=14, key="stallsack")
+    pot_(b, 0.5, 0, 0.45, 0, 1.6, "open")
 
 
 def stall_a(b):
@@ -931,15 +934,950 @@ def stall_b(b):
     stall(b, True)
 
 
-KITS = dict(stall_a=stall_a, stall_b=stall_b, barrel=barrel, barrels=barrels, basket=basket, crate=crate_kit, crates=crates, sacks=sacks, bucket=bucket)
+# ------------------------------------------------------------------ wood
+
+
+def split_wood(b, c, axis, r, length, a0, span, tone=None, key=0):
+    """A cleft billet from c (the pith, middle of its length): bark round the back, two riven faces, both ends
+    sawn. span is the share of the round it keeps, in radians; TAU for a whole log."""
+    R_ = Round(V(c) - V(axis).normalized() * length / 2, axis)
+    rnd = R("wood", key, round(R_.c.x, 3), round(R_.c.y, 3))
+    whole = span >= TAU - 0.01
+    n = 11 if whole else max(3, int(span / 0.42))
+    tone = rnd.uniform(0.3, 0.6) if tone is None else tone
+    angs = [a0 + span * i / n for i in range(n + (0 if whole else 1))]
+    lumps = [r * rnd.uniform(0.9, 1.1) for _ in angs]
+    # where the riven faces meet, a little inside the pith
+    core = (0.0, 0.0) if whole else (a0 + span / 2, -r * 0.12 if span > 2 else r * 0.02)
+    ends = [-rnd.uniform(0, 0.012), length + rnd.uniform(0, 0.012)]
+    ring = [[R_.at(t, a, q) for a, q in zip(angs, lumps)] for t in ends]
+    pith = [R_.at(t, core[0], core[1]) for t in ends]
+    m = len(angs)
+    for k in range(m if whole else m - 1):
+        j = (k + 1) % m
+        quad(b, [ring[0][k], ring[0][j], ring[1][j], ring[1][k]], "beam", [R_.out(angs[k]), R_.out(angs[j]), R_.out(angs[j]), R_.out(angs[k])],
+             tone=tone - 0.12, grime=0.8 if k % 2 else 1.0)
+    if not whole:
+        for k, way in ((0, -1), (m - 1, 1)):
+            want = V(R_.axis).cross(R_.out(angs[k])) * way
+            mid = [(ring[i][k] + pith[i]) / 2 + want * rnd.uniform(-0.006, 0.006) for i in (0, 1)]
+            for p, q in ((pith, mid), (mid, [ring[0][k], ring[1][k]])):
+                quad(b, [p[0], q[0], q[1], p[1]], "plank", tone=tone + 0.22, grime=0.95, want=want)
+    for i, way in ((0, -1), (1, 1)):
+        outer = ring[i] if whole else ring[i] + [pith[i]]
+        cen = sum(outer, V((0, 0, 0))) / len(outer)
+        inner = [cen.lerp(p, 0.55) + R_.axis * way * 0.002 for p in outer]
+        for k in range(len(outer)):
+            j = (k + 1) % len(outer)
+            quad(b, [outer[k], outer[j], inner[j], inner[k]], "plank", tone=tone + 0.2, grime=[0.45, 0.45, 1.0, 1.0], want=R_.axis * way)
+            quad(b, [inner[k], inner[j], cen + R_.axis * way * 0.003], "plank", tone=tone + 0.16, grime=[1.0, 1.0, 0.55], want=R_.axis * way)
+
+
+def woodpile(b):
+    ROW = 0.148
+    if b.lod == 0:
+        i = 0
+        for row in range(7):
+            x = -1.36 + (row % 2) * 0.09
+            while x < 1.36:
+                rnd = R("billet", i)
+                r = rnd.uniform(0.085, 0.108)
+                kind = rnd.random()
+                span = TAU if kind < 0.16 else (math.pi if kind < 0.55 else math.pi / 2)
+                if span == TAU:
+                    r *= 0.82
+                y = 0.085 + row * ROW + rnd.uniform(-0.01, 0.01)
+                a0 = rnd.uniform(0, TAU)
+                # sit the billet so that its middle, not its pith, is at (x, y)
+                off = 0.0 if span == TAU else r * (0.42 if span == math.pi else 0.6)
+                am = a0 + span / 2
+                # with the axis along +z, angle a points to (cos a, sin a)
+                split_wood(b, (x - math.cos(am) * off + rnd.uniform(-0.01, 0.01), y - math.sin(am) * off, rnd.uniform(-0.03, 0.03)),
+                           (0, 0, 1), r if span == TAU else r * (1.2 if span == math.pi else 1.5), 0.54 + rnd.uniform(-0.03, 0.05), a0, span, key=i)
+                x += 0.181 + rnd.uniform(-0.008, 0.02)
+                i += 1
+        for s in (-1, 1):  # two rails under it, off the wet ground
+            bar(b, (-1.45, 0.012, s * 0.17), (1.45, 0.012, s * 0.17), 0.09, 0.06, "beam", 0.012, segs=4, adze=0.006, tone=0.25, grime=0.7)
+    else:
+        tavern.block(b, (-1.44, 0.015, -0.28), (1.44, 1.06, 0.28), "beam", 0.0, tone=0.3, grime=0.6)
+        if b.lod == 1:
+            for i in range(36):
+                rnd = R("end", i)
+                x, y = -1.27 + (i % 9) * 0.315 + (i // 9 % 2) * 0.06, 0.16 + (i // 9) * 0.255
+                for z in (0.29, -0.29):
+                    pts = [(x + sx * rnd.uniform(0.07, 0.17), y + sy * rnd.uniform(0.06, 0.14), z) for sx, sy in ((-1, -0.7), (0.6, -1), (1, 0.6), (-0.5, 1))]
+                    quad(b, pts, "plank", tone=rnd.uniform(0.45, 0.75), grime=0.9, want=(0, 0, z))
+    fine = b.lod == 0
+    if b.lod < 2:
+        for x in (-1.5, 1.5):
+            for z in (-0.26, 0.26):
+                bar(b, (x, -0.6, z), (x, 1.32 + (z < 0) * 0.16, z), 0.085, 0.085, "beam", 0.022 if fine else 0.0, up=(0, 0, 1),
+                    segs=4 if fine else 1, adze=0.008 if fine else 0, ends=(False, True), tone=0.3)
+    # a little shingled lid, falling to the front
+    a, c = V((0, 1.56, -0.42)), V((0, 1.30, 0.46))
+    slope = (c - a).normalized()
+    up = slope.cross(V((-1, 0, 0))).normalized()
+    if up.y < 0:
+        up = -up
+    if not fine:
+        for lift, way in ((0.035, 1), (-0.02, -1)):
+            quad(b, [a + V((-1.64, 0, 0)) + up * lift, a + V((1.64, 0, 0)) + up * lift, c + V((1.64, 0, 0)) + up * lift,
+                     c + V((-1.64, 0, 0)) + up * lift], "shingle", tone=0.4, moss=0.3, want=up * way)
+        return
+    for x in (-1.5, 1.5):
+        bar(b, (x, 1.47, -0.34), (x, 1.26, 0.38), 0.06, 0.06, "beam", 0.008)
+    for z, y in ((-0.3, 1.475), (0.3, 1.29)):
+        bar(b, (-1.6, y, z), (1.6, y - 0.008, z), 0.06, 0.045, "beam", 0.008, segs=5, tone=0.35)
+    length = (c - a).length
+    for course in range(4):
+        x = -1.64
+        i = 0
+        while x < 1.62:
+            rnd = R("shg", course, i)
+            w = min(rnd.uniform(0.13, 0.21), 1.64 - x)
+            d0 = course * length / 4.4
+            d1 = d0 + length / 4.4 + 0.085 + rnd.uniform(-0.025, 0.025)
+            sag = -0.022 * math.sin(math.pi * (x + 1.64) / 3.28)
+            p0 = a + slope * d0 + up * (0.022 + sag + 0.001 * (i % 2)) + V((x + w / 2, 0, 0))
+            p1 = a + slope * min(d1, length + 0.03) + up * (0.042 + sag + rnd.uniform(-0.004, 0.006)) + V((x + w / 2, 0, 0))
+            bar(b, p0, p1, w - 0.008, 0.014, "boards", 0.003, up=up, tone=rnd.uniform(0.2, 0.55), ends=(course == 0, True))
+            x += w
+            i += 1
+
+
+def chopping(b):
+    fine = b.lod == 0
+    n = 32 if fine else 10
+    seed = V((3.1, 7.7, 1.2))
+    levels = [(-0.05, 1.30), (0.02, 1.18), (0.09, 1.08), (0.22, 1.02), (0.37, 1.0), (0.485, 0.99), (0.5, 0.955)]
+    if not fine:
+        levels = [levels[0], levels[2], levels[5], levels[6]]
+
+    def at(y, q, k):
+        a = TAU * k / n
+        bark = noise.noise(V((math.cos(a) * 3, y * 2, math.sin(a) * 3)) + seed) * 0.11 + (0.035 if k % 3 else -0.02) * fine
+        root = max(0.0, math.sin(a * 3 + 1.0)) ** 2 * 0.22 * max(0.0, 1 - max(y, 0) / 0.14)
+        return V((math.cos(a) * 0.27 * (q + bark + root), y, math.sin(a) * 0.27 * (q + bark + root)))
+
+    rings = [[at(y, q, k) for k in range(n)] for y, q in levels]
+    skin(b, rings, "beam", lambda i, k, p: (p.x, 0.2 if i == len(levels) - 1 else 0, p.z), tone=0.3, grime=lambda i, k: 0.62 if k % 3 == 0 else 1.0)
+    top = rings[-1]
+    cen = V((0.02, 0.492, -0.015))
+    shells = [1.0, 0.86, 0.55, 0.2] if fine else [1.0]
+    disc_ = [[cen.lerp(p, q) + V((0, noise.noise(p * 14 * q) * 0.006 - 0.008 * (1 - q), 0)) if q < 1 else p for p in top] for q in shells]
+    shade = (0.55, 1.0, 0.82, 0.95)
+    for i in range(len(shells) - 1):
+        for k in range(n):
+            j = (k + 1) % n
+            quad(b, [disc_[i][k], disc_[i][j], disc_[i + 1][j], disc_[i + 1][k]], "plank", tone=0.42 + 0.07 * (i % 2),
+                 grime=[shade[i], shade[i], shade[i + 1], shade[i + 1]], want=(0, 1, 0))
+    for k in range(n):
+        quad(b, [disc_[-1][k], disc_[-1][(k + 1) % n], cen - V((0, 0.008, 0))], "plank", tone=0.35, grime=0.7, want=(0, 1, 0))
+    if fine:  # old cuts in the top
+        for i in range(16):
+            rnd = R("cut", i)
+            p = V((rnd.uniform(-0.17, 0.17), 0.5, rnd.uniform(-0.17, 0.17)))
+            d = V((math.cos(rnd.uniform(-0.5, 0.5)), 0, rnd.uniform(-0.45, 0.45))) * rnd.uniform(0.03, 0.08)
+            side = V((-d.z, 0, d.x)).normalized() * 0.0035
+            quad(b, [p - d, p - side, p + d, p + side], "plank", tone=0.2, grime=0.35, want=(0, 1, 0))
+    # the axe, its bit sunk in the block
+    tube(b, [(0.015, 0.565, 0.0), (0.09, 0.65, 0.012), (0.22, 0.745, 0.03), (0.35, 0.835, 0.045), (0.45, 0.915, 0.058), (0.485, 0.955, 0.063)],
+         [0.019, 0.017, 0.016, 0.017, 0.021, 0.024], 10 if fine else 5, "plank", squash=0.75, tone=0.5)
+    head = [(-0.11, 0.462), (-0.02, 0.458), (0.062, 0.475), (0.05, 0.525), (0.055, 0.575), (0.02, 0.615), (-0.028, 0.585), (-0.05, 0.55), (-0.105, 0.54),
+            (-0.118, 0.50)]
+    thick = lambda y: 0.003 + 0.022 * min(max((y - 0.47) / 0.09, 0), 1)
+    for s in (-1, 1):
+        quad(b, [(x, y, s * thick(y)) for x, y in head], "iron", tone=0.55, want=(0, 0, s))
+    for i in range(len(head)):
+        (x0, y0), (x1, y1) = head[i], head[(i + 1) % len(head)]
+        quad(b, [(x0, y0, -thick(y0)), (x1, y1, -thick(y1)), (x1, y1, thick(y1)), (x0, y0, thick(y0))], "iron", tone=0.75 if y0 < 0.48 else 0.45,
+             want=(y1 - y0, x0 - x1, 0) if (y0 + y1) else (0, 1, 0))
+    rnd = R("chips")
+    for i in range(9 if fine else 4):
+        a = i * TAU / 9 + rnd.uniform(-0.25, 0.25)
+        d = rnd.uniform(0.5, 0.78)
+        span = math.pi / 2 if rnd.random() < 0.65 else math.pi
+        yaw = rnd.uniform(0, TAU)
+        r = 0.105
+        roll_ = rnd.choice((0.0, math.pi / 2, math.pi))
+        # lying on a riven face
+        lift = 0.004 if roll_ == 0 and span <= math.pi else (r if roll_ == math.pi else r * 0.6)
+        split_wood(b, (math.cos(a) * d, lift, math.sin(a) * d), (math.sin(yaw), 0, math.cos(yaw)), r, rnd.uniform(0.34, 0.42),
+                   0.0 if True else roll_, span, key=i) if fine else bar(b, (math.cos(a) * d - 0.18 * math.sin(yaw), 0.05, math.sin(a) * d - 0.18 * math.cos(yaw)),
+                   (math.cos(a) * d + 0.18 * math.sin(yaw), 0.05, math.sin(a) * d + 0.18 * math.cos(yaw)), 0.12, 0.09, "beam", 0.0, tone=0.4)
+    if fine:
+        for i in range(60):
+            rnd = R("sliver", i)
+            a, q = rnd.uniform(0, TAU), rnd.uniform(0.3, 0.75)
+            p = V((math.cos(a) * q, 0.004 + rnd.uniform(0, 0.008), math.sin(a) * q))
+            d = V((rnd.uniform(-1, 1), 0, rnd.uniform(-1, 1))).normalized() * rnd.uniform(0.02, 0.07)
+            side = V((-d.z, 0, d.x)).normalized() * rnd.uniform(0.006, 0.014)
+            quad(b, [p - d, p - side, p + d, p + side], "plank", tone=rnd.uniform(0.4, 0.9), want=(0, 1, 0))
+    b.col_box(-0.27, 0.27, 0, 0.5, -0.27, 0.27)
+
+
+def trough(b):
+    fine = b.lod == 0
+    # the section, round the outside then back through the hollow (z, y)
+    outline = [(-0.25, 0.525), (-0.305, 0.50), (-0.325, 0.36), (-0.265, 0.21), (-0.16, 0.125), (0.0, 0.10), (0.16, 0.125), (0.265, 0.21), (0.325, 0.36),
+               (0.305, 0.50), (0.25, 0.525), (0.215, 0.50), (0.19, 0.36), (0.12, 0.285), (0.0, 0.262), (-0.12, 0.285), (-0.19, 0.36), (-0.215, 0.50)]
+    if not fine:
+        outline = [outline[i] for i in (1, 3, 5, 7, 9, 11, 14, 17)]
+    m = len(outline)
+    area = sum(outline[i][0] * outline[(i + 1) % m][1] - outline[(i + 1) % m][0] * outline[i][1] for i in range(m))
+    way = 1 if area > 0 else -1
+    norm = []
+    for k in range(m):
+        dz, dy = outline[(k + 1) % m][0] - outline[k - 1][0], outline[(k + 1) % m][1] - outline[k - 1][1]
+        norm.append(V((0, -dz * way, dy * way)).normalized())
+    n = 12 if fine else 2
+
+    def at(i, k):
+        x = -0.99 + 1.98 * i / n
+        z, y = outline[k]
+        rough = noise.noise(V((x * 3.1, k * 0.7, 4.0))) * (0.02 if k < 11 else 0.006) if fine else 0
+        return V((x, y + 0.02 + rough * 0.5 - 0.008 * math.sin(math.pi * i / n), z * (1 + rough * 2)))
+
+    rings = [[at(i, k) for k in range(m)] for i in range(n + 1)]
+    wet = lambda i, k: 0.55 if k >= (11 if fine else 5) else (0.75 if fine and 3 <= k <= 7 else 1.0)
+    skin(b, rings, "beam", lambda i, k, p: norm[k], tone=0.5, grime=wet, moss=0.07, uv=None)
+    # the ends: solid blocks left when it was hollowed, sawn across
+    block_ = [(-0.305, 0.50), (-0.325, 0.36), (-0.265, 0.21), (-0.16, 0.125), (0.0, 0.10), (0.16, 0.125), (0.265, 0.21), (0.325, 0.36), (0.305, 0.50), (0.25, 0.53),
+              (-0.25, 0.53)]
+    for s in (-1, 1):
+        inner = [V((s * 0.93, y + 0.022, z * 1.015)) for z, y in block_]
+        outer = [V((s * 1.075, y + 0.022 + (0.0 if y < 0.4 else -0.006), z * 0.985)) for z, y in block_]
+        for k in range(len(block_)):
+            j = (k + 1) % len(block_)
+            z, y = block_[k]
+            quad(b, [inner[k], inner[j], outer[j], outer[k]], "beam", tone=0.45, want=(0, y - 0.33, z), moss=0.05)
+        cen = V((s * 1.077, 0.33, 0))
+        mid = [cen.lerp(p, 0.55) + V((s * 0.002, 0, 0)) for p in outer]
+        for k in range(len(block_)):
+            j = (k + 1) % len(block_)
+            quad(b, [outer[k], outer[j], mid[j], mid[k]], "plank", tone=0.35, grime=[0.6, 0.6, 1.0, 1.0], want=(s, 0, 0))
+            quad(b, [mid[k], mid[j], cen], "plank", tone=0.3, grime=[1.0, 1.0, 0.6], want=(s, 0, 0))
+        quad(b, inner, "beam", tone=0.3, grime=0.55, want=(-s, 0, 0))
+    quad(b, [(-0.93, 0.455, -0.205), (-0.93, 0.455, 0.205), (0.93, 0.455, 0.205), (0.93, 0.455, -0.205)], "painted",
+         uv=[in_rect(WATER, 0, 0), in_rect(WATER, 0, 1), in_rect(WATER, 1, 1), in_rect(WATER, 1, 0)], tone=0.4, grime=0.9, want=(0, 1, 0))
+    for x in (-0.65, 0.65):
+        bar(b, (x, 0.06, -0.38), (x + 0.03, 0.06, 0.38), 0.18, 0.15, "beam", 0.03 if fine else 0.0, segs=3 if fine else 1, adze=0.006 if fine else 0,
+            tone=0.3, moss=0.0) if False else bar(b, (x, 0.055, -0.38), (x + 0.03, 0.055, 0.38), 0.18, 0.15, "beam", 0.03 if fine else 0.0,
+                                               segs=3 if fine else 1, adze=0.006 if fine else 0, tone=0.3)
+    b.col_box(-1.075, 1.075, 0, 0.56, -0.33, 0.33)
+
+
+# ------------------------------------------------------------------ benches and table
+
+
+def bench_kit(b):
+    lod, b.lod = b.lod, min(b.lod, 1)
+    bits.bench(b, 0, 0, 1.6)
+    b.lod = lod
+    b.col_box(-0.8, 0.8, 0, 0.5, -0.16, 0.16)
+
+
+def table(b):
+    fine = b.lod == 0
+    top = 0.782
+    z = -0.42
+    for i, part in enumerate((0.29, 0.31, 0.24) if fine else (0.84,)):
+        rnd = R("tboard", i)
+        bar(b, (-0.95 - rnd.uniform(0, 0.04), top - 0.028, z + part / 2), (0.95 + rnd.uniform(0, 0.04), top - 0.028, z + part / 2), part - (0.006 if fine else 0),
+            0.056, "plank", 0.01 if fine else 0.0, segs=12 if fine else 1, adze=0.002 if fine else 0, tone=rnd.uniform(0.32, 0.55))
+        z += part
+    for x in (-0.7, 0.7):
+        bar(b, (x, 0.69, -0.36), (x, 0.69, 0.36), 0.1, 0.07, "beam", 0.014 if fine else 0, segs=2, tone=0.35)
+        for s in (-1, 1):
+            bar(b, (x * 1.02, 0.70, s * 0.2), (x * 1.1, -0.03, s * 0.35), 0.075, 0.07, "beam", 0.016 if fine else 0, up=(1, 0, 0),
+                segs=3 if fine else 1, adze=0.005 if fine else 0, ends=(False, False), tone=0.32)
+        if fine:
+            bar(b, (x * 1.065, 0.27, -0.29), (x * 1.065, 0.27, 0.29), 0.06, 0.07, "beam", 0.01, tone=0.35)
+            for s in (-1, 1):
+                tube(b, [(x, top - 0.02, s * 0.12), (x, top + 0.002, s * 0.12)], [0.014, 0.012], 8, "beam", tone=0.2, caps=(False, True))
+    if b.lod < 2:
+        bar(b, (-0.8, 0.27, 0), (0.8, 0.27, 0), 0.055, 0.09, "beam", 0.012 if fine else 0, segs=4 if fine else 1, tone=0.35)
+    lod, b.lod = b.lod, min(b.lod, 1)
+    for s in (-1, 1):
+        bits.bench(b, 0.02 * s, s * 0.72, 1.75)
+    b.lod = lod
+    b.col_box(-0.975, 0.975, 0, 0.8, -0.43, 0.43)
+    for s in (-1, 1):
+        b.col_box(-0.875, 0.875, 0, 0.5, s * 0.72 - 0.15, s * 0.72 + 0.15)
+    if b.lod:
+        lathe(b, (0.08, top, -0.02), [(0.07, 0), (0.1, 0.1), (0.04, 0.22), (0.05, 0.28)], 6, "pot", tone=0.5)
+        return
+    for i, (x, z) in enumerate(((-0.62, -0.22), (-0.18, 0.26), (0.35, -0.25), (0.70, 0.18))):
+        pot_(b, x, top, z, 70 * i + 30, 1.0, "mug")
+    pot_(b, 0.08, top, -0.04, 200, 1.05, "jug")
+    tavern.trencher(b, -0.42, top, 0.03, 10)
+    blob(b, (-0.43, top + 0.062, 0.02), 0.09, 0.052, 0.082, "food", 16, 9, 0.06, flat=0.6, patch="crust", power=0.85, freq=16)
+    tavern.trencher(b, 0.45, top, 0.12, -14, square=True)
+    tavern.cheese(b, 0.47, top + 0.023, 0.12, 40, 0.065, 0.05, 1.7)
+    knife_(b, 0.3, top, 0.2, 0.3)
+    pot_(b, -0.75, top, 0.2, 0, 0.85, "bowl")
+    apple(b, 0.55, top, -0.1)
+    apple(b, 0.63, top, -0.04, 0.035)
+
+
+# ------------------------------------------------------------------ hay, straw and muck
+
+
+def wisps(b, count, where, length=0.14, width=0.006, tone=(0.2, 0.9), key="w"):
+    """Loose stalks, one face each. where(rnd) -> (root, way out, way they hang)."""
+    for i in range(count):
+        rnd = R(key, i)
+        p, out, hang = where(rnd)
+        d = (V(hang) + V((rnd.uniform(-0.5, 0.5), rnd.uniform(-0.4, 0.4), rnd.uniform(-0.5, 0.5)))).normalized()
+        d = (d + V(out) * rnd.uniform(0.15, 0.6)).normalized() * length * rnd.uniform(0.5, 1.4)
+        side = d.cross(V(out))
+        if side.length < 1e-6:
+            side = d.orthogonal()
+        side.normalize()
+        quad(b, [p - side * width, p + side * width, p + d], "straw", tone=rnd.uniform(*tone), grime=rnd.uniform(0.75, 1.0), want=out)
+
+
+def haystack(b):
+    prof = [(1.34, -0.1), (1.48, 0.06), (1.52, 0.24), (1.38, 0.46), (1.37, 0.8), (1.22, 1.05), (1.10, 1.25), (1.08, 1.5), (0.90, 1.8), (0.76, 2.1), (0.70, 2.3),
+            (0.50, 2.62), (0.34, 2.86), (0.14, 3.14), (0.05, 3.2)]
+    if b.lod:
+        prof = [(1.36, -0.1), (1.50, 0.25), (1.15, 1.25), (0.68, 2.25), (0.12, 3.18)] if b.lod == 1 else [(1.42, -0.1), (1.45, 0.35), (0.72, 2.2), (0.12, 3.18)]
+
+    def radius(y):
+        for (r0, h0), (r1, h1) in zip(prof, prof[1:]):
+            if y <= h1:
+                return r0 + (r1 - r0) * min(max((y - h0) / max(h1 - h0, 1e-5), 0), 1)
+        return prof[-1][0]
+
+    if b.lod:
+        n = 11 if b.lod == 1 else 7
+        rings = [loop((0, y, 0), r, n) for r, y in prof]
+        skin(b, rings, "straw", lambda i, k, p: (p.x, 0.4, p.z), tone=0.3, grime=0.85)
+        quad(b, rings[-1], "straw", tone=0.3, want=(0, 1, 0))
+        tube(b, [(0, 3.0, 0), (0.03, 3.42, 0.01)], [0.06, 0.04], 4 if b.lod == 1 else 3, "beam", tone=0.3, caps=(False, True))
+    else:
+        n, rows = 36, 30
+        rings, under = [], {}
+        for i in range(rows + 1):
+            y = -0.1 + 3.3 * i / rows
+            ring = []
+            for k in range(n):
+                a = TAU * k / n
+                c, s = math.cos(a), math.sin(a)
+                r = radius(y)
+                nz = noise.noise(V((c * 2.2, y * 1.7, s * 2.2))) * 0.11 + noise.noise(V((c * 6, y * 5, s * 6))) * 0.05
+                # forkfuls settle in layers, each overhanging the next
+                layer = (y * 3.3 + noise.noise(V((c * 1.3, 3.0, s * 1.3))) * 1.4) % 1.0
+                q = r * (1 + nz) + (0.085 * (1 - layer) ** 2 - 0.035) * min(r * 1.4, 1.0)
+                under[(i, k)] = 0.55 + 0.45 * min(layer * 2.5, 1.0)
+                ring.append(V((c * q, y, s * q)))
+            rings.append(ring)
+        skin(b, rings, "straw", lambda i, k, p: (p.x, 0.35, p.z), tone=lambda i, k: 0.3 + noise.noise(V((i * 0.31, k * 0.29, 0.5))) * 0.35,
+             grime=lambda i, k: under[(i, k)])
+        quad(b, rings[-1], "straw", tone=0.3, want=(0, 1, 0))
+
+        def on(rnd):
+            i, k = rnd.randrange(2, rows), rnd.randrange(n)
+            p = rings[i][k].lerp(rings[i][(k + 1) % n], rnd.random()).lerp(rings[i - 1][k], rnd.random() * 0.6)
+            out = V((p.x, 0.3, p.z)).normalized()
+            return p + out * 0.008, out, (0, -1, 0)
+
+        wisps(b, 1500, on, 0.2, 0.0065, (0.15, 0.85), "hay")
+
+        def foot(rnd):
+            a, q = rnd.uniform(0, TAU), rnd.uniform(1.42, 1.85)
+            return V((math.cos(a) * q, rnd.uniform(0.008, 0.03), math.sin(a) * q)), V((0, 1, 0)), (math.cos(a) * 0.3, 0, math.sin(a) * 0.3)
+
+        wisps(b, 260, foot, 0.17, 0.005, (0.2, 0.8), "hayfoot")
+        pole(b, [(0, 2.9, 0), (0.02, 3.18, 0.0), (0.035, 3.42, 0.01)], 0.05, 10, tone=0.35, caps=(False, True))
+        # a straw rope round the neck, and two thrown over with stones to hold the top
+        for y, r in ((2.66, radius(2.66) * 1.06), (2.74, radius(2.74) * 1.04)):
+            tube(b, [p + V((0, math.sin(k * 1.7) * 0.012, 0)) for k, p in enumerate(loop((0, y, 0), r, 24) + [V((r, y, 0))])], 0.02, 6, "straw", tone=0.15,
+                 caps=(False, False))
+        for a in (0.5, 0.5 + math.pi):
+            pts = [(math.cos(a) * (radius(y) + 0.07), y, math.sin(a) * (radius(y) + 0.07)) for y in (2.68, 2.4, 2.1, 1.8, 1.55, 1.38)]
+            tube(b, pts, 0.014, 6, "straw", tone=0.15, caps=(False, True))
+            e = V(pts[-1])
+            blob(b, e - V((0, 0.07, 0)), 0.085, 0.075, 0.085, "rubble", 10, 7, 0.22, freq=12, tone=0.4)
+    b.col_box(-1.3, 1.3, 0, 1.8, -0.7, 0.7)
+    b.col_box(-0.7, 0.7, 0, 1.8, -1.3, 1.3)
+
+
+def heap(b, c, rx, ry, rz, mat, n, m, rough, tone, grime, seed=0.0, flat=0.8):
+    """A lumpy mound with its foot at c.y."""
+    c = V(c)
+    rings = []
+    for i in range(m + 1):
+        e = -0.25 + (math.pi / 2 + 0.25) * i / m
+        ring = []
+        for k in range(n):
+            a = TAU * k / n
+            d = V((math.cos(a) * math.cos(e), math.sin(e), math.sin(a) * math.cos(e)))
+            q = 1 + noise.noise(d * 2.3 + V((seed, 0, 0))) * rough + noise.noise(d * 6 + V((0, seed, 0))) * rough * 0.5
+            if i == m:
+                d, q = V((0, 1, 0)), 1.0
+            ring.append(c + V((d.x * rx * q, d.y * ry * q if d.y > 0 else d.y * ry * (1 - flat), d.z * rz * q)))
+        rings.append(ring)
+    skin(b, rings, mat, lambda i, k, p: (p.x - c.x, (p.y - c.y) * 2 + 0.1, p.z - c.z), tone=lambda i, k: tone + noise.noise(V((i * 0.8, k * 0.7, seed))) * 0.3,
+         grime=grime)
+    return rings
+
+
+def hayrack(b):
+    fine = b.lod == 0
+    for x in (-0.95, 0.95):
+        for s, z in ((-1, -0.42), (1, 0.42)):
+            bar(b, (x, -0.6, z * 0.8), (x, 1.35, z * 1.15), 0.085, 0.085, "beam", 0.022 if fine else 0.0, up=(0, 0, 1), segs=4 if fine else 1,
+                adze=0.008 if fine else 0, ends=(False, True), tone=0.32)
+        if fine:
+            bar(b, (x, 0.50, -0.42), (x, 0.50, 0.42), 0.06, 0.07, "beam", 0.012, tone=0.3)
+    for z in (-0.49, 0.49):
+        pole(b, [(-1.1, 1.28, z), (0, 1.262, z), (1.1, 1.27, z)], 0.04, 10 if fine else 4, tone=0.55)
+    pole(b, [(-1.05, 0.50, 0), (0, 0.49, 0), (1.05, 0.50, 0)], 0.045, 10 if fine else 4, tone=0.5)
+    n = 11 if fine else 4
+    for i in range(n):
+        x = -0.92 + 1.84 * i / (n - 1)
+        for z in (-0.47, 0.47):
+            rnd = R("slat", i, z > 0)
+            pole(b, [(x, 0.5, 0), (x + rnd.uniform(-0.03, 0.03), 1.33 + rnd.uniform(-0.02, 0.05), z)], 0.017, 6 if fine else 3, tone=rnd.uniform(0.4, 0.7))
+    waist = lambda y: min(max((y - 0.45) / 0.85, 0.12), 1.0)
+    rings = []
+    n2, m2 = (28, 10) if fine else (8, 3)
+    for i in range(m2 + 1):
+        f = i / m2
+        y = 0.62 + 0.9 * f
+        dome = math.sqrt(max(1 - max(0.0, (y - 1.2) / 0.34) ** 2, 0.004))
+        ring = []
+        for k in range(n2):
+            a = TAU * k / n2
+            c, sn = math.cos(a), math.sin(a)
+            q = 1 + noise.noise(V((c * 2.5, y * 4, sn * 2.5))) * 0.22 + noise.noise(V((c * 6, y * 9, sn * 6))) * 0.12
+            ring.append(V((c * (0.72 + 0.22 * waist(y)) * dome * q, y + noise.noise(V((c * 4, sn * 4, f))) * 0.07 * f * (i < m2), sn * 0.42 * waist(y) * dome * q)))
+        rings.append(ring)
+    skin(b, rings, "straw", lambda i, k, p: (p.x, (p.y - 1.0) * 2, p.z), tone=lambda i, k: 0.4 + noise.noise(V((i * 0.6, k * 0.5, 9.0))) * 0.35, grime=0.9)
+    if fine:
+        def on(rnd):
+            i, k = rnd.randrange(1, 11), rnd.randrange(28)
+            p = rings[i][k].lerp(rings[i][(k + 1) % 28], rnd.random()).lerp(rings[i - 1][k], rnd.random())
+            out = (p - V((0, 1.0, 0))).normalized()
+            return p, out, (out.x, -0.4, out.z)
+
+        wisps(b, 420, on, 0.18, 0.006, (0.2, 0.9), "rack")
+
+        def under(rnd):
+            x = rnd.uniform(-0.8, 0.8)
+            s = rnd.choice((-1, 1))
+            y = rnd.uniform(0.62, 1.1)
+            return V((x, y, s * (y - 0.5) / 0.83 * 0.44)), V((0, 0, s)), (0, -1, 0)
+
+        wisps(b, 90, under, 0.17, 0.005, (0.2, 0.8), "rackunder")
+
+        def ground(rnd):
+            return V((rnd.uniform(-0.7, 0.9), rnd.uniform(0.008, 0.03), rnd.uniform(-0.2, 0.65))), V((0, 1, 0)), (0.3, 0, 0.3)
+
+        wisps(b, 200, ground, 0.17, 0.005, (0.2, 0.8), "spilt")
+    b.col_box(-1.075, 1.075, 0, 1.4, -0.5, 0.5)
+
+
+def skep(b, x, y, key):
+    """A bee skep: coils of straw rope bound with bramble, a slot to come and go by."""
+    rnd = R("skep", key)
+    n = 24 if b.lod == 0 else 8
+    s = rnd.uniform(0.94, 1.05)
+    shape = [(0.205, 0.0), (0.222, 0.07), (0.218, 0.15), (0.198, 0.23), (0.165, 0.31), (0.11, 0.385), (0.04, 0.425)]
+    if b.lod:
+        rings = [loop((x, y + h * s, 0), r * s, n) for r, h in (shape[0], shape[2], shape[4], shape[6])]
+        skin(b, rings, "straw", lambda i, k, p: (p.x - x, 0.3, p.z), tone=0.3)
+        return
+
+    def radius(h):
+        for (r0, h0), (r1, h1) in zip(shape, shape[1:]):
+            if h <= h1:
+                return r0 + (r1 - r0) * (h - h0) / (h1 - h0)
+        return shape[-1][0]
+
+    coils = 12
+    ch = 0.43 / coils
+    for j in range(coils):
+        tn = 0.3 + rnd.uniform(-0.1, 0.14)
+        rings = [loop((x, y + (j + f) * ch * s, 0), (radius((j + f) * ch) + d) * s, n) for f, d in ((0.0, -0.007), (0.5, 0.004), (1.0, -0.007))]
+        skin(b, rings, "straw", lambda i, k, p: (p.x - x, 0.2, p.z), tone=tn, grime=lambda i, k, j=j: (0.4, 0.7 if (k + j) % 3 == 0 else 1.0, 0.4)[i])
+    quad(b, loop((x, y + 0.43 * s, 0), radius(0.43) * s - 0.006, n), "straw", tone=0.2, want=(0, 1, 0))
+    blob(b, (x, y + 0.43 * s, 0), 0.04, 0.028, 0.04, "straw", 10, 6, 0.15, tone=0.2, freq=30)
+    z = 0.224 * s
+    mouth = [(x - 0.045, y + 0.012, z + 0.002), (x + 0.045, y + 0.012, z + 0.002), (x + 0.035, y + 0.038, z + 0.004), (x, y + 0.048, z + 0.004),
+             (x - 0.035, y + 0.038, z + 0.004)]
+    quad(b, mouth, "coal", tone=0.0, grime=0.25, want=(0, 0, 1))
+
+
+def beehives(b):
+    if b.lod == 2:
+        tavern.block(b, (-0.9, 0.45, -0.28), (0.9, 0.57, 0.28), "plank", 0.0, tone=0.4)
+        for x in (-0.52, 0.02, 0.55):
+            tube(b, [(x, 0.57, 0), (x, 0.99, 0)], [0.22, 0.04], 3, "straw", tone=0.2, caps=(False, False))
+        for lift, way in ((0.02, 1), (-0.02, -1)):
+            quad(b, [(-1.02, 1.6 + lift, -0.45), (1.02, 1.6 + lift, -0.45), (1.02, 1.24 + lift, 0.48), (-1.02, 1.24 + lift, 0.48)], "thatch",
+                 tone=0.45, want=(0, way, way * 0.4))
+        return
+    fine = b.lod == 0
+    for i in range(3 if fine else 1):
+        w = 0.56 / (3 if fine else 1)
+        z = -0.28 + w * (i + 0.5)
+        bar(b, (-0.92, 0.548, z), (0.92, 0.55, z), w - 0.008 * fine, 0.05, "plank", 0.008 if fine else 0.0, segs=8 if fine else 1,
+            adze=0.002 if fine else 0, tone=R("hb", i).uniform(0.3, 0.55))
+    for x in (-0.82, 0.82):
+        for z in (-0.27, 0.27):
+            bar(b, (x, -0.5, z), (x, 1.45 if z < 0 else 1.22, z), 0.075, 0.075, "beam", 0.018 if fine else 0.0, up=(0, 0, 1), segs=4 if fine else 1,
+                adze=0.006 if fine else 0, ends=(False, True), tone=0.3)
+        bar(b, (x, 0.49, -0.3), (x, 0.49, 0.3), 0.06, 0.07, "beam", 0.01 if fine else 0.0, tone=0.3)
+    for i, x in enumerate((-0.52, 0.02, 0.55)):
+        skep(b, x, 0.574, i)
+    # a little roof of thatch
+    a, c = V((0, 1.55, -0.45)), V((0, 1.20, 0.48))
+    n = 16 if fine else 2
+    rings = []
+    for i in range(n + 1):
+        x = -1.02 + 2.04 * i / n
+        sag = -0.02 * math.sin(math.pi * i / n)
+        rag = noise.noise(V((i * 0.9, 1.0, 0))) * 0.05 if fine else 0
+        jag = noise.noise(V((i * 2.3, 4.0, 0))) * 0.022 if fine else 0
+        rings.append([p + V((x, sag, 0)) for p in (
+            a, a + V((0, 0.10 + jag, 0.03)), a.lerp(c, 0.33) + V((0, 0.17 + jag, 0)), a.lerp(c, 0.66) + V((0, 0.17 - jag, 0)),
+            c + V((0, 0.10 + rag * 0.4, rag - 0.01)), c + V((0, 0.015 + rag * 0.4, rag + 0.015)), c + V((0, -0.03 + rag * 0.4, rag - 0.02)),
+            a.lerp(c, 0.5) + V((0, 0.0, 0)))])
+    skin(b, rings, "thatch", lambda i, k, p: p - V((p.x, 1.42, 0.0)), tone=0.6, moss=0.04, smooth=False,
+         uv=lambda i, k: ((-1.02 + 2.04 * i / n) / 1.1, (0, 0.1, 0.45, 0.8, 1.12, 1.2, 1.26, 1.6, 2.2)[k] / 1.1),
+         grime=lambda i, k: 0.5 if k >= 6 else 1.0)
+    for i, way in ((0, -1), (n, 1)):
+        quad(b, rings[i], "thatch", tone=0.35, grime=0.75, want=(way, 0, 0))
+    if fine:
+        def eave(rnd):
+            front = rnd.random() < 0.7
+            p = (c if front else a) + V((rnd.uniform(-1, 1), rnd.uniform(0.0, 0.05), 0.0 if front else 0.0))
+            out = V((0, 0.5, 1 if front else -1)).normalized()
+            return p, out, (0, -0.7, 0.5 if front else -0.5)
+
+        for i in range(260):
+            rnd = R("hstraw", i)
+            p, out, hang = eave(rnd)
+            d = (V(hang) + V((rnd.uniform(-0.3, 0.3), rnd.uniform(-0.2, 0.2), 0))).normalized() * rnd.uniform(0.03, 0.12)
+            quad(b, [p - V((0.006, 0, 0)), p + V((0.006, 0, 0)), p + d], "thatch", tone=rnd.uniform(0.3, 0.8), want=out)
+    b.col_box(-0.875, 0.875, 0, 1.2, -0.31, 0.31)
+
+
+def midden(b):
+    """One trodden, forked-over heap of muck, straw and kitchen waste."""
+    fine = b.lod == 0
+    n, m = (36, 10) if fine else ((10, 3) if b.lod == 1 else (6, 1))
+    rings = heap(b, (0, 0.02, 0), 1.15, 0.55, 0.96, "daub", n, m, 0.24, 0.1, lambda i, k: 0.45 + 0.2 * noise.noise(V((i * 0.9, k * 0.8, 5.0))), 5.0, flat=0.6)
+    b.col_box(-0.95, 0.95, 0, 0.5, -0.8, 0.8)
+    if not fine:
+        return
+
+    def on(rnd):
+        i, k = rnd.randrange(0, m - 1), rnd.randrange(n)
+        p = rings[i][k].lerp(rings[i][(k + 1) % n], rnd.random()).lerp(rings[i + 1][k], rnd.random())
+        out = V((p.x, 0.9, p.z)).normalized()
+        return p + out * 0.015, out, out.orthogonal()
+
+    wisps(b, 700, on, 0.15, 0.0055, (0.05, 0.75), "muck")
+    for i in range(34):  # forkfuls and clods
+        rnd = R("clod", i)
+        p, out, _ = on(rnd)
+        q = rnd.uniform(0.035, 0.085)
+        blob(b, p, q * 1.2, q * 0.7, q, "daub", 8, 5, 0.25, tone=rnd.uniform(0.0, 0.3), grime=rnd.uniform(0.3, 0.7), freq=22,
+             yaw=rnd.uniform(0, TAU))
+    for i in range(22):  # peelings, stalks and leaves
+        rnd = R("waste", i)
+        p, out, _ = on(rnd)
+        kind = rnd.choice(("cabbage", "onion", "cabbage", "herb", "apple"))
+        u = out.orthogonal().normalized()
+        v = out.cross(u)
+        q = rnd.uniform(0.025, 0.06)
+        pts = [p + out * 0.008 + (u * math.cos(TAU * k / 6) + v * math.sin(TAU * k / 6) * 0.6) * q * rnd.uniform(0.6, 1.3) for k in range(6)]
+        quad(b, pts, "food", uv=[square_food(kind)[:2]] * 0 or uv_in(FOOD[kind], [(0.5 + math.cos(TAU * k / 6) * 0.4, 0.5 + math.sin(TAU * k / 6) * 0.4) for k in range(6)]),
+             tone=rnd.uniform(0.05, 0.4), grime=0.7, want=out)
+    for i in range(5):  # bones and a broken pot
+        rnd = R("bone", i)
+        p, out, _ = on(rnd)
+        d = out.orthogonal().normalized() * rnd.uniform(0.05, 0.09)
+        tube(b, [p - d, p - d * 0.6 + out * 0.012, p + d * 0.6 + out * 0.012, p + d], [0.017, 0.009, 0.009, 0.016], 6, "wax", tone=0.35)
+    for i in range(4):
+        rnd = R("sherd", i)
+        p, out, _ = on(rnd)
+        u = out.orthogonal().normalized()
+        v = out.cross(u)
+        quad(b, [p + out * 0.02 + u * 0.06, p + out * 0.035 + v * 0.045, p + out * 0.01 - u * 0.04], "pot", tone=0.5, want=out)
+    # the fork left standing in it
+    pole(b, [(0.55, 0.3, 0.2), (0.75, 0.68, 0.32), (0.95, 1.05, 0.43)], 0.018, 8, tone=0.5, mat="plank")
+    for s in (-1, 0, 1):
+        tube(b, [(0.56, 0.31, 0.21), (0.50 + s * 0.03, 0.2, 0.17 - s * 0.05), (0.45 + s * 0.05, 0.08, 0.15 - s * 0.08)], [0.009, 0.008, 0.004], 6, "iron", tone=0.4)
+
+
+# ------------------------------------------------------------------ washing, light and practice
+
+
+def laundry(b):
+    fine = b.lod == 0
+    for i, x in enumerate((-2.0, 2.0)):
+        lean = -0.05 if x < 0 else 0.06
+        pole(b, [(x, -0.6, 0), (x + lean * 0.4, 0.9, 0), (x + lean, 2.08, 0.01)], 0.052, 10 if fine else (4 if b.lod == 1 else 3), tone=0.35, caps=(False, True))
+        if fine:
+            pole(b, [(x + lean * 0.9, 1.86, 0.01), (x + lean - (0.14 if x < 0 else -0.14), 2.06, 0.02)], 0.026, 8, tone=0.35)
+        b.col_box(x - 0.07, x + 0.07, 0, 2.0, -0.07, 0.07)
+
+    def line(x):
+        return V((x, 1.95 - 0.22 * math.sin(math.pi * min(max((x + 2.0) / 4.0, 0), 1)), 0))
+
+    if b.lod < 2:
+        n = 24 if fine else 6
+        tube(b, [line(-2.03 + 4.06 * i / n) for i in range(n + 1)], 0.008, 5 if fine else 3, "straw", tone=0.2, caps=(False, False))
+        if fine:
+            for x in (-2.0, 2.0):
+                lashing(b, (x + (-0.05 if x < 0 else 0.06), 1.95, 0.008), (0, 1, 0), 0.06, 3)
+
+    def hang(x0, x1, drop, key, tone, mat="linen", rect=None, waist=False, back=0.0):
+        nu, nv = (14, 10) if fine else ((3, 3) if b.lod == 1 else (1, 1))
+        rnd = R("wash", key)
+        phase = rnd.uniform(0, TAU)
+        def fall(length, rows, lift, seed):
+            grid = []
+            for i in range(nu + 1):
+                u = i / nu
+                col_ = []
+                for j in range(rows + 1):
+                    w = j / rows * length / drop
+                    x = x0 + (x1 - x0) * u
+                    p = line(x)
+                    pinch = 1 - (0.12 * math.sin(math.pi * w) if waist else 0)
+                    x = (x0 + x1) / 2 + (x - (x0 + x1) / 2) * pinch * (1 + 0.07 * w)
+                    fold = math.sin(u * 4.6 * math.pi + seed + w * 1.3) * 0.042 * min(0.1 + w * 1.4, 1) + noise.noise(V((u * 4, w * 4, seed))) * 0.03 * w
+                    sag = 0.012 * math.sin(math.pi * u) * max(1 - w * 2.2, 0)
+                    d = drop * w * (1 + 0.035 * math.sin(u * 7 + seed) + noise.noise(V((u * 9, 2.0, seed))) * 0.04)
+                    col_.append(V((x, p.y + 0.007 - d - sag, fold + 0.07 * w * w * (1 if lift > 0 else -1) + lift * (1 if j else 0.4))))
+                grid.append(col_)
+            return grid
+
+        drape(b, fall(drop, nv, 0.011, phase), lambda i, j: (mat, rect, tone), 0.006, ao=0.85)
+        if fine and back:
+            drape(b, fall(back, 4, -0.014, phase + 0.4), lambda i, j: (mat, rect, tone - 0.04), 0.006, ao=0.75)
+        if fine:
+            for x in (x0 + 0.06, x1 - 0.06):
+                p = line(x)
+                sag = 0.012 * math.sin(math.pi * (x - x0) / (x1 - x0))
+                for s in (-1, 1):  # a split wooden peg
+                    bar(b, p + V((0, -0.055 - sag, s * 0.02)), p + V((s * 0.003, 0.045 - sag, s * 0.008)), 0.018, 0.012, "plank", 0.003, up=(0, 0, 1), tone=0.45)
+
+    if b.lod == 2:
+        for x0, x1, drop in ((-1.82, -0.72, 1.18), (-0.48, 0.10, 0.78), (0.34, 1.02, 0.72)):
+            p, q = line(x0), line(x1)
+            drape(b, [[p + V((0, -drop, 0.06)), p], [q + V((0, -drop, 0.06)), q]], lambda i, j: ("linen", None, 0.7), 0.01)
+        return
+    hang(-1.82, -0.72, 1.18, "sheet", 0.72, back=0.42)
+    hang(-0.48, 0.10, 0.78, "shirt", 0.55, waist=True, back=0.14)
+    for side, x0 in ((-1, -0.48), (1, 0.10)):
+        p = line(x0)
+        grid = []
+        for i in range(4 if fine else 2):
+            f = i / (3 if fine else 1)
+            grid.append([p + V((side * 0.15 * f, -0.02 - 0.62 * f, 0.028 + 0.04 * f + math.sin(i * 2) * 0.012)),
+                         p + V((-side * 0.02 + side * 0.07 * f, -0.2 - 0.46 * f, 0.036 + 0.042 * f))])
+        drape(b, grid, lambda i, j: ("linen", None, 0.52), 0.006, ao=0.82)
+    hang(0.34, 1.02, 0.72, "cloth", 0.5, "painted", MADDER, back=0.22)
+    hang(1.22, 1.74, 0.50, "small", 0.8, back=0.3)
+    if fine:  # the wash basket left below
+        with b.at(1.45, 0, 0.35):
+            wicker(b, 0.2, 0.28, 0.24, handles=True)
+            folded(b, -0.02, 0.17, 0.0, 0.5, 0.33, 0.27, 0.1, None, "linen", 0.75, 2)
+            folded(b, 0.04, 0.26, 0.02, 0.9, 0.26, 0.2, 0.05, WOAD, "painted", 0.7, 1)
+
+
+LAMP = square(3, 0, 0.04, 0.04, 0.96, 0.96)
+
+
+def lantern(b):
+    cx, y0, y1 = 0.40, 1.88, 2.13
+    fine = b.lod == 0
+    b.col_box(-0.07, 0.07, 0, 2.2, -0.07, 0.07)
+
+    def panes(sides, r0, r1):
+        for k in range(sides):
+            a0, a1 = TAU * k / sides, TAU * (k + 1) / sides
+            P = lambda a, r, y: V((cx + math.cos(a) * r, y, math.sin(a) * r))
+            am = (a0 + a1) / 2
+            quad(b, [P(a0, r0, y0), P(a1, r0, y0), P(a1, r1, y1), P(a0, r1, y1)], "painted",
+                 uv=[in_rect(LAMP, 0, 0), in_rect(LAMP, 1, 0), in_rect(LAMP, 1, 1), in_rect(LAMP, 0, 1)], glow=1.0, tone=0.5,
+                 want=(math.cos(am), 0, math.sin(am)))
+
+    if b.lod == 2:
+        tube(b, [(0, -0.6, 0), (0, 2.34, 0)], 0.07, 3, "beam", tone=0.3, caps=(False, False))
+        panes(4, 0.09, 0.13)
+        quad(b, loop((cx, y1, 0), 0.13, 4), "iron", tone=0.3, want=(0, 1, 0))
+        return
+    bar(b, (0, -0.6, 0), (0.015, 2.34, 0), 0.12, 0.12, "beam", 0.028 if fine else 0.0, up=(0, 0, 1), segs=8 if fine else 1, adze=0.008 if fine else 0,
+        taper=0.82, ends=(False, True), tone=0.35)
+    bar(b, (0.0, 2.27, 0), (0.47, 2.33, 0), 0.05, 0.06, "beam", 0.012 if fine else 0.0, tone=0.35)
+    if fine:
+        bar(b, (0.03, 1.88, 0), (0.29, 2.28, 0), 0.042, 0.042, "beam", 0.01, tone=0.35)
+        for y in (2.27, 1.9):
+            tube(b, loop((0.012, y, 0), 0.075, 16) + [V((0.087, y, 0))], 0.006, 5, "iron", tone=0.3, caps=(False, False))
+        lathe(b, (0.015, 2.34, 0), [(0.06, 0), (0.055, 0.012), (0.02, 0.04), (0, 0.045)], 12, "iron", tone=0.3)
+        for i, y in enumerate((2.30, 2.272, 2.244)):
+            tube(b, loop((0.40, y, 0), 0.018, 10, (1, 0, 0) if i % 2 else (0, 0, 1), (0, 1, 0)), 0.0042, 5, "iron", tone=0.4, caps=(False, False))
+    sides = 6 if fine else 4
+    panes(sides, 0.085, 0.115)
+    lathe(b, (cx, 0, 0), [(0.11, y1 - 0.004), (0.155, y1), (0.152, y1 + 0.012), (0.085, y1 + 0.055), (0.03, y1 + 0.095), (0.022, y1 + 0.115), (0.0, y1 + 0.12)],
+          sides * 3 if fine else sides, "iron", tone=0.35)
+    lathe(b, (cx, 0, 0), [(0.0, y0 - 0.06), (0.02, y0 - 0.055), (0.04, y0 - 0.025), (0.096, y0 - 0.012), (0.096, y0 + 0.006), (0.082, y0 + 0.006)],
+          sides * 3 if fine else sides, "iron", tone=0.3)
+    if fine:
+        for i in range(6):
+            a = TAU * i / 6
+            d = V((math.cos(a), 0, math.sin(a)))
+            tube(b, [V((cx, y0, 0)) + d * 0.089, V((cx, y1, 0)) + d * 0.12], 0.0075, 6, "iron", tone=0.4, caps=(False, False))
+        for y, r in ((y0 + 0.008, 0.089), (y0 + 0.125, 0.104), (y1 - 0.008, 0.119)):
+            pts = [(cx + math.cos(TAU * i / 6) * r, y, math.sin(TAU * i / 6) * r) for i in range(7)]
+            tube(b, pts, 0.0048, 4, "iron", tone=0.4, caps=(False, False))
+
+
+def shield(b, centre, r, rect, yaw, lean):
+    fine = b.lod == 0
+    n = 32 if fine else 8
+    with Tilt(b, centre, yaw, 0.0, lean):
+        front = [V((math.cos(TAU * k / n) * r, math.sin(TAU * k / n) * r, 0.018)) for k in range(n)]
+        back = [p - V((0, 0, 0.036)) for p in front]
+        for k in range(n):
+            j = (k + 1) % n
+            quad(b, [back[k], back[j], front[j], front[k]], "boards", tone=0.3, want=V((front[k].x, front[k].y, 0)))
+        quad(b, back, "boards", tone=0.35, grime=0.8, want=(0, 0, -1))
+        quarter = n // 4
+        for q in range(4):
+            pts = [V((0, 0, 0.0195))] + [front[(q * quarter + k) % n] + V((0, 0, 0.0015)) for k in range(quarter + 1)]
+            if q % 2 == 0:
+                quad(b, pts, "painted", uv=[in_rect(rect, 0.5 + p.x / r * 0.45, 0.5 + p.y / r * 0.45) for p in pts], tone=0.6, want=(0, 0, 1))
+            else:
+                quad(b, pts, "boards", uv=[(p.x / 2, p.y / 2) for p in pts], tone=0.55, want=(0, 0, 1))
+        rim = [V((p.x, p.y, 0.006)) for p in front] + [V((front[0].x, front[0].y, 0.006))]
+        tube(b, rim, 0.02, 7 if fine else 4, "iron", tone=0.4, caps=(False, False))
+        lathe(b, (0, 0, 0.02), [(0.085, 0), (0.082, 0.008), (0.064, 0.012), (0.056, 0.038), (0.03, 0.058), (0, 0.064)], 20 if fine else 6, "iron",
+              axis=(0, 0, 1), tone=0.45)
+        if fine:
+            for k in range(8):
+                a = TAU * k / 8 + 0.2
+                p = V((math.cos(a) * r * 0.84, math.sin(a) * r * 0.84, 0.022))
+                lathe(b, p, [(0.01, 0), (0.007, 0.006), (0, 0.008)], 8, "iron", axis=(0, 0, 1), tone=0.6)
+
+
+def dummy(b):
+    fine = b.lod == 0
+    b.col_box(-0.21, 0.21, 0, 1.8, -0.21, 0.21)
+    b.col_box(-0.65, 0.65, 1.22, 1.47, -0.1, 0.1)
+    if b.lod == 2:
+        tube(b, [(0, -0.6, 0), (0, 1.86, 0)], 0.09, 3, "beam", tone=0.3, caps=(False, True))
+        lathe(b, (0, 0, 0), [(0.22, 0.75), (0.2, 1.52), (0, 1.56)], 5, "linen", tone=0.1)
+        bar(b, (-0.62, 1.39, 0), (0.62, 1.33, 0), 0.08, 0.08, "beam", 0.0, ends=(False, False), tone=0.3)
+        quad(b, loop((0.56, 1.2, 0.09), 0.3, 6, (1, 0, 0), (0, 1, 0)), "boards", tone=0.4, want=(0, 0, 1))
+        return
+    pole(b, [(0, -0.6, 0), (0.01, 0.6, 0), (0.015, 1.76, 0)], 0.09, 12 if fine else 5, tone=0.3, caps=(False, True))
+    n = 28 if fine else 8
+    body = [(0.11, 0.72), (0.17, 0.745), (0.215, 0.81), (0.228, 0.98), (0.19, 1.11), (0.222, 1.22), (0.24, 1.33), (0.215, 1.46), (0.14, 1.53), (0.095, 1.57)]
+    if not fine:
+        body = [body[0], body[2], body[4], body[6], body[9]]
+    rings = []
+    for i, (r, y) in enumerate(body):
+        ring = []
+        for k in range(n):
+            a = TAU * k / n
+            nz = noise.noise(V((math.cos(a) * 3, y * 7, math.sin(a) * 3))) * 0.14 + noise.noise(V((math.cos(a) * 7, y * 16, math.sin(a) * 7))) * 0.06
+            ring.append(V((0.012 + math.cos(a) * r * (1 + nz), y + nz * 0.05, math.sin(a) * r * (1 + nz) * 0.9)))
+        rings.append(ring)
+    skin(b, rings, "linen", lambda i, k, p: (p.x - 0.012, 0, p.z), tone=0.1,
+         grime=lambda i, k: min(1.0, 0.75 + noise.noise(V((i * 0.7, k * 0.45, 1.0))) * 0.6))
+    with b.at(0.015, 1.56, 0.012, 15):
+        sack(b, 0.135, 0.33, sides=20, key="head", tone=0.14)
+    bar(b, (-0.62, 1.39, 0.0), (0.62, 1.33, 0), 0.075, 0.075, "beam", 0.018 if fine else 0.0, segs=6 if fine else 1, adze=0.006 if fine else 0, tone=0.35)
+    shield(b, (0.56, 1.20, 0.09), 0.30, MADDER, -0.12, -0.04)
+    for a in (0, math.pi / 2):
+        with b.at(0, 0.0, 0, math.degrees(a + 0.1)):
+            y = 0.045 + 0.004 * (a > 0)
+            bar(b, (-0.55, y, 0), (0.55, y, 0), 0.13, 0.09, "beam", 0.018 if fine else 0.0, segs=3 if fine else 1, adze=0.006 if fine else 0, tone=0.28)
+    if not fine:
+        return
+    for y, r in ((0.84, 0.236), (0.87, 0.238), (1.11, 0.20), (1.135, 0.205), (1.55, 0.122)):
+        tube(b, [(0.012 + r * math.cos(TAU * i / 24), y + 0.012 * math.sin(i * 0.8), r * 0.9 * math.sin(TAU * i / 24)) for i in range(25)],
+             0.009, 5, "straw", tone=0.12, caps=(False, False))
+
+    def ends(rnd):
+        a = rnd.uniform(0, TAU)
+        low = rnd.random() < 0.65
+        y = 0.75 if low else 1.545
+        out = V((math.cos(a), -0.3 if low else 0.6, math.sin(a)))
+        return V((0.012 + math.cos(a) * 0.115, y, math.sin(a) * 0.105)), out.normalized(), (math.cos(a), -1.4 if low else 0.5, math.sin(a))
+
+    wisps(b, 260, ends, 0.15, 0.005, (0.15, 0.9), "dstraw")
+    blob(b, (-0.60, 1.39, 0), 0.10, 0.085, 0.085, "linen", 14, 9, 0.12, tone=0.1, freq=14)
+    lashing(b, (-0.52, 1.386, 0), (1, 0, 0), 0.062, 4, 0.15)
+    bar(b, (-0.08, 0.14, -0.42), (-0.01, 0.55, -0.06), 0.06, 0.06, "beam", 0.012, tone=0.3)
+    bar(b, (0.45, 0.14, 0.12), (0.07, 0.55, 0.03), 0.06, 0.06, "beam", 0.012, tone=0.3)
+
+
+def target(b):
+    fine = b.lod == 0
+    b.col_box(-0.6, 0.6, 0, 1.6, -0.3, 0.2)
+    if b.lod == 2:
+        with Tilt(b, (0, 1.08, 0), 0.0, 0.0, -0.14):
+            lathe(b, (0, 0, -0.14), [(0.6, 0), (0.6, 0.26), (0, 0.26)], 7, "straw", axis=(0, 0, 1), smooth=False, tone=0.35)
+            quad(b, loop((0, 0, 0.125), 0.28, 5, (1, 0, 0), (0, 1, 0)), "painted", uv=[in_rect(MADDER, 0.5, 0.5)] * 5, tone=0.6, want=(0, 0, 1))
+        for x in (-0.45, 0.45):
+            bar(b, (x * 1.25, -0.05, 0.28), (x * 0.55, 1.55, -0.2), 0.08, 0.07, "beam", 0.0, up=(0, 0, 1), ends=(False, False), tone=0.3)
+        return
+    n = 36 if fine else 7
+    with Tilt(b, (0, 1.08, 0), 0.0, 0.0, -0.14):
+        # the back and the thick coiled rim
+        lathe(b, (0, 0, 0), [(0.0, -0.15), (0.45, -0.16), (0.54, -0.135), (0.58, -0.10), (0.555, -0.075), (0.60, -0.045), (0.572, -0.015), (0.605, 0.02),
+                             (0.57, 0.05), (0.585, 0.085), (0.54, 0.12), (0.50, 0.125)], n, "straw", axis=(0, 0, 1), tone=0.3, rough=0.012)
+        rings = [(0.50, 0.40, False), (0.40, 0.31, True), (0.31, 0.22, False), (0.22, 0.125, True), (0.125, 0.06, False), (0.06, 0.0, True)]
+        if not fine:
+            rings = [(0.50, 0.31, False), (0.31, 0.14, True), (0.14, 0.0, False)]
+        for i, (ro, ri, red) in enumerate(rings):
+            z = 0.128
+            steps = [(ro, z - 0.006), ((ro + ri) / 2, z + 0.009), (ri, z - 0.006)]
+            circles = [loop((0, 0, h), max(r, 0.002), n, (1, 0, 0), (0, 1, 0)) for r, h in steps]
+            mat = "painted" if red else "linen"
+            uv = None
+            if red:
+                uv = lambda i_, k, c=circles: in_rect(MADDER, 0.5 + c[i_][k % n].x, 0.5 + c[i_][k % n].y)
+            skin(b, circles, mat, lambda i_, k, p: (0, 0, 1), tone=0.65 if red else 0.75, grime=lambda i_, k: (0.6, 1.0, 0.6)[i_], uv=uv)
+        if fine:
+            for j, (x, y, dx, dy) in enumerate(((0.05, 0.09, -0.05, 0.1), (-0.22, -0.05, -0.18, -0.05), (0.3, -0.28, 0.15, -0.1))):
+                d = V((dx, dy, 1)).normalized()
+                p = V((x, y, 0.09))
+                e = p + d * 0.62
+                tube(b, [p, e], 0.0065, 7, "plank", tone=0.7)
+                tube(b, [e - d * 0.012, e + d * 0.012], 0.0085, 8, "wax", tone=0.4)
+                for q in range(3):
+                    side = d.orthogonal().normalized()
+                    side.rotate(Matrix.Rotation(TAU * q / 3 + j, 3, d))
+                    pts = [e - d * 0.015 + side * 0.006, e - d * 0.035 + side * 0.028, e - d * 0.11 + side * 0.03, e - d * 0.135 + side * 0.006]
+                    across = d.cross(side).normalized()
+                    for s in (-1, 1):
+                        quad(b, [pt + across * s * 0.0016 for pt in pts], "linen", tone=0.85, want=across * s)
+    for x in (-0.45, 0.45):
+        bar(b, (x * 1.25, -0.05, 0.28), (x * 0.55, 1.55, -0.20), 0.075, 0.065, "beam", 0.014 if fine else 0.0, up=(0, 0, 1), segs=5 if fine else 1,
+            adze=0.006 if fine else 0, ends=(False, True), tone=0.35)
+    bar(b, (0, -0.05, -0.85), (0, 1.5, -0.22), 0.075, 0.065, "beam", 0.014 if fine else 0.0, up=(1, 0, 0), ends=(False, True), tone=0.35)
+    bar(b, (-0.55, 0.47, 0.17), (0.55, 0.47, 0.17), 0.06, 0.07, "beam", 0.012 if fine else 0.0, tone=0.35)
+    if fine:
+        def around(rnd):
+            a = rnd.uniform(0, TAU)
+            p = V((math.cos(a) * 0.59, 1.08 + math.sin(a) * 0.585, rnd.uniform(-0.1, 0.07)))
+            out = V((math.cos(a), math.sin(a), 0))
+            return p, out, (-math.sin(a), math.cos(a) - 0.4, 0)
+
+        wisps(b, 130, around, 0.09, 0.004, (0.2, 0.8), "boss")
+
+
+def scarecrow(b):
+    fine = b.lod == 0
+    b.col_box(-0.07, 0.13, 0, 1.6, -0.1, 0.1)
+    if b.lod == 2:
+        tube(b, [(0, -0.6, 0), (0.04, 1.6, 0)], 0.05, 3, "beam", tone=0.3, caps=(False, False))
+        bar(b, (-0.72, 1.34, 0), (0.74, 1.4, 0), 0.04, 0.09, "linen", 0.0, tone=0.15)
+        lathe(b, (0.035, 0, 0), [(0.28, 0.68), (0.2, 1.48), (0, 1.5)], 4, "linen", smooth=False, tone=0.1)
+        lathe(b, (0.05, 1.55, 0), [(0.28, 0.08), (0.03, 0.37)], 3, "straw", smooth=False, tone=0.2)
+        return
+    pole(b, [(0, -0.6, 0), (0.02, 0.9, 0), (0.05, 1.62, 0)], 0.04, 10 if fine else 4, tone=0.3, caps=(False, False))
+    pole(b, [(-0.72, 1.34, 0), (0, 1.43, 0), (0.74, 1.41, 0.02)], 0.026, 8 if fine else 4, tone=0.35)
+    n = 36 if fine else 8
+    levels = [(1.52, 0.09, 0.07), (1.48, 0.17, 0.11), (1.36, 0.24, 0.14), (1.22, 0.2, 0.13), (1.10, 0.18, 0.13), (1.0, 0.2, 0.14), (0.88, 0.23, 0.165),
+              (0.76, 0.28, 0.19), (0.66, 0.32, 0.22)]
+    if not fine:
+        levels = [levels[0], levels[2], levels[4], levels[8]]
+
+    def coat(i, k, shrink=1.0):
+        y, rx, rz = levels[i]
+        a = TAU * k / n
+        low = i / (len(levels) - 1)
+        fold = 1 + math.sin(a * 7 + i * 0.35) * 0.13 * max(low - 0.25, 0) * 1.6 + noise.noise(V((math.cos(a) * 3, y * 6, math.sin(a) * 3))) * 0.1
+        dy = (noise.noise(V((k * 0.77, 3.0, 0))) * 0.13 - (0.05 if k % 4 == 0 else 0)) if i == len(levels) - 1 and fine else 0
+        return V((0.035 + math.cos(a) * rx * fold * shrink, y + dy, math.sin(a) * rz * fold * shrink))
+
+    rings = [[coat(i, k) for k in range(n)] for i in range(len(levels))]
+    skin(b, rings, "wool", lambda i, k, p: (p.x - 0.035, 0.3 if i < 2 else 0, p.z), tone=0.12, grime=lambda i, k: 0.7 + 0.3 * noise.noise(V((i * 0.6, k * 0.4, 2.0))))
+    if fine:  # the inside of the skirt
+        inner = [[coat(i, k, 0.93) for k in range(n)] for i in range(4, len(levels))]
+        skin(b, inner, "wool", lambda i, k, p: (0.035 - p.x, 0, -p.z), tone=0.06, grime=0.4)
+    for side in (-1, 1):
+        pts = [(side * 0.15 + 0.035, 1.425, 0), (side * 0.3 + 0.01, 1.405, 0.006), (side * 0.45, 1.38, 0.004), (side * 0.6, 1.345, 0.01)]
+        tube(b, pts, [0.095, 0.068, 0.072, 0.05], 16 if fine else 5, "wool", tone=0.12, caps=(False, False))
+    with b.at(0.055, 1.52, 0.012):
+        sack(b, 0.12, 0.31, sides=24, key="crow", tone=0.2)
+    hat = [(0.29, -0.035), (0.295, -0.022), (0.20, -0.002), (0.135, 0.012), (0.115, 0.095), (0.075, 0.14), (0.0, 0.155)]
+    with Tilt(b, (0.062, 1.765, 0.0), 0.0, -0.09, -0.06):
+        lathe(b, (0, 0, 0), hat, 30 if fine else 7, "straw", tone=0.15, rough=0.035)
+        lathe(b, (0, 0, 0), [(0.0, 0.0), (0.135, 0.0), (0.29, -0.037)], 30 if fine else 7, "straw", tone=0.05, grime=0.5)
+        if fine:
+            tube(b, loop((0, 0.03, 0), 0.135, 24) + [V((0.135, 0.03, 0))], 0.009, 5, "leather", tone=0.3, caps=(False, False))
+    if not fine:
+        return
+    for x in (0.012, 0.098):
+        for s in (0.25,):
+            tube(b, [(x - 0.014, 1.665 - s * 0.014, 0.128), (x + 0.014, 1.665 + s * 0.014, 0.128)], 0.0045, 5, "coal", tone=0.2)
+    tube(b, loop((0.035, 1.09, 0), 0.19, 24, (1, 0, 0), (0, 0, 0.74)) + [V((0.225, 1.09, 0))], 0.012, 6, "straw", tone=0.2, caps=(False, False))
+    for s in (-1, 1):
+        c = V((s * 0.60, 1.345, 0.01))
+        wisps(b, 45, lambda rnd, c=c, s=s: (c + V((0, rnd.uniform(-0.03, 0.03), rnd.uniform(-0.03, 0.03))), V((0, 0, 1 if rnd.random() < 0.5 else -1)), (s, -0.25, 0)),
+              0.15, 0.0045, (0.2, 0.9), f"hand{s}")
+
+    def hem(rnd):
+        a = rnd.uniform(0, TAU)
+        return V((0.035 + math.cos(a) * 0.25, 0.73, math.sin(a) * 0.16)), V((math.cos(a), 0, math.sin(a))), (0, -1, 0)
+
+    wisps(b, 110, hem, 0.16, 0.0045, (0.15, 0.85), "hem")
+
+    def collar(rnd):
+        a = rnd.uniform(0, TAU)
+        return V((0.05 + math.cos(a) * 0.07, 1.535, math.sin(a) * 0.065)), V((math.cos(a), 0.5, math.sin(a))).normalized(), (math.cos(a), -0.7, math.sin(a))
+
+    wisps(b, 60, collar, 0.11, 0.004, (0.3, 0.9), "collar")
+
+
+KITS = dict(stall_a=stall_a, stall_b=stall_b, barrel=barrel, barrels=barrels, basket=basket, crate=crate_kit, crates=crates, sacks=sacks,
+            bucket=bucket, trough=trough, bench=bench_kit, table=table, chopping=chopping, woodpile=woodpile, haystack=haystack, hayrack=hayrack,
+            beehives=beehives, midden=midden, laundry=laundry, lantern=lantern, target=target, dummy=dummy, scarecrow=scarecrow)
+# kits that only ever had a near and a middle level
+TWO = {"barrel", "barrels", "basket", "crate", "crates", "sacks", "bucket", "trough", "bench", "table", "chopping", "hayrack"}
+NO_COL = {"bucket", "basket"}
+
+
+def write(name):
+    """timber.build_kit, but with the number of levels the kit had."""
+    timber.clear_scene()
+    counts, col = [], []
+    for lod in range(2 if name in TWO else 3):
+        b = Builder(lod, sum(ord(c) * (i + 7) for i, c in enumerate(name)))
+        KITS[name](b)
+        ob = timber.make_object("%s_LOD%d" % (name, lod), b.faces, 0.0)
+        counts.append(timber.triangles(ob))
+        col = col or b.col
+    if col and name not in NO_COL:
+        verts, polys = [], []
+        for q in col:
+            polys.append(list(range(len(verts), len(verts) + len(q))))
+            verts.extend((p.x, -p.z, p.y) for p in q)
+        me = bpy.data.meshes.new(name + "_COL")
+        me.from_pydata(verts, [], polys)
+        bpy.context.scene.collection.objects.link(bpy.data.objects.new(name + "_COL", me))
+    bpy.ops.export_scene.gltf(filepath="kits/%s.glb" % name, export_format="GLB", export_image_format="NONE", export_normals=True,
+                              export_texcoords=True, export_tangents=False, export_apply=True, export_yup=True,
+                              export_vertex_color="ACTIVE", export_materials="EXPORT")
+    print("KIT", name, counts, flush=True)
 
 
 def main():
-    import bpy
-
     bpy.ops.wm.read_factory_settings(use_empty=True)
     for name in sys.argv[1:] or KITS:
-        build_kit(name, KITS[name], amp=0.004)
+        write(name)
 
 
 if __name__ == "__main__":

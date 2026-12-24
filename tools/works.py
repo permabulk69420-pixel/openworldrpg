@@ -1309,6 +1309,8 @@ def spire(b):
 
 
 def church(b):
+    b.hewn = True  # stood next to: stone by stone at the nearest level
+    b.coarse = 1.9  # long walls: big stones
     H = 6.0
     # --- nave ------------------------------------------------------------------------------
     south = b.wall((-6, 4), (9, 4))
@@ -3514,7 +3516,7 @@ def sack(b, c, r=0.3, h=0.55, lean=0.0, tone=0.62):
     c = Vector(c)
     if b.lod == 2:
         return
-    sides = 9 if b.lod == 0 else 6
+    sides = (20 if b.hewn else 9) if b.lod == 0 else 6
     prof = [(0.6, 0.0), (0.98, 0.14), (1.0, 0.45), (0.82, 0.72), (0.34, 0.9), (0.18, 0.93), (0.3, 1.04), (0.05, 1.05)]
     if b.lod:
         prof = [prof[0], prof[2], prof[5], prof[7]]
@@ -3528,13 +3530,16 @@ def millstone(b, c, r, thick, turn=0.0, tip=0.0):
     if b.lod == 2:
         return
     axis = Matrix.Rotation(turn, 3, "Y") @ Matrix.Rotation(tip, 3, "X") @ Vector((0, 0, 1))
-    n = 16 if b.lod == 0 else 8
+    n = (30 if b.hewn else 16) if b.lod == 0 else 8
     b.cyl(c - axis * thick / 2, c + axis * thick / 2, r, sides=n, mat="ashlar", tone=0.45)
     if b.lod == 0:
         b.cyl(c + axis * thick / 2, c + axis * (thick / 2 + 0.012), 0.09, sides=8, mat="iron", tone=0.3)
 
 
 def mill(b):
+    b.hewn = True  # stood next to: stone by stone at the nearest level
+    b.coarse = 1.3
+    b.pegs = True
     L = b.lod
     G, H = 2.75, 5.15
     # --- ground floor: rubble --------------------------------------------------------------
@@ -3618,6 +3623,8 @@ def mill(b):
                tone=0.42, step=0.6)
     if L == 0:
         face.reveal(door, 0.1)
+    if b.hewn and L == 0:  # the dark behind the gaps of the hoist doors
+        face.poly([(0.35, door.y0), (1.35, door.y0), (1.35, door.y1), (0.35, door.y1)], "boards", -0.098, grime=0.22)
     face.leaf(0.36, 0.84, door.y0 + 0.01, door.y1 - 0.01, -0.09 if L < 2 else 0.01)
     face.leaf(0.86, 1.34, door.y0 + 0.01, door.y1 - 0.01, -0.09 if L < 2 else 0.01)
     for u in (0.07, 1.63):
@@ -3795,6 +3802,9 @@ def armillary(b, c):
 
 
 def mage_house(b):
+    b.hewn = True  # stood next to: stone by stone at the nearest level
+    b.coarse = 1.15
+    b.pegs = True
     L = b.lod
     n = {0: 22, 1: 13, 2: 9}[L]
     heights = {0: [-0.6, 0.0, 0.6, 1.5, 2.6, 3.7, 4.8, 5.9, 7.0, 8.0, 9.0], 1: [-0.6, 2.2, 4.5, 6.8, 9.0],
@@ -3932,10 +3942,10 @@ def mage_house(b):
                                  (1.0, 0.45, 2.3, 0.6, 0.35), (1.34, 0.45, 2.32, 0.75, 0.6), (1.7, 0.45, 2.28, 0.55, 0.2),
                                  (-0.05, 0, 2.5, 1.1, 0.4)):
             prof = [(r * k, h * k) for r, h in (jar if L == 0 else [jar[0], jar[2], jar[4], jar[5]])]
-            turned(b, (x, y, z), prof, 9 if L == 0 else 5, "daub", tone=tone)
+            turned(b, (x, y, z), prof, 20 if L == 0 else 5, "pot", tone=tone)
             if L == 0:
                 b.face([(x + math.cos(a) * 0.088 * k, y + 0.466 * k, z - math.sin(a) * 0.088 * k)
-                        for a in [math.tau * i / 9 for i in range(9)]], "iron", tone=0.1, grime=0.3)
+                        for a in [math.tau * i / 20 for i in range(20)]], "iron", tone=0.1, grime=0.3)
         b.box((0.75, 0.38, 2.12), (2.0, 0.45, 2.48), "plank", tone=0.3)
         for x in (0.85, 1.86):
             b.box((x, -0.2, 2.16), (x + 0.07, 0.38, 2.44), "beam", skip=("-y", "+y"))
