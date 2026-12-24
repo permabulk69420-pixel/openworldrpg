@@ -53,3 +53,5 @@ The town's plants use the sources listed in source/green_credits.txt, all CC0. I
 The town's sounds:
 Hammer on anvil, sheep, dog, crows and creaking tree from opengameart.org, CC0: hammer-on-anvil, sheep-baa, dog-barking-mono, crows-singing, tree-creaking, fireplace-sound-loop, 100-cc0-metal-and-wood-sfx (door and latch).
 Hens and rooster from Wikimedia Commons, public domain and CC0: Hen_announcing_shes_lain_an_egg.ogg, Hen_cluck.ogg, Medium_rooster_crowing.ogg.
+
+The stag: SikaStag, made with Astra for this game. tools/stag.py adds the lighter bodies and the grazing.

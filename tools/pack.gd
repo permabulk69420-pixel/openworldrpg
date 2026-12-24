@@ -483,6 +483,8 @@ func alive(root: Node) -> void:
         var v := func(a: Array) -> Vector3: return Vector3(a[0], a[1], a[2])
         return {"room": d.room, "ring": v.call(d.ring), "out": v.call(d.out), "stand": v.call(d.stand)}))
     root.set_meta("forge", stands.call(info.forge))
+    root.set_meta("deer", {"map": bytes("roam"), "wide": int(info.deer.wide), "step": float(info.deer.step), "corner": Vector2(info.deer.corner[0], info.deer.corner[1]),
+        "parties": info.deer.parties.map(func(p: Array) -> Vector3: return Vector3(p[0], p[1], p[2]))})
     root.set_meta("sword", stands.call(info.sword))
     root.set_meta("bow", stands.call(info.bow))
     root.set_meta("quiver", stands.call(info.quiver))

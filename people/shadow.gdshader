@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode unshaded, fog_disabled, blend_mul, depth_draw_never;
+render_mode unshaded, fog_disabled, blend_mul, depth_draw_never, cull_disabled;
 // Somebody's shadow on the ground, lying away from the sun.
 uniform sampler2D shape : filter_linear_mipmap, repeat_disable;
 uniform float sun = 1.;

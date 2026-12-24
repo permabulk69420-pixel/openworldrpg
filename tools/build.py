@@ -713,6 +713,17 @@ people = {
     "farmer": [-100.6, 470.4, 1.1, 0.0], "maid": [-74.2, 390.6, 0.6, 0.0],
 }
 maid = [(-74.2, 390.6), (-73.5, 385.5), (-68.0, 383.5), (-59.0, 387.5), (-50.5, 393.0), (-49.5, 402.0), (-57.0, 412.0), (-66.5, 418.0), (-70.5, 436.0), (-71.5, 449.0)]
+# Where deer can go, for every two metres: off the streets and the plots, over no fence, and not into a tree or the water.
+x, z = np.meshgrid(np.arange(L.X0 + 1, L.X1, 2.0), np.arange(L.Z0 + 1, L.Z1, 2.0))
+spot2 = np.c_[x.ravel(), z.ravel()]
+off = lambda want, k: cKDTree(np.concatenate([where[n][:, [0, 2]] for n in where if n.startswith(want)])).query(spot2, workers=2)[0].reshape(x.shape) > k
+roam = off(("fir_", "pine_", "oak", "linden", "birch", "willow", "apple", "snag", "sapling_a", "boulder", "haystack", "hayrack", "scarecrow"), 1.4)
+roam &= off(("fence", "gate", "wall_dry", "hedge", "bed_", "ring_rail"), 2.4)
+roam &= np.minimum.reduce([town.at(k, x, z) for k in ("street", "house", "garden", "yard", "churchyard", "green", "pond", "paddock")]) > 2.5
+bank, along_ = L.near_stream(x, z)
+roam &= (bank - L.width(along_) > 1.2) & (L.slope(x, z) < 0.7)
+deer = dict(corner=[L.X0, L.Z0], wide=x.shape[1], step=2.0, parties=town.DEER)
+f.add("roam", roam.astype(np.uint8))
 # Doors that lead somewhere: the ring on them, which way they face, and where one stands who comes out.
 DOORS = {"inn": ("inn", (-1.96, 1.15, 4.36), (0, 0, 1), (-1.96, 0.0, 5.15))}
 doors = [dict(room=room, ring=(STAND[kit][0][0] @ np.float32([*ring_, 1]))[:3].tolist(), out=(STAND[kit][0][0][:3, :3] @ np.float32(out)).tolist(), stand=(STAND[kit][0][0] @ np.float32([*at_, 1]))[:3].tolist()) for room, (kit, ring_, out, at_) in DOORS.items()]
@@ -728,7 +739,7 @@ stand = STAND["bow_stand"][0][0][:3]
 lean = np.float32([[1, 0, 0, -0.38], [0, np.cos(-0.05), -np.sin(-0.05), 0.83], [0, np.sin(-0.05), np.cos(-0.05), 0.045], [0, 0, 0, 1]])
 hang = np.float32([[1, 0, 0, -0.10], [0, 1, 0, 0.90], [0, 0, 1, 0.09], [0, 0, 0, 1]])
 f.save(
-    bow=(stand @ lean).tolist(), quiver=(stand @ hang).tolist(), targets=[m[:3].tolist() for m in STAND["target"][0]],
+    deer=deer, bow=(stand @ lean).tolist(), quiver=(stand @ hang).tolist(), targets=[m[:3].tolist() for m in STAND["target"][0]],
     doors=doors, forge=(STAND["smithy"][0][0] @ np.float32([[1, 0, 0, FORGE[0]], [0, 1, 0, FORGE[1]], [0, 0, 1, FORGE[2]], [0, 0, 0, 1]])).tolist(), sword=slot.tolist(), ring=ring, dummies=[[t[1], float(L.ground(t[1], t[2])), t[2]] for t in town.THINGS if t[0] == "dummy"],
     smoke=smoke, motes=motes, voices=voices, people=people, maid=maid, runestone=stone[:3].tolist(), tower=tower.tolist(), cx=L.CX, cz=L.CZ, chunk=C, wheel=[town.MILL_WHEEL[0], float(L.water(town.MILL_WHEEL[1])) + 1.15 + 0.9, town.MILL_WHEEL[1]], start=[L.START[0], float(L.ground(*L.START)), L.START[1]], sun=SUN.tolist(),
     small=SMALL, tall=TALL, big=BIG, broad=BROAD, mean=np.array(mean).tolist(), doing=DOING,

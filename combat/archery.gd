@@ -501,6 +501,7 @@ func _fly(a: Arrow, h: float) -> void:
     var where := tip.lerp(to, best)
     var fast := a.speed.length()
     var far := where.distance_to(a.from)
+    get_tree().call_group(&"wild", &"startle", where, 9.)
     if straw:
         _stick(a, where, way, .15, self)
         noise.play("stick", where, clampf(fast / 45., .3, 1.))

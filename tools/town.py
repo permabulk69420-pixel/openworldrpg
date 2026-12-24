@@ -28,6 +28,7 @@ STREETS = {
 GREEN = (-66, 398, 24, 15)  # the open place in the middle: centre and half sizes
 POND = (-83, 399, 6.6, 4.4)
 BRIDGE = (30.6, 409.0)
+DEER = [(34, 272, 3), (-150, 556, 2), (-13, 36, 2)]  # where they are found, and how many together
 
 # kit, x, z, yaw. The ground is levelled under each one.
 BUILDINGS = [
