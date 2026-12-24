@@ -7,6 +7,7 @@ MakeHuman / MPFB2 data (CC0): base mesh hm08, morph targets, game_engine rig and
 MakeHuman system assets (CC0): skin textures, eye mesh fit, eyebrow shapes
   https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip
 Poly Haven textures (CC0), https://polyhaven.com : rough_linen, poly_wool_herringbone, brown_leather,
-  caban, fabric_leather_01, rusty_metal_02, oak_veneer_01, hessian_230
+  caban, fabric_leather_01, rusty_metal_02, oak_veneer_01, hessian_230, wool_boucle
 
+The hair strand atlases (people/*_hair.png) are painted by tools/people_hair.py.
 Clothes, gear, hair, caps and all animation are made by the scripts in tools/ (no motion capture).

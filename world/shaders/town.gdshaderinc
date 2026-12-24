@@ -54,6 +54,7 @@ void fragment() {
     vec3 s = vec3(shade.x, v.r, 0.);
 #else
     vec3 s = texture(light, UV2).rgb;
+    s.y = .055 + .945 * s.y; // some light comes off the ground and the walls opposite
 #endif
     float grey = dot(t.rgb, vec3(.3, .55, .15));
     // Moss takes the light parts last.

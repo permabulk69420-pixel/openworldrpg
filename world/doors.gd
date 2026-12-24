@@ -62,6 +62,7 @@ func _ready() -> void:
     dark.mesh = quad
     var m := ShaderMaterial.new()
     m.shader = preload("shaders/dark.gdshader")
+    m.render_priority = 127
     dark.material_override = m
     dark.position.z = -.28
     dark.visible = false

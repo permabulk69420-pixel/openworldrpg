@@ -95,7 +95,7 @@ class Cards:
         self.V, self.F, self.UV, self.N, self.AO = [], [], [], [], []
         self.rng = np.random.default_rng(seed)
 
-    def grow(self, roots, tree, flow, length, width, strips, lift=0.3, segs=2, jitter=0.25, root_ao=0.62, sink=0.0012):
+    def grow(self, roots, tree, flow, length, width, strips, lift=0.3, segs=2, jitter=0.25, root_ao=0.62, sink=0.0012, free=False):
         """One card from each root, lying along `flow(point)` over the surface in `tree`.
         length, width, lift may be numbers or functions of the root."""
         rng = self.rng
@@ -118,9 +118,13 @@ class Cards:
             for i in range(segs + 1):
                 t = i / segs
                 q = r + d * L * t
-                h, hn, _, _ = tree.find_nearest(Vector(q))
-                hn = np.array(hn)
-                q = np.array(h) + hn * (L * lf * np.sin(t * 1.9) - sink * (1 - t))
+                if free:                              # a long lock hanging clear of the face
+                    hn = n
+                    q = q + n * (L * lf * np.sin(t * 1.9))
+                else:
+                    h, hn, _, _ = tree.find_nearest(Vector(q))
+                    hn = np.array(hn)
+                    q = np.array(h) + hn * (L * lf * np.sin(t * 1.9) - sink * (1 - t))
                 rows.append(q)
                 norms.append(norm(hn + n))
             o = len(self.V)

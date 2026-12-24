@@ -348,6 +348,16 @@ def bread_paint(centre):
 
 
 # ---------------------------------------------------------------- head gear
+def flatten_ears(p):
+    """Lays the ears flat to the skull, as a tied coif does."""
+    z = p.V[:, 2] - p.eye_z
+    head = np.zeros(len(p.V), bool)
+    head[:p.base.NBODY] = p.body.bw("head")[:p.base.NBODY] > 0.5
+    skull = np.abs(p.V[head & (np.abs(z - 0.045) < 0.008), 0]).max() - 0.001
+    ear = head & (z > -0.075) & (z < 0.045)
+    p.V[ear, 0] = np.clip(p.V[ear, 0], -skull, skull)
+
+
 def head_oval(p, z, ease=0.0):
     V = p.V[:p.base.NBODY]
     head = p.body.bw("head")[:p.base.NBODY]
@@ -359,8 +369,8 @@ def head_oval(p, z, ease=0.0):
 
 def felt_hat(p, color, ntri=800):
     """A round-crowned felt hat with a turned-down brim, set a little back."""
-    z0 = p.eye_z + 0.066
-    cy, rx, ry = head_oval(p, p.eye_z + 0.074, 0.012)
+    z0 = p.eye_z + 0.060
+    cy, rx, ry = head_oval(p, p.eye_z + 0.070, 0.017)
     height = p.top - z0 + 0.030
     n = 26
     t = np.linspace(0, TAU, n, endpoint=False)
@@ -411,7 +421,7 @@ def hood_down(p, over, W_src, color):
             z = hit.z if hit is not None else p.neck[2] - 0.08
             z = min(z, p.neck[2] + 0.035)
             puff = np.sin(np.pi * min(f * 1.15, 1.0)) * (0.022 + 0.03 * back)
-            fold = 0.007 * np.sin(f * 13 + t * 3) + 0.004 * np.sin(t * 11)
+            fold = 0.0045 * np.sin(f * 10 + t * 3) + 0.0022 * np.sin(t * 9)
             V[i, j] = (q[0], q[1], z + 0.006 + puff + fold * (f > 0.1))
     F = []
     for i in range(rows - 1):
@@ -421,7 +431,7 @@ def hood_down(p, over, W_src, color):
     V = V.reshape(-1, 3)
     if np.cross(V[F[0][1]] - V[F[0][0]], V[F[0][2]] - V[F[0][0]])[2] < 0:
         F = [f[::-1] for f in F]
-    sh = p.cloth(color, "wool_boucle", 0.11, 0.55, 0.9, 0.2, grime=0.2, seed=85, stain=0.25,
+    sh = p.cloth(color, "wool_boucle", 0.22, 0.25, 0.8, 0.2, grime=0.2, seed=85, stain=0.25,
                  paint=lambda P, N, col: col * (1 - 0.3 * sstep(0.004, 0.001, np.abs(P[:, 0])) * (P[:, 1] > p.neck[1]))[:, None])
     Vr, Fr, _ = G.rim(V, F, 0.006, 0.003)
     p.add("hood", Vr, Fr, high_of(V, F), sh, G.transfer_weights(Vs, Ws, Vr), density=1.1)
@@ -458,8 +468,9 @@ def veil(p, wimple_high, color, ntri=440):
     th = np.arctan2(V[:, 0], -(V[:, 1] - hy))
     hang = sstep(p.eye_z, p.neck[2] - 0.05, V[:, 2])
     out = 0.0135 + 0.012 * hang + 0.006 * np.sin(th * 11 + G.fbm(V, 6, 9) * 4) * hang + G.fbm(V, 14, 10) * 0.0025
-    V2 = V + N * out[:, None]
-    V2, F2 = G.iso_clip(V2, F, value(V))if len(V2) == len(V) else (V2, F)
+    V2 = G.smooth(V + N * out[:, None], F, 10, 0.6)
+    V2 = G.clearance(V2, wimple_high.tree, 0.0115)
+    V2, F2 = G.iso_clip(V2, F, value(V))
     V2, F2 = G.largest_shell(V2, F2)
     high = high_of(V2, F2)
     Vl, Fl = G.decimate(V2, F2, ntri)
@@ -651,6 +662,8 @@ def widow(base):
         return col, off
 
     soften_corners(p)
+    flatten_ears(p)                                        # bound flat under the wimple, so none shows through
+    p.tree = G.bvh(p.V, p.T)
     p.head_part(pale, 2400, low=0.05)
     p.eye_parts((0.22, 0.24, 0.24))
     p.hands_part(pale, 1600, up=0.085)
@@ -809,15 +822,15 @@ def oldman(base):
         near = np.min([np.linalg.norm(P - c, axis=1) for c, r in p.eyes], axis=0)
         col, off = skin(P, N, np.where(near < 0.034, np.maximum(ao, 0.75), ao), uv)
         spots = sstep(0.70, 0.80, B.vnoise(P, 210, 101))
-        mix(col, col * v(0.72, 0.62, 0.52), spots * 0.6)
+        mix(col, col * v(0.80, 0.70, 0.60), spots * 0.22)
         return col, off
 
     theta = [0, 0.6, 1.0, 1.25, 1.45, 1.7, 2.2, np.pi]
     edge = [0.064, 0.058, 0.036, -0.018, -0.062, -0.070, -0.076, -0.080]
     coif_value = lambda P: p.cap_value(P, theta, edge)
-    ears = lambda P: (np.abs(P[:, 0]) > 0.064) & (P[:, 2] > p.eye_z - 0.075) & (P[:, 2] < p.eye_z + 0.035) & (coif_value(P) > 0.001)
     soften_corners(p)
-    p.head_part(old, 2300, drop=lambda P: (coif_value(P) > 0.018) | ears(P))
+    flatten_ears(p)
+    p.head_part(old, 2300, drop=lambda P: coif_value(P) > 0.018)
     head_high = next(x for x in p.parts if x.name == "head").high
     p.eye_parts((0.30, 0.34, 0.37))
     p.hands_part(old, 1700, up=0.085)
@@ -846,13 +859,13 @@ def oldman(base):
         knot = front & (np.abs(P[:, 0]) < 0.022) & (np.abs((P[:, 2] - 1.0) % 0.085 - 0.04) < 0.007)
         col[knot] = col[knot] * 0.4
         return col
-    high, Vl, W, sh = upper(p, "coat", (grey, "wool_boucle", 0.14), waist - 0.07, ease, 0.04, 1600, seed=105,
-                            neck=(0.02, 0.25), contrast=0.55, bump=1.1, paint=seams(p, 0.3, patched), grime=0.2)
+    high, Vl, W, sh = upper(p, "coat", (grey, "wool_boucle", 0.24), waist - 0.07, ease, 0.04, 1600, seed=105,
+                            neck=(0.02, 0.25), contrast=0.25, bump=0.9, paint=seams(p, 0.3, patched), grime=0.2)
     cuffs(p, high, (Vl, W), 0.055, p.cloth((0.22, 0.21, 0.19), "wool_boucle", 0.12, 0.6, 1.0, 0.2, grime=0.2, seed=107),
           swell=0.008)
 
     sit = Sit(p, spine=20, pelvis=-8, feet=(0.17, -0.37), thigh_r=0.072)
-    coat = p.cloth(grey, "wool_boucle", 0.14, 0.55, 1.1, 0.2, grime=0.8, seed=105, stain=0.3,
+    coat = p.cloth(grey, "wool_boucle", 0.24, 0.25, 0.9, 0.2, grime=0.8, seed=105, stain=0.3,
                    paint=lambda P, N, col: patched_lap(P, col, sit))
     lh, lV, lW, wz = lap(sit, "coatskirt", coat, waist, hem=0.26, ntri=1150, seed=106, flare=0.02)
     sash(sit, "cord", lh, wz - 0.012,
@@ -868,11 +881,15 @@ def oldman(base):
     cards = H.Cards(p)
     beard_cards(p, cards, bd, 0.0085, 0.070, 0.020, 0.0115)
     brow_cards(p, cards, head_high, "eyebrow001", 0.0046, 0.011, 0.0042)
+    chin = H.scatter(bd.high.V, bd.high.T, 0.0095, lambda P: sstep(0.3, 0.7, p.face_masks(P))
+                     * (P[:, 2] < p.chin_z + 0.016) * (np.abs(P[:, 0]) < 0.042), seed=31)
+    cards.grow(chin, bd.high.tree, lambda r: v(-r[0] * 2.0, -0.12, -1), lambda r: 0.085 - abs(r[0]) * 0.8, 0.014,
+               H.THICK + H.MID + H.WISP, lift=0.08, segs=2, jitter=0.22, root_ao=0.7, free=True)
     cards.part("cards")
     p.hair_atlas = lambda path: H.atlas(path, (0.50, 0.47, 0.42), (0.88, 0.85, 0.80), (0.40, 0.36, 0.30), 0.1)
 
     # the stick: crooked ash, its head worn pale; it has a bone of its own, so that he can lay it by
-    mid, length = v(0, -0.33, 0.40), 0.80
+    mid, length = v(0, -0.505, 0.40), 0.80                  # in front of the coat that hangs between his knees
     b = p.body
     b.bones = b.bones + ["prop"]
     b.parent["prop"] = "Root"
@@ -914,7 +931,7 @@ def oldman_clips(sit, mid, length):
     p = sit.p
     r = p.grips["r"]
     top = mid + v(0, 0, length / 2)
-    lean = 20.0
+    lean = 24.0
     stoop = dict(sit.base, spine=v(lean, 0, 0), head=v(0, 0, 0), prop=(mid, v(0, 0, 1)))
 
     def on_stick(dz_r=0.0, dz_l=0.0, turn=0.0):
@@ -947,8 +964,8 @@ def oldman_clips(sit, mid, length):
         return P
 
     # by the fire: the stick leant inside his right knee, hands out to the warmth
-    foot = v(-0.02, -0.46, 0.012)
-    head_ = v(-0.075, -0.20, 0.62)
+    foot = v(-0.03, -0.60, 0.012)
+    head_ = v(-0.095, -0.40, 0.64)
     axis = norm(head_ - foot)
     lay = (foot + axis * length / 2, axis)
     Er, El = v(-0.17, -0.25, 0.70), v(0.17, -0.25, 0.70)

@@ -10,13 +10,14 @@ func setup(name_: String, world_: Node3D, player_: Node3D) -> void:
         clips.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
     # What the seat hides is not worth a shadow of its own.
     shadow.visible = false
-    solid.get_child(0).disabled = habit != "idle" and not habit.begins_with("wipe")
     play(habit.get_slice(",", 0), randf() * 5.)
 
 func settle(_floor := 0.) -> bool:
     return true
 
 func act(delta: float) -> void:
+    if clips.current_animation == "doze":
+        look.near = 0.
     wait -= delta
     if wait > 0. or not habit.contains(","):
         return

@@ -18,7 +18,7 @@ from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, "tools")
 import timber  # noqa: E402
-from timber import UP, Builder, V, clear_scene, make_object, material, triangles  # noqa: E402
+from timber import UP, Builder, V, clear_scene, make_object, triangles  # noqa: E402
 
 PLACES = Path("/home/claude/work/rpg/tavern/places.json")
 TAU = math.tau
@@ -1429,7 +1429,7 @@ def write_places(done):
                   opening_leaf="east (x > -2.1)"),
         fire=list(FIRE), fire_note="middle of the ash bed and logs; no flames are modelled",
         stair=dict(foot=[STAIR_X0, FY, -4.0], top=[round(STAIR_X1, 3), UY, -4.0], risers=STAIR_N, rise=round(RISE, 4), going=STAIR_GO,
-                   width=1.0, climbs_towards="-x"),
+                   width=1.05, climbs_towards="-x"),
         seats=SEATS, seat_height_above_floor=0.46, innkeeper=dict(pos=[2.90, FY, 0.55], facing=[-1, 0, 0], yaw_deg=-90),
         flames=flames,
         windows=old.get("windows", []) if "tap" not in done or "up" not in done else [],
@@ -2364,7 +2364,6 @@ def furnish(b, west, south):
     lights(b)
     hearth_things(b)
     sills(b)
-    dado(b, front, front.u(-3.1, Z1), front.u(-3.0, Z1))
     dado(b, front, front.u(-4.0, Z1), front.u(-7.95, Z1), 0.72)
     dado(b, left, left.u(X0, 3.9), left.u(X0, 1.15), 0.72)
     dado(b, front, front.u(1.6, Z1), front.u(0.0, Z1), 0.72)
@@ -2590,6 +2589,20 @@ def furnish_up(b):
     bar(b, (-6.6, y + 1.3, UZ0 + 0.012), (-6.6, y + 1.55, UZ0 + 0.012), 0.075, 0.024, "plank", 0.006, up=(0, 0, 1))
     bar(b, (-6.6, y + 1.42, UZ0 + 0.02), (-6.6, y + 1.42, UZ0 + 0.16), 0.05, 0.022, "beam", 0.006)
     candle(b, -6.6, y + 1.432, UZ0 + 0.12, 0.09)
+    # plaited rush mats before the doors, a broom and a pail left standing
+    for x, z in ((1.0, -3.0), (2.8, -2.1), (6.1, -2.1), (-5.2, -2.1)):
+        for i in range(9):
+            zz = z - 0.14 + i * 0.035
+            tube(b, [(x - 0.3 + 0.06 * k, y + 0.01 + 0.004 * ((i + k) % 2), zz + 0.004 * math.sin(k + i)) for k in range(11)], 0.012, 5, "straw",
+                 tone=b.tone(0.15, 0.3), grime=0.75)
+    bucket(b, 4.3, y, -3.03, 0.13, 0.25)
+    tube(b, [(4.65, y + 0.3, -3.03), (4.66, y + 1.4, -3.17)], 0.013, 8, "plank", tone=0.55)
+    for i in range(70):
+        a, r = b.rng.random() * TAU, b.rng.random() ** 0.5
+        top = V((4.65 + math.cos(a) * r * 0.022, y + 0.33, -3.03 + math.sin(a) * r * 0.022))
+        tube(b, [top, V((4.64 + math.cos(a) * r * 0.1, y + 0.006, -3.0 + math.sin(a) * r * 0.08))], [0.0035, 0.0015], 3, "straw",
+             tone=b.tone(0.2, 0.4), caps=(False, False))
+    hoop(b, (4.649, y + 0.27, -3.028), 0.032, 0.006, "straw", 12, sect=4, tone=0.25)
     herbs(b, -7.2, TY - 0.2, -3.0)
     onions(b, -6.7, TY - 0.05, -4.5)
 

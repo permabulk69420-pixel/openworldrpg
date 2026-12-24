@@ -26,7 +26,7 @@ ROOMS = {
     "inn": dict(
         kits=("inn_tap", "inn_up"), places="/home/claude/work/rpg/tavern/places.json", density=(18, 18) if DRAFT else (38, 36),
         day=(2.3, 2.75, 3.2), candle=(0.150, 0.074, 0.025), hearth=2.4, hearth_wide=0.24, gain=(4.6, 4.2), fill=(0.034, 0.028, 0.024), eye=(0.50, 0.80, 0.02),
-        guests=(("innkeeper", None, "wipe,lean"), ("carter", "t1_back", "sit,sit_drink"), ("widow", "fire_settle", "sit"), ("oldman", "fire_stool", "sit")),
+        guests=(("innkeeper", None, "wipe,lean"), ("carter", "t1_back", "talk,drink"), ("widow", "t1_front", "listen,eat"), ("oldman", "fire_stool", "warm,doze")),
     ),
 }
 t0 = time.time()

@@ -319,7 +319,7 @@ STAND = {k: houses(k, r) for k, r in where.items() if k in JOINED}
 # Fires that light what is round them: where, how wide and how strong. They are baked for the squares near them, into
 # the blue of the light maps as the root of a quarter of the light.
 pit = STAND["smithy"][0][0] @ np.float32([*FORGE, 1])
-FIRES = [(pit[:3] + np.float32([0, 0.10, 0]), 0.22, 0.8)]
+FIRES = [(pit[:3] + np.float32([0, 0.10, 0]), 0.22, 1.7)]
 rooms = {}
 
 
@@ -672,7 +672,7 @@ people = {
 }
 maid = [(-74.2, 390.6), (-73.5, 385.5), (-68.0, 383.5), (-59.0, 387.5), (-50.5, 393.0), (-49.5, 402.0), (-57.0, 412.0), (-66.5, 418.0), (-70.5, 436.0), (-71.5, 449.0)]
 # Doors that lead somewhere: the ring on them, which way they face, and where one stands who comes out.
-DOORS = {"inn": ("inn", (-1.96, 1.15, 4.36), (0, 0, 1), (-1.96, 0.18, 5.15))}
+DOORS = {"inn": ("inn", (-1.96, 1.15, 4.36), (0, 0, 1), (-1.96, 0.0, 5.15))}
 doors = [dict(room=room, ring=(STAND[kit][0][0] @ np.float32([*ring_, 1]))[:3].tolist(), out=(STAND[kit][0][0][:3, :3] @ np.float32(out)).tolist(), stand=(STAND[kit][0][0] @ np.float32([*at_, 1]))[:3].tolist()) for room, (kit, ring_, out, at_) in DOORS.items()]
 stone = where["runestone"][0]
 tower = STAND["church"][0][0] @ np.float32([-9.0, 24.0, 0, 1])
