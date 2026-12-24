@@ -961,6 +961,19 @@ def noticeboard(k, lod):
         rnd = R("nb", i)
         board(k, [(x + .004, .92 + rnd.uniform(-.02, .02)), (x + w - .004, .92), (x + w - .004, 1.72 + rnd.uniform(-.015, .015)),
                   (x + .004, 1.72)], 0.0, .035, rnd)
+    if lod == 0:
+        # braces under the frame, iron nails holding the sheets up and stones wedged round the posts
+        for x in (-1, 1):
+            k.beam((x * .62, .55, .0), (x * .36, .92, .0), .065, .055, "beam", up=(0, 0, 1))
+            for i in range(3):
+                rnd = R("nbstone", x, i)
+                a = 2.1 * i + rnd.uniform(-.4, .4)
+                c = V((x * .66 + math.cos(a) * .1, .0, math.sin(a) * .1))
+                r = rnd.uniform(.055, .09)
+                k.loft([[tuple(c + V((math.cos(t * math.tau / 7) * r * q * rnd.uniform(.8, 1.2), y * r, math.sin(t * math.tau / 7) * r * q))) for t in range(7)]
+                        for y, q in ((-.3, 1.0), (.45, .95), (.8, .5))], "lime", caps=(False, True), tone=.15, moss=.4)
+        for nx, ny in ((-.45, 1.6), (-.12, 1.61), (.11, 1.59), (.46, 1.585), (-.4, 1.29), (.14, 1.31), (.45, 1.305), (-.08, 1.295)):
+            k.tube([(nx, ny, .03), (nx, ny, .048)], .009, 5, "iron", smooth=False, caps=(False, True))
     for y in (.93, 1.72):
         k.beam((-.66, y, .03), (.66, y + .006, .03), .035, .065, "beam")
     quad = [V((-.53, 1.01, .037)), V((.53, 1.0, .037)), V((.53, 1.65, .037)), V((-.53, 1.66, .037))]

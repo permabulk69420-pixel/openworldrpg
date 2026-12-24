@@ -338,6 +338,13 @@ def level(x, z, h):
             sd, along = L.near_stream(X[near], Z[near])
             k = k * L.smooth(-0.1, 0.9, sd - L.width(along))
         H[near] = H[near] * (1 - k) + floor * k
+    # Somebody made it even where a stall or a table was to stand.
+    for kit, tx, tz, *_ in THINGS:
+        if kit in ("stall_a", "stall_b", "table", "barrels", "crates", "sacks", "haystack", "hayrack", "trough", "well", "beehives"):
+            near = (np.abs(X - tx) < 4) & (np.abs(Z - tz) < 4)
+            d = np.hypot(X[near] - tx, Z[near] - tz)
+            k = 1 - L.smooth(1.3, 3.2, d)
+            H[near] = H[near] * (1 - k) + H[near][d < 1.3].mean() * k
     # Up to the ends of the bridge.
     bx, bz = BRIDGE
     top = L.water(bz) + 1.3

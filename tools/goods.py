@@ -17,7 +17,7 @@ import timber  # noqa: E402
 from timber import Builder, V, build_kit  # noqa: E402,F401
 
 import bits  # noqa: E402
-from bits import TAU, Round, bar, cask, quad  # noqa: E402
+from bits import TAU, Round, bar, cask, quad, sack  # noqa: E402
 
 _tiles = dict(timber.TILE)
 import tavern  # noqa: E402
@@ -255,72 +255,6 @@ def heap_of_apples(b, y, radius, r=0.04, crown=0.055):
         apple(b, x + b.rng.uniform(-0.006, 0.006), y + up - r + b.rng.uniform(-0.006, 0.008), z + b.rng.uniform(-0.006, 0.006), r * b.rng.uniform(0.9, 1.08))
 
 
-def sack(b, r=0.24, h=0.56, sides=28, tone=None, key=0):
-    """A full sack of coarse linen: slumped on its seat, creased, the neck tied and the mouth ragged."""
-    rnd = R("sack", key, r)
-    tone = rnd.uniform(0.0, 0.12) if tone is None else tone
-    n = sides if b.lod == 0 else (8 if b.lod == 1 else 6)
-    # height, radius, squareness, creasing
-    prof = [(0.0, 0.86, 0.7, 0.2), (0.025, 1.05, 0.65, 0.5), (0.09, 1.11, 0.7, 1.0), (0.19, 1.06, 0.75, 0.8), (0.31, 0.99, 0.8, 0.6),
-            (0.43, 0.96, 0.82, 0.5), (0.54, 0.91, 0.85, 0.7), (0.64, 0.80, 0.9, 1.0), (0.73, 0.60, 0.95, 1.2), (0.805, 0.34, 1.0, 1.0),
-            (0.85, 0.215, 1.0, 0.4), (0.89, 0.24, 1.0, 1.0), (0.945, 0.37, 1.0, 1.6), (1.0, 0.44, 1.0, 2.2)]
-    if b.lod:
-        prof = [prof[0], prof[2], prof[7], prof[10], prof[13]]
-    seed = V((rnd.uniform(0, 30), rnd.uniform(0, 30), 0))
-    lean = V((rnd.uniform(-0.09, 0.09), 0, rnd.uniform(-0.07, 0.07))) * r / 0.24
-    tip = [rnd.uniform(-0.022, 0.012) for _ in range(n)]
-    pleat = rnd.uniform(0, TAU)
-
-    def at(i, k):
-        f, q, sq, crease = prof[i]
-        a = TAU * k / n
-        c, s = math.cos(a), math.sin(a)
-        x = math.copysign(abs(c) ** sq, c) * 1.06
-        z = math.copysign(abs(s) ** sq, s) * 0.86
-        nz = noise.noise(V((c * 2.2, f * 4.5, s * 2.2)) + seed)
-        k2 = 1 + nz * 0.15 * crease + noise.noise(V((c * 5.5, f * 9, s * 5.5)) + seed) * 0.1 * crease
-        # a few hard folds running up from the seat
-        k2 -= max(0.0, math.sin(a * 5 + seed.x + f * 4)) ** 6 * 0.09 * max(0.0, 1 - f * 1.3)
-        if f > 0.68:  # the gathers of the neck
-            k2 += math.sin(a * 8 + pleat) * 0.13 * min((f - 0.68) * 6, 1.0) * (1.15 if f > 0.9 else 1.0)
-        p = V((x * q * r * k2, f * h, z * q * r * k2)) + lean * f * f
-        if f > 0.95:
-            p.y += tip[k] * h / 0.56
-        if 0.05 < f < 0.7:
-            p.y += nz * 0.022
-        return p
-
-    rings = [[at(i, k) for k in range(n)] for i in range(len(prof))]
-
-    def shade(i, k):
-        f = prof[i][0]
-        a = TAU * k / n
-        g = 0.78 + noise.noise(V((math.cos(a) * 5.5, f * 9, math.sin(a) * 5.5)) + seed) * 0.5 + noise.noise(V((math.cos(a) * 1.6, f * 2.5, math.sin(a) * 1.6)) - seed) * 0.3
-        g -= max(0.0, math.sin(a * 5 + seed.x + f * 4)) ** 6 * 0.35 * max(0.0, 1 - f * 1.3)
-        if 0.8 < f < 0.9:
-            g *= 0.6
-        return min(g, 1.0)
-
-    axis = lambda i, k, p: (p.x - lean.x * prof[i][0] ** 2, 0.15 if prof[i][0] > 0.6 else 0, p.z - lean.z * prof[i][0] ** 2)
-    skin(b, rings, "linen", axis, tone=tone, grime=shade)
-    top = rings[-1]
-    quad(b, rings[0], "linen", tone=tone - 0.05, grime=0.4, want=(0, -1, 0))  # its seat: seen when it lies
-    if b.lod == 0:
-        # inside of the mouth
-        inner = [[V((p.x * 0.9 + lean.x * 0.1, p.y - 0.004, p.z * 0.9 + lean.z * 0.1)) for p in top],
-                 [V((p.x * 0.45 + lean.x * 0.55, h * 0.9, p.z * 0.45 + lean.z * 0.55)) for p in top]]
-        skin(b, inner, "linen", lambda i, k, p: (-(p.x - lean.x), 0.5, -(p.z - lean.z)), tone=tone - 0.05, grime=lambda i, k: (0.7, 0.3)[i])
-        neck = lean * 0.72 + V((0, h * 0.853, 0))
-        for d in (-0.008, 0.008):
-            tube(b, [p + V((0, d, 0)) for p in loop(neck, r * 0.24, 17, (1, 0, 0), (0, 0, 0.86))], 0.0065, 5, "straw", tone=0.2, caps=(False, False))
-        e = neck + V((r * 0.25, 0, 0.02))
-        for s in (-1, 1):
-            tube(b, [e, e + V((0.025, -0.02, s * 0.025)), e + V((0.035, -0.085, s * 0.04))], [0.0055, 0.005, 0.004], 5, "straw", tone=0.2)
-        quad(b, loop((lean.x, h * 0.9, lean.z), r * 0.2, 10), "linen", tone=tone, grime=0.25, want=(0, 1, 0))
-    else:
-        quad(b, top, "linen", tone=tone, grime=0.6, want=(0, 1, 0))
-
-
 def crate(b, w, h, d, tone=None, lid="on", key=0):
     """A slatted crate with corner battens and nail heads; stands at the origin."""
     rnd = R("crate", key, w)
@@ -395,8 +329,7 @@ def crates(b):
                 a = i * 2.4
                 apple(b, math.cos(a) * 0.035 * i ** 0.6 * 1.6, 0.3, math.sin(a) * 0.03 * i ** 0.6 * 1.6 - 0.02)
     # a sack lying on the lower one
-    with Tilt(b, (0.52, 0.635, 0.02), 0.1, math.pi / 2):
-        sack(b, 0.17, 0.46, key="oncrate")
+    sack(b, (0.32, 0.455, 0.02), 0.17, 0.46, turn=-math.pi / 2 + 0.1, key="oncrate", lying=True)
     b.col_box(-0.67, 0.67, 0, 0.5, -0.275, 0.275)
     with b.at(-0.3, 0, 0, math.degrees(0.28)):
         b.col_box(-0.275, 0.275, 0.5, 0.92, -0.24, 0.24)
@@ -404,10 +337,8 @@ def crates(b):
 
 def sacks(b):
     for x, z, s, yaw, key in ((-0.3, -0.12, 1.0, 0.4, "a"), (0.22, -0.2, 0.92, 1.9, "b"), (-0.02, 0.22, 0.84, 3.3, "c")):
-        with b.at(x, 0, z, math.degrees(yaw)):
-            sack(b, 0.245 * s, 0.66 * s, key=key)
-    with Tilt(b, (0.66, 0.19, 0.3), -0.5, math.pi / 2 - 0.04):
-        sack(b, 0.19, 0.55, key="d", tone=0.2)
+        sack(b, (x, 0, z), 0.245 * s, 0.66 * s, turn=yaw, key=key)
+    sack(b, (0.42, 0, 0.19), 0.19, 0.55, turn=-2.07, key="d", lying=True)
     b.col_box(-0.52, 0.52, 0, 0.6, -0.35, 0.35)
 
 
@@ -869,8 +800,7 @@ def food_goods(b, y):
         wicker(b, 0.2, 0.29, 0.26, handles=True)
         cabbage(b, -0.08, 0.14, -0.04, 0.095)
         cabbage(b, 0.11, 0.15, 0.06, 0.085)
-    with b.at(0.2, 0, 0.45, 40):
-        sack(b, 0.19, 0.46, sides=14, key="stall_a")
+    sack(b, (0.2, 0, 0.45), 0.19, 0.46, turn=0.7, key="stall_a")
 
 
 def cloth_goods(b, y):
@@ -884,8 +814,7 @@ def cloth_goods(b, y):
             wicker(b, 0.15, 0.21, 0.12)
         with b.at(-0.6, 0, 0.25):
             wicker(b, 0.2, 0.29, 0.26)
-        with b.at(0.7, 0, -0.25, 40):
-            sack(b, 0.22, 0.55, key="stallsack")
+        sack(b, (0.7, 0, -0.25), 0.22, 0.55, turn=0.7, key="stallsack")
         return
     for i, (x, z, h, yaw, rect, mat, tone, flap) in enumerate((
             (-1.09, 0.47, 0, 0.05, MADDER, "painted", 0.7, 0.0), (-0.935, 0.45, 0, -0.04, WOAD, "painted", 0.75, 0.0),
@@ -921,8 +850,7 @@ def cloth_goods(b, y):
         wicker(b, 0.2, 0.29, 0.26, handles=True)
     roll(b, -0.62, 0.17, 0.2, 0.5, None, "wool", 0.4, length=0.52, r=0.075, flap=0, seed=20)
     roll(b, -0.57, 0.17, 0.37, 0.65, MADDER, "painted", 0.45, length=0.46, r=0.065, flap=0, seed=21)
-    with b.at(0.7, 0, -0.25, 40):
-        sack(b, 0.22, 0.55, sides=14, key="stallsack")
+    sack(b, (0.7, 0, -0.25), 0.22, 0.55, turn=0.7, key="stallsack")
     pot_(b, 0.5, 0, 0.45, 0, 1.6, "open")
 
 
@@ -1466,52 +1394,107 @@ def beehives(b):
 
 
 def midden(b):
-    """One trodden, forked-over heap of muck, straw and kitchen waste."""
+    """A dung heap: a wet dark core, clods forked onto it, mats of rotting straw, dry litter on top, boards
+    holding the back of it and a wooden fork left standing."""
     fine = b.lod == 0
-    n, m = (36, 10) if fine else ((10, 3) if b.lod == 1 else (6, 1))
-    rings = heap(b, (0, 0.02, 0), 1.15, 0.55, 0.96, "daub", n, m, 0.24, 0.1, lambda i, k: 0.45 + 0.2 * noise.noise(V((i * 0.9, k * 0.8, 5.0))), 5.0, flat=0.6)
+    back = -0.9  # the boards
+
+    def top(x, z):
+        d = (x / 1.18) ** 2 + (z / 0.98) ** 2
+        lumpy = 1 + noise.noise(V((x * 2.6, z * 2.6, 7.0))) * 0.45 + noise.noise(V((x * 6, z * 6, 3.0))) * 0.2
+        return max(0.0, 1 - d) ** 0.62 * (0.40 + 0.12 * noise.noise(V((x * 1.3, z * 1.3, 1.0)))) * lumpy
+
+    n, m = (28, 7) if fine else ((10, 3) if b.lod == 1 else (6, 1))
+    rings = []
+    for i in range(m + 1):
+        q = 1 - i / m
+        ring = []
+        for k in range(n):
+            a = TAU * k / n
+            edge = 1 + noise.noise(V((math.cos(a) * 2.5, math.sin(a) * 2.5, 9.0))) * 0.22
+            x, z = math.cos(a) * 1.18 * q * edge, math.sin(a) * 0.98 * q * edge
+            x = max(x, back)
+            ring.append(V((x, max(top(x / edge, z / edge), 0.0) + (0.012 if i else -0.03), z)))
+        rings.append(ring)
+    skin(b, rings, "daub", lambda i, k, p: (p.x * 0.4, 1, p.z * 0.4), tone=0.0, smooth=not fine,
+         grime=lambda i, k: 0.05 + 0.12 * noise.noise(V((i * 0.9, k * 0.7, 2.0))))
     b.col_box(-0.95, 0.95, 0, 0.5, -0.8, 0.8)
     if not fine:
+        for y in (0.08,) if b.lod == 1 else ():
+            bar(b, (back - 0.04, y + 0.07, -0.72), (back - 0.04, y + 0.07, 0.72), 0.04, 0.24, "boards", 0.0, tone=0.35)
         return
 
-    def on(rnd):
-        i, k = rnd.randrange(0, m - 1), rnd.randrange(n)
-        p = rings[i][k].lerp(rings[i][(k + 1) % n], rnd.random()).lerp(rings[i + 1][k], rnd.random())
-        out = V((p.x, 0.9, p.z)).normalized()
-        return p + out * 0.015, out, out.orthogonal()
+    def spot(rnd, lo=0.0, hi=0.97):
+        while True:
+            a, q = rnd.uniform(0, TAU), math.sqrt(rnd.uniform(lo, hi))
+            x, z = math.cos(a) * 1.18 * q, math.sin(a) * 0.98 * q
+            if x > back + 0.05:
+                return V((x, top(x, z), z))
 
-    wisps(b, 700, on, 0.15, 0.0055, (0.05, 0.75), "muck")
-    for i in range(34):  # forkfuls and clods
+    # clods: small, ragged and many, black and wet low down, browner above, straw stuck through them
+    for i in range(160):
         rnd = R("clod", i)
-        p, out, _ = on(rnd)
-        q = rnd.uniform(0.035, 0.085)
-        blob(b, p, q * 1.2, q * 0.7, q, "daub", 8, 5, 0.25, tone=rnd.uniform(0.0, 0.3), grime=rnd.uniform(0.3, 0.7), freq=22,
-             yaw=rnd.uniform(0, TAU))
-    for i in range(22):  # peelings, stalks and leaves
-        rnd = R("waste", i)
-        p, out, _ = on(rnd)
-        kind = rnd.choice(("cabbage", "onion", "cabbage", "herb", "apple"))
-        u = out.orthogonal().normalized()
-        v = out.cross(u)
-        q = rnd.uniform(0.025, 0.06)
-        pts = [p + out * 0.008 + (u * math.cos(TAU * k / 6) + v * math.sin(TAU * k / 6) * 0.6) * q * rnd.uniform(0.6, 1.3) for k in range(6)]
-        quad(b, pts, "food", uv=[square_food(kind)[:2]] * 0 or uv_in(FOOD[kind], [(0.5 + math.cos(TAU * k / 6) * 0.4, 0.5 + math.sin(TAU * k / 6) * 0.4) for k in range(6)]),
-             tone=rnd.uniform(0.05, 0.4), grime=0.7, want=out)
-    for i in range(5):  # bones and a broken pot
-        rnd = R("bone", i)
-        p, out, _ = on(rnd)
-        d = out.orthogonal().normalized() * rnd.uniform(0.05, 0.09)
-        tube(b, [p - d, p - d * 0.6 + out * 0.012, p + d * 0.6 + out * 0.012, p + d], [0.017, 0.009, 0.009, 0.016], 6, "wax", tone=0.35)
-    for i in range(4):
-        rnd = R("sherd", i)
-        p, out, _ = on(rnd)
-        u = out.orthogonal().normalized()
-        v = out.cross(u)
-        quad(b, [p + out * 0.02 + u * 0.06, p + out * 0.035 + v * 0.045, p + out * 0.01 - u * 0.04], "pot", tone=0.5, want=out)
-    # the fork left standing in it
-    pole(b, [(0.55, 0.3, 0.2), (0.75, 0.68, 0.32), (0.95, 1.05, 0.43)], 0.018, 8, tone=0.5, mat="plank")
+        p = spot(rnd)
+        q = rnd.uniform(0.025, 0.062) * (1.15 - 0.3 * p.y)
+        dry = min(p.y / 0.4, 1.0)
+        blob(b, p + V((0, q * 0.05, 0)), q * rnd.uniform(1.0, 1.8), q * rnd.uniform(0.4, 0.65), q, "thatch" if i % 3 == 0 else "daub", 6, 3, 0.55,
+             tone=rnd.uniform(0.0, 0.06) + dry * 0.05, grime=rnd.uniform(0.0, 0.14) + dry * 0.22, freq=38, yaw=rnd.uniform(0, TAU))
+    # mats of straw pressed into it, in layers, their edges ragged
+    for i in range(40):
+        rnd = R("mat", i)
+        p = spot(rnd, 0.0, 0.85) if i < 30 else spot(rnd, 0.75, 1.0)
+        yaw = rnd.uniform(0, TAU)
+        u, v = V((math.cos(yaw), 0, math.sin(yaw))), V((-math.sin(yaw), 0, math.cos(yaw)))
+        lu, lv = rnd.uniform(0.16, 0.32), rnd.uniform(0.09, 0.17)
+        lift = rnd.uniform(0.02, 0.055)
+        grid = []
+        for a in range(5):
+            row = []
+            for e in range(4):
+                q = p + u * (a / 4 - 0.5) * lu * 2 * (1 + noise.noise(V((a * 1.7, e * 2.3, i))) * 0.5) + v * (e / 3 - 0.5) * lv * 2 * (1 + noise.noise(V((e * 1.9, a, i + 3))) * 0.7)
+                q.x = max(q.x, back + 0.02)
+                q.y = max(top(q.x, q.z), 0.0) + lift - (0.03 if e in (0, 3) or a in (0, 4) else 0.0)
+                row.append(q)
+            grid.append(row)
+        dry = min(p.y / 0.35, 1.0)
+        for a in range(4):
+            for e in range(3):
+                pts = [grid[a][e], grid[a + 1][e], grid[a + 1][e + 1], grid[a][e + 1]]
+                for tri in ((pts[0], pts[1], pts[2]), (pts[0], pts[2], pts[3])):
+                    quad(b, list(tri), "thatch", uv=[((q - p).dot(v) / 0.7 + i * 0.13, (q - p).dot(u) / 0.7) for q in tri],
+                         tone=0.2 + dry * 0.45 + rnd.uniform(-0.1, 0.1), grime=0.4 + dry * 0.5, want=(0, 1, 0))
+
+    def straws(count, key, lo, hi, tone, grime, length, lift):
+        for i in range(count):
+            rnd = R(key, i)
+            p = spot(rnd, lo, hi) + V((0, rnd.uniform(*lift), 0))
+            d = V((rnd.uniform(-1, 1), 0, rnd.uniform(-1, 1))).normalized()
+            e = p + d * length * rnd.uniform(0.5, 1.4)
+            e.x = max(e.x, back + 0.02)
+            e.y = max(top(e.x, e.z), 0.0) + rnd.uniform(*lift)
+            side = V((-d.z, 0, d.x)) * 0.0045
+            mid = (p + e) / 2 + V((0, 0.015, 0))
+            quad(b, [p - side, mid - side, mid + side, p + side], "straw", tone=rnd.uniform(*tone), grime=grime, want=(0, 1, 0))
+            quad(b, [mid - side, e, mid + side], "straw", tone=rnd.uniform(*tone), grime=grime, want=(0, 1, 0))
+
+    straws(290, "rot", 0.15, 1.15, (0.0, 0.35), 0.55, 0.13, (0.012, 0.05))
+    straws(300, "dry", 0.0, 0.55, (0.55, 1.0), 1.0, 0.15, (0.045, 0.09))
+    straws(120, "litter", 0.95, 1.45, (0.35, 0.85), 0.8, 0.14, (0.008, 0.02))
+    # the boards that hold the back of it, on two stakes
+    for y, t in ((0.085, 0.24), (0.245, 0.34)):
+        bar(b, (back - 0.045, y, -0.74 + y * 0.1), (back - 0.05, y + 0.012, 0.76), 0.04, 0.15, "boards", 0.008, up=(0, 1, 0), segs=5,
+            adze=0.004, tone=t, grime=0.7)
+    for z in (-0.55, 0.58):
+        bar(b, (back - 0.105, -0.15, z), (back - 0.085, 0.46, z + 0.01), 0.075, 0.07, "beam", 0.018, up=(0, 0, 1), segs=3, adze=0.006, tone=0.25)
+    # a wooden fork left standing in it
+    grip, head, tip = V((0.92, 1.28, 0.46)), V((0.55, 0.52, 0.22)), V((0.38, 0.17, 0.11))
+    pole(b, [head, head.lerp(grip, 0.5), grip], 0.019, 9, tone=0.55, mat="plank")
+    across = (grip - head).cross(V((0, 1, 0))).normalized()
+    bar(b, head - across * 0.1, head + across * 0.1, 0.04, 0.035, "beam", 0.008, tone=0.45)
     for s in (-1, 0, 1):
-        tube(b, [(0.56, 0.31, 0.21), (0.50 + s * 0.03, 0.2, 0.17 - s * 0.05), (0.45 + s * 0.05, 0.08, 0.15 - s * 0.08)], [0.009, 0.008, 0.004], 6, "iron", tone=0.4)
+        a0 = head + across * s * 0.085
+        e = tip + across * s * 0.13
+        tube(b, [a0, a0.lerp(e, 0.55) + V((0, 0.035, 0)), e], [0.014, 0.012, 0.006], 7, "beam", tone=0.45)
 
 
 # ------------------------------------------------------------------ washing, light and practice
@@ -1693,8 +1676,7 @@ def dummy(b):
         rings.append(ring)
     skin(b, rings, "linen", lambda i, k, p: (p.x - 0.012, 0, p.z), tone=0.1,
          grime=lambda i, k: min(1.0, 0.75 + noise.noise(V((i * 0.7, k * 0.45, 1.0))) * 0.6))
-    with b.at(0.015, 1.56, 0.012, 15):
-        sack(b, 0.135, 0.33, sides=20, key="head", tone=0.14)
+    sack(b, (0.015, 1.56, 0.012), 0.135, 0.33, turn=0.26, key="head")
     bar(b, (-0.62, 1.39, 0.0), (0.62, 1.33, 0), 0.075, 0.075, "beam", 0.018 if fine else 0.0, segs=6 if fine else 1, adze=0.006 if fine else 0, tone=0.35)
     shield(b, (0.56, 1.20, 0.09), 0.30, MADDER, -0.12, -0.04)
     for a in (0, math.pi / 2):
@@ -1810,8 +1792,7 @@ def scarecrow(b):
     for side in (-1, 1):
         pts = [(side * 0.15 + 0.035, 1.425, 0), (side * 0.3 + 0.01, 1.405, 0.006), (side * 0.45, 1.38, 0.004), (side * 0.6, 1.345, 0.01)]
         tube(b, pts, [0.095, 0.068, 0.072, 0.05], 16 if fine else 5, "wool", tone=0.12, caps=(False, False))
-    with b.at(0.055, 1.52, 0.012):
-        sack(b, 0.12, 0.31, sides=24, key="crow", tone=0.2)
+    sack(b, (0.055, 1.52, 0.012), 0.12, 0.31, turn=1.57, key="crow")
     hat = [(0.29, -0.035), (0.295, -0.022), (0.20, -0.002), (0.135, 0.012), (0.115, 0.095), (0.075, 0.14), (0.0, 0.155)]
     with Tilt(b, (0.062, 1.765, 0.0), 0.0, -0.09, -0.06):
         lathe(b, (0, 0, 0), hat, 30 if fine else 7, "straw", tone=0.15, rough=0.035)

@@ -14,6 +14,7 @@ from pathlib import Path
 import bpy
 from mathutils import Matrix, Vector, noise
 
+import bits
 import timber
 
 OUT = Path("kits")
@@ -336,6 +337,123 @@ def ring(n, rad, phase=0.0):
     return [(math.cos(TAU * i / n + phase) * rad, -math.sin(TAU * i / n + phase) * rad) for i in range(n)]
 
 
+# stones -------------------------------------------------------------------------------------
+def rock(k, c, size, n=6, mat="lime", tone=0.14, rot=None, seed=0, round_=0.62, amp=0.09, chips=5, moss=0.45,
+         lichen=0.35, taper=0.0):
+    """A weathered field stone: a rounded block, lumpy, with flat chips knocked off it, pale lichen and moss on
+    the side that faces the sky. `c` is its middle."""
+    rnd = random.Random("rock:%s:%d" % (k.name, seed))
+    c = V(*c)
+    rot = rot or Matrix.Identity(3)
+    half = V(*size) / 2
+    off = V(rnd.uniform(0, 40), rnd.uniform(0, 40), rnd.uniform(0, 40))
+    cuts = []
+    for i in range(chips):
+        d = V(rnd.uniform(-1, 1), rnd.uniform(-0.4, 1), rnd.uniform(-1, 1)).normalized()
+        cuts.append((d, rnd.uniform(0.8, 0.93)))
+    verts, index, quads = [], {}, []
+
+    def vert(p):
+        key = (round(p.x, 4), round(p.y, 4), round(p.z, 4))
+        if key not in index:
+            d = p.normalized()
+            # between a cube and a ball
+            s = p.lerp(d, round_)
+            s *= 1 + amp * 1.7 * noise.noise(d * 1.5 + off) + amp * 0.7 * noise.noise(d * 4.2 + off)
+            flat = 0
+            # the chips: whatever stands beyond a cutting plane is pushed back onto it
+            reach = (1 - round_) * sum(abs(e) for e in d) / max(1e-6, max(abs(e) for e in d)) + round_
+            for cut, depth in cuts:
+                over = s.dot(cut) - depth * max(1.0, reach * 0.93)
+                if over > 0:
+                    s -= cut * over
+                    flat = 1
+            q = V(s.x * half.x, s.y * half.y, s.z * half.z)
+            t = 1 - taper * clamp((s.y + 1) / 2)
+            q.x *= t
+            q.z *= t
+            index[key] = len(verts)
+            verts.append((c + rot @ q, flat, d))
+        return index[key]
+
+    for axis in range(3):
+        for sign in (-1, 1):
+            def at(i, j):
+                p = [0.0, 0.0, 0.0]
+                p[axis] = sign
+                p[(axis + 1) % 3] = -1 + 2 * i / n
+                p[(axis + 2) % 3] = -1 + 2 * j / n
+                return vert(V(*p))
+            for i in range(n):
+                for j in range(n):
+                    q = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)]
+                    quads.append(q if sign > 0 else q[::-1])
+    normals = [V(0, 0, 0) for _ in verts]
+    for q in quads:
+        a, b_, cc, d = (verts[i][0] for i in q)
+        fn = (cc - a).cross(d - b_)
+        for i in q:
+            normals[i] += fn
+    o = (rnd.random(), rnd.random())
+    m = PER[mat]
+    for q in quads:
+        pts = [verts[i][0] for i in q]
+        fn = (pts[2] - pts[0]).cross(pts[3] - pts[1])
+        ax = max(range(3), key=lambda e: abs(fn[e]))
+        uv = [(p[(ax + 1) % 3] / m * 2 + o[0], p[(ax + 2) % 3] / m * 2 + o[1]) for p in pts]
+        cols = []
+        for i in q:
+            p = verts[i][0]
+            nn = normals[i].normalized()
+            r, g = k.weather(p, nn)
+            patch = noise.noise(p * 7.5 + off)
+            t = tone + clamp((patch - 0.12) * 4) * lichen + noise.noise(p * 3.0 - off) * 0.08
+            sky = clamp((nn.y - 0.25) * 1.6) * moss * clamp(0.4 + noise.noise(p * 5.0 + off) * 1.8)
+            r *= 0.88 + 0.3 * noise.noise(p * 11 - off)
+            cols.append((clamp(r, 0.3, 1), clamp(g + sky, 0, 0.75), clamp(t), 0.0))
+        start = len(k.verts)
+        k.verts += pts
+        k.faces.append((list(range(start, start + 4)), mat, uv, cols, not all(verts[i][1] for i in q)))
+
+
+def weld(k, start):
+    """Joins the loose corners of faces made since `start` that lie together, so smooth shading runs over them."""
+    seen, remap = {}, {}
+    for f in k.faces[start:]:
+        idx = f[0]
+        for n, i in enumerate(idx):
+            p = k.verts[i]
+            key = (round(p.x, 4), round(p.y, 4), round(p.z, 4))
+            idx[n] = seen.setdefault(key, i)
+
+
+def pillow(k, quad, out, proud, bevel, mat, tone, moss=0.0, dirt=1.0):
+    """One dressed stone standing `proud` of a wall: its face and four worn edges (10 triangles). `quad` is its
+    four corners on the wall, any winding; `out` the way it faces."""
+    quad = [Vector(p) for p in quad]
+    out = Vector(out).normalized()
+    if (quad[1] - quad[0]).cross(quad[2] - quad[0]).dot(out) < 0:
+        quad.reverse()
+    mid = sum(quad, Vector()) / 4
+    top = []
+    for p in quad:
+        d = mid - p
+        top.append(p + d.normalized() * min(bevel, d.length * 0.4) * k.rng.uniform(0.7, 1.4)
+                   + out * proud * k.rng.uniform(0.75, 1.15))
+    start = len(k.faces)
+    o = (k.rng.random(), k.rng.random())
+    k.face(top, mat, tone=tone, off=o)
+    for i in range(4):
+        j = (i + 1) % 4
+        k.face([quad[i], quad[j], top[j], top[i]], mat, tone=clamp(tone - 0.06), off=o)
+    for f in k.faces[start:]:
+        cols = f[3]
+        for n, (r, g, t, a) in enumerate(cols):
+            p = k.verts[f[0][n]]
+            cols[n] = (clamp(r * dirt * (0.9 + 0.25 * noise.noise(p * 6.0)), 0.3, 1),
+                       clamp(g + moss * clamp(noise.noise(p * 2.7) * 2 + 0.3), 0, 0.6), t, a)
+
+
 # well ---------------------------------------------------------------------------------------
 def gable(k, ridge, eave_y, half_w, half_len, thick, mat="shingle", sag=0.03, verge=True):
     """A small roof with its ridge along X."""
@@ -383,32 +501,52 @@ def gable(k, ridge, eave_y, half_w, half_len, thick, mat="shingle", sag=0.03, ve
 
 def well(k):
     seg = (18, 12, 8)[k.level]
-    if k.level < 2:
-        k.lathe([(1.02, -0.6), (1.04, 0.05), (1.0, 0.45), (0.99, 0.76)], seg, "rubble", wobble=0.05)
-        if k.level == 0:  # packing under the coping, seen through its joints
-            inner, outer = ring(seg, 0.69), ring(seg, 1.0)
-            for i in range(seg):
-                j = (i + 1) % seg
-                k.face([V(inner[i][0], 0.755, inner[i][1]), V(outer[i][0], 0.755, outer[i][1]),
-                        V(outer[j][0], 0.755, outer[j][1]), V(inner[j][0], 0.755, inner[j][1])], "rubble", r=0.45)
+    if k.level == 0:
+        # the kerb: stones laid in courses on a core of dark mortar, and a ring of thick coping stones
+        k.lathe([(0.985, -0.6), (0.985, 0.76)], seg, "daub", tone=0.05, r=lambda p: 0.35)
+        y = -0.08
+        for course, h in enumerate((0.25, 0.2, 0.22, 0.19)):
+            a = k.rng.uniform(0, TAU)
+            end = a + TAU
+            while a < end - 1e-3:
+                wide = k.rng.uniform(0.22, 0.44)
+                if end - a - wide < 0.2:
+                    wide = end - a
+                gap = 0.012
+                q = []
+                for aa, yy in ((a + gap, y + 0.008), (a + wide - gap, y + 0.008), (a + wide - gap, y + h - 0.008), (a + gap, y + h - 0.008)):
+                    q.append(V(math.cos(aa) * 1.015, yy + k.rng.uniform(-0.022, 0.022), -math.sin(aa) * 1.015))
+                m = a + wide / 2
+                pillow(k, q, V(math.cos(m), 0, -math.sin(m)), k.rng.uniform(0.04, 0.09), 0.065, "ashlar", k.tone(0.45, 0.28),
+                       0.35 if course == 0 else 0.08)
+                a += wide
+            y += h
+        n = 13
+        for i in range(n):
+            a = TAU * i / n + 0.1
+            rot = Matrix.Rotation(a, 3, "Y")
+            rock(k, rot @ V(0.875, 0.825 + k.rng.uniform(-0.012, 0.012), 0), (0.43, 0.17, TAU * 0.875 / n - 0.004), n=4,
+                 mat="ashlar", tone=k.tone(0.45, 0.2), rot=rot, seed=i, round_=0.3, amp=0.06, chips=3, moss=0.2,
+                 lichen=0.2)
         # the shaft, dark going down
-        k.lathe([(0.7, 0.76), (0.69, 0.3), (0.68, -0.5)], seg, "rubble",
-                r=lambda p: clamp(0.2 + p.y * 0.55, 0.12, 0.7))
+        k.lathe([(0.7, 0.8), (0.69, 0.3), (0.68, -0.5)], seg, "rubble", r=lambda p: clamp(0.2 + p.y * 0.55, 0.12, 0.7))
         k.face([V(x, -0.45, z) for x, z in ring(seg, 0.69)], "iron", tone=0.05, r=0.1, g=0)
-        if k.level == 0:
-            n = 15
-            for i in range(n):
-                a = TAU * i / n + 0.1
-                rot = Matrix.Rotation(a, 3, "Y")
-                k.block(rot @ V(0.875, 0.815 + k.rng.uniform(-0.012, 0.012), 0), (0.4, 0.13, TAU * 0.875 / n - 0.015),
-                        "ashlar", rot=rot, bevel=0.022, jitter=0.012, tone=k.tone(0.5, 0.2))
-        else:
-            k.lathe([(1.07, 0.74), (1.07, 0.87), (0.68, 0.87), (0.68, 0.74)], seg, "ashlar", smooth=False)
+    elif k.level == 1:
+        k.lathe([(1.02, -0.6), (1.04, 0.05), (1.01, 0.45), (1.0, 0.76)], seg, "rubble", wobble=0.05)
+        k.lathe([(0.7, 0.76), (0.69, 0.3), (0.68, -0.5)], seg, "rubble", r=lambda p: clamp(0.2 + p.y * 0.55, 0.12, 0.7))
+        k.face([V(x, -0.45, z) for x, z in ring(seg, 0.69)], "iron", tone=0.05, r=0.1, g=0)
+        k.lathe([(1.08, 0.74), (1.08, 0.9), (0.68, 0.9), (0.68, 0.74)], seg, "ashlar", smooth=False)
     else:
-        k.lathe([(1.04, -0.6), (1.05, 0.86), (0.7, 0.86), (0.66, 0.6)], seg, "rubble", smooth=False)
+        k.lathe([(1.04, -0.6), (1.05, 0.88), (0.7, 0.88), (0.66, 0.6)], seg, "rubble", smooth=False)
         k.face([V(x, 0.6, z) for x, z in ring(seg, 0.66)], "iron", tone=0.05, r=0.2)
     for s in (-1, 1):
-        k.beam((s * 0.93, 0.2, 0), (s * 0.9, 2.56, 0), 0.14, 0.14, bevel=0.018)
+        if k.level == 0:
+            # round posts, barked smooth with use, a little out of true
+            k.tube([(s * 0.93, 0.2, 0), (s * 0.925, 1.0, 0.006), (s * 0.91, 1.8, -0.006), (s * 0.9, 2.56, 0)],
+                   [0.09, 0.083, 0.078, 0.072], 10, "beam", caps=True, tone=0.45)
+            k.tube([(s * 0.928, 0.86, 0.001), (s * 0.927, 0.93, 0.002)], 0.095, 10, "iron", tone=0.35)
+        else:
+            k.beam((s * 0.93, 0.2, 0), (s * 0.9, 2.56, 0), 0.14, 0.14)
         if k.level == 0:
             for t in (-1, 1):
                 k.beam((s * 0.915, 1.93, t * 0.02), (s * 0.915, 2.33, t * 0.46), 0.08, 0.08, side=X)
@@ -424,12 +562,14 @@ def well(k):
         k.tube([(1.05, 1.5, 0), (1.09, 1.5, 0), (1.09, 1.24, 0.1), (1.27, 1.24, 0.1)], 0.022, 6, "iron",
                smooth=False, tone=0.4)
         k.tube([(1.14, 1.24, 0.1), (1.28, 1.24, 0.1)], 0.032, 6, "plank", caps=True)
-        for i in range(6):  # rope wound on the drum
-            x = -0.14 + i * 0.045
-            k.tube([V(x, 1.5 + 0.128 * math.cos(TAU * t / 9), 0.128 * math.sin(TAU * t / 9)) for t in range(10)],
-                   0.018, 3, "straw", tone=0.2)
+        coil = []  # rope wound on the drum, one long run of turns
+        for i in range(12 * 9 + 1):
+            t = i / 12
+            coil.append(V(-0.19 + t * 0.042, 1.5 + 0.126 * math.cos(TAU * t), 0.126 * math.sin(TAU * t)))
+        k.tube(coil, 0.017, 4, "straw", tone=0.2)
         # rope down to the bucket standing on the rim
-        k.tube([(0.1, 1.5, 0.125), (0.12, 1.3, 0.3), (0.2, 1.21, 0.82)], 0.016, 4, "straw", tone=0.2)
+        k.tube([(0.18, 1.5, 0.126), (0.18, 1.42, 0.2), (0.19, 1.3, 0.45), (0.2, 1.3, 0.7), (0.2, 1.275, 0.86)], 0.017, 5, "straw",
+               tone=0.2)
     if k.level < 2:
         b = V(0.2, 0.88, 0.86)
         seg = 10 if k.level == 0 else 6
@@ -543,7 +683,9 @@ def bridge(k):
                 if L == 0:
                     sides += [[q[0], q[3], pt(a0, ro, back), pt(a0, ARCH_R, back)],
                               [q[2], q[1], pt(a1, ARCH_R, back), pt(a1, ro, back)]]
-                for f in [q] + sides:
+                if L == 0:  # the face of each arch stone stands out, its edges worn round
+                    pillow(k, q, (0, 0, s), 0.04, 0.035, "ashlar", tone, moss=0.06)
+                for f in (sides if L == 0 else [q] + sides):
                     k.face(f if s > 0 else f[::-1], "ashlar", tone=tone)
     # roadway, gently humped
     dx = samples(-7, 7, (0.7, 1.75, 2.34)[L])
@@ -568,7 +710,7 @@ def bridge(k):
                 q = [V(a, road(a) - 0.03, z), V(b, road(b) - 0.03, z), V(b, hb + up, z), V(a, ha + up, z)]
                 if s * out < 0:
                     q.reverse()
-                k.face(q, "rubble", tone=0.55, r=None if out > 0 else 0.85)
+                k.face(q, "daub" if L == 0 else "rubble", tone=0.1 if L == 0 else 0.55, r=0.5 if L == 0 else (None if out > 0 else 0.85))
             if L > 0:
                 top = [V(a, ha + coping, zo), V(b, hb + coping, zo), V(b, hb + coping, zi), V(a, ha + coping, zi)]
                 if s < 0:
@@ -586,6 +728,25 @@ def bridge(k):
             if n.x * end < 0:
                 q.reverse()
             k.face(q, "rubble", tone=0.5)
+        if L == 0:  # the parapet's blocks, three courses on each face, over the dark mortar
+            for z, out in ((zo, 1), (zi, -1)):
+                low, high = -0.02, PH - coping + 0.012
+                h = (high - low) / 3
+                for course in range(3):
+                    x = -7.0
+                    first = k.rng.uniform(0.25, 0.7)
+                    while x < 7.0 - 1e-6:
+                        ln = first if x == -7.0 else k.rng.uniform(0.34, 0.8)
+                        if 7.0 - x - ln < 0.28:
+                            ln = 7.0 - x
+                        a, b = x + 0.009, x + ln - 0.009
+                        y0, y1 = low + h * course + 0.008, low + h * (course + 1) - 0.008
+                        j = lambda: k.rng.uniform(-0.012, 0.012)
+                        q = [V(a, road(a) + y0 + j(), z), V(b, road(b) + y0 + j(), z), V(b, road(b) + y1 + j(), z),
+                             V(a, road(a) + y1 + j(), z)]
+                        pillow(k, q, (0, 0, s * out), k.rng.uniform(0.022, 0.045), 0.045, "ashlar", k.tone(0.45, 0.26),
+                               moss=0.22 if course == 0 else 0.05)
+                        x += ln
         if L == 0:  # worn coping stones, one by one
             x = -7.06
             while x < 7.0:
@@ -615,7 +776,7 @@ STONE_LEAN = Matrix.Rotation(math.radians(4.5), 3, "Z") @ Matrix.Rotation(math.r
 
 
 def rough_stone(k, base, height, wx, wz, seg, levels, mat, rot=None, flat=(), tone=0.5, amp=0.11, top=0.55,
-                weather=True, smooth=False):
+                weather=True, smooth=False, worn=False):
     """A standing stone lofted from uneven rounded sections; `flat` lists angles whose faces stay plane."""
     rot = rot or Matrix.Identity(3)
     base = Vector(base)
@@ -632,14 +793,33 @@ def rough_stone(k, base, height, wx, wz, seg, levels, mat, rot=None, flat=(), to
             ex = math.copysign(abs(ca) ** 0.65, ca) * wx / 2
             ez = -math.copysign(abs(sa) ** 0.65, sa) * wz / 2
             k_ = 1 + amp * 2 * noise.noise(V(ca * 1.4 + phase, y * 1.5, sa * 1.4))
+            if worn:
+                # edges knocked about: pits and broken corners, the two carved faces left nearly whole
+                side = abs(ca) ** 1.5
+                d = V(ca * 3.5 + phase, y * 5.0, sa * 3.5)
+                k_ += side * (0.11 * noise.noise(d) - 0.16 * max(0.0, noise.noise(d * 0.6 + V(9, 0, 3)) - 0.1))
+                k_ += 0.02 * noise.noise(d * 2.3)
             p = V(ex * shrink * k_, y, ez * shrink * k_)
             if t > 0.9:
                 p.y += 0.16 * noise.noise(V(ca * 2 + phase, 3.1, sa * 2)) * height / 3
             row.append(base + rot @ p)
         rows.append(row)
         uv.append([((wx + wz) * 2 * j / seg / PER[mat] + o[0], y / PER[mat] + o[1]) for j in range(seg + 1)])
+    start = len(k.faces)
     k.grid(rows, mat, uv, closed=True, smooth=smooth, tone=tone)
-    k.face(rows[-1], mat, tone=tone)
+    if worn:
+        # pale lichen in patches, moss creeping up from the ground and lying on the top
+        for f in k.faces[start:]:
+            for n, (r, g, t, a) in enumerate(f[3]):
+                p = k.verts[f[0][n]]
+                t = tone + clamp((noise.noise(p * 4.2 + V(phase, 0, 0)) - 0.1) * 3.5) * 0.4
+                g += clamp((p.y - height * 0.86) * 3) * 0.3 + clamp(noise.noise(p * 2.8 + V(0, phase, 0)) * 2.5 - 0.5) * 0.3
+                f[3][n] = (r, clamp(g, 0, 0.75), clamp(t), a)
+        mid = sum(rows[-1], Vector()) / seg + rot @ V(0, 0.05, 0)
+        for j in range(seg):
+            k.face([rows[-1][j], rows[-1][(j + 1) % seg], mid], mat, tone=tone, g=0.45)
+    else:
+        k.face(rows[-1], mat, tone=tone)
     return rows
 
 
@@ -685,16 +865,17 @@ def runestone(k):
     L = k.level
     k.moss = 1.1
     k.rng = random.Random(77)
-    levels = [-0.1, 0.0, 0.12, 0.28, 0.44, 0.6, 0.74, 0.86, 0.94, 1.0]
+    levels = [-0.1, 0.0, 0.05, 0.12, 0.2, 0.28, 0.36, 0.44, 0.52, 0.6, 0.67, 0.74, 0.8, 0.86, 0.9, 0.94, 0.975, 1.0]
     if L == 1:
         levels = [-0.1, 0.12, 0.44, 0.74, 0.92, 1.0]
     if L == 2:
         levels = [-0.1, 0.5, 0.86, 1.0]
-    seg = (20, 12, 7)[L]
+    seg = (28, 12, 7)[L]
     plain = k.weather
     k.weather = lambda p, n: (lambda r, g: (clamp(r * (0.8 + 0.35 * noise.noise(p * 3.1)), 0.3, 1),
                                             clamp(g + 0.3 * clamp(noise.noise(p * 1.6 + V(5, 0, 0)) * 2), 0, 0.5)))(*plain(p, n))
-    rows = rough_stone(k, (0, 0, 0), 3.1, 0.92, 0.5, seg, levels, "lime", rot=STONE_LEAN, amp=0.07, tone=0.1)
+    rows = rough_stone(k, (0, 0, 0), 3.1, 0.92, 0.5, seg, levels, "lime", rot=STONE_LEAN, amp=0.07, tone=0.1,
+                       smooth=L == 0, worn=L == 0)
     # the runes: a column on the front and one on the back, following the skin of the stone
     if L < 2:
         for side, angle in (("front", 0.75), ("back", 0.25)):
@@ -717,18 +898,21 @@ def runestone(k):
                                p + tx * (b[0] - 0.5) * w + ty * (b[1] - 0.8) * w, n, 0.022)
                 else:
                     stroke(k, p - ty * 0.11, p + ty * 0.11, n, 0.07, glow=0.6)
-    # ring of small stones
+    # ring of small stones: field stones set on end, half sunk
     for i in range(7):
         a = TAU * (i + 0.5) / 7 + k.rng.uniform(-0.12, 0.12)
-        c = V(math.cos(a) * 2.2, -0.1, math.sin(a) * 2.2)
         h = k.rng.uniform(0.38, 0.68)
         rot = Matrix.Rotation(-a + math.pi / 2, 3, "Y") @ Matrix.Rotation(k.rng.uniform(-0.16, 0.16), 3, "X")
         tone = k.tone(0.14, 0.08)
-        if L == 2:
-            rough_stone(k, c, h, 0.38, 0.26, 4, [0, 1.0], "lime", rot=rot, tone=tone)
-        else:
-            rough_stone(k, c, h, 0.4, 0.27, 9 if L == 0 else 5, [0, 0.35, 0.75, 1.0] if L == 0 else [0, 0.7, 1.0],
-                        "lime", rot=rot, tone=tone, amp=0.16, top=0.4)
+        c = V(math.cos(a) * 2.2, h * 0.5 - 0.1, math.sin(a) * 2.2)
+        rock(k, c, (0.42 * k.rng.uniform(0.85, 1.15), h + 0.14, 0.3 * k.rng.uniform(0.85, 1.2)), n=(6, 2, 1)[L],
+             tone=tone, rot=rot, seed=i, round_=0.55, amp=0.11, chips=6, moss=0.55, taper=0.25)
+        if L == 0:  # small stuff fallen round its foot
+            for j in range(2):
+                a2 = k.rng.uniform(0, TAU)
+                rr = k.rng.uniform(0.05, 0.11)
+                rock(k, c + V(math.cos(a2) * 0.28, -c.y + rr * 0.2, math.sin(a2) * 0.28), (rr * 2, rr, rr * 1.6), n=2,
+                     tone=tone, seed=100 + i * 2 + j, moss=0.6, chips=2)
     if L == 0:
         for x, z, h in ((0.3, 0.46, 0.13), (0.38, 0.4, 0.08), (0.24, 0.55, 0.055), (-0.42, 0.42, 0.1)):
             k.lathe([(0.034, -0.02), (0.027, h * 0.8), (0.022, h)], 6, "linen", c=(x, 0, z), tone=0.85)
@@ -811,6 +995,12 @@ def wardpost_col(c):
 def shrine(k):
     L = k.level
     k.beam((0, -0.6, 0), (0, 1.2, 0), 0.2, 0.18, bevel=0.02, tone=0.45)
+    if L == 0:  # field stones packed round its foot
+        for i in range(6):
+            a = TAU * i / 6 + k.rng.uniform(-0.3, 0.3)
+            r = k.rng.uniform(0.07, 0.12)
+            rock(k, (math.cos(a) * 0.19, r * 0.3, math.sin(a) * 0.18), (r * 2.1, r * 1.3, r * 1.7), n=3, tone=k.tone(0.12, 0.08),
+                 rot=Matrix.Rotation(-a, 3, "Y"), seed=i, moss=0.6, chips=3)
     if L == 0:
         for s in (-1, 1):
             k.beam((s * 0.08, 0.82, 0.0), (s * 0.34, 1.16, 0.0), 0.08, 0.07, side=Z)
@@ -981,63 +1171,147 @@ def wheel_col(c):
 
 
 # graves -------------------------------------------------------------------------------------
-def slab(k, outline, depth, mat, rot, tone, base=V(0, 0, 0)):
-    """Extrudes a front outline of (x, y) into a leaning, chamfered slab."""
-    b = 0.018 if k.level == 0 else 0.0
-    cx = sum(p[0] for p in outline) / len(outline)
-    cy = sum(p[1] for p in outline) / len(outline)
-
-    def pt(p, z, inset=0.0):
-        x, y = p
-        d = math.hypot(x - cx, y - cy) or 1
-        return base + rot @ V(x - (x - cx) / d * inset, y - (y - cy) / d * inset, z)
-
-    h = depth / 2
-    o = (k.rng.random(), k.rng.random())
-    n = len(outline)
-    front = [pt(p, h, b) for p in outline]
-    back = [pt(p, -h, b) for p in outline]
-    k.face(front, mat, tone=tone, off=o)
-    k.face(back[::-1], mat, tone=tone, off=o)
+def slab(k, outline, depth, mat, rot, tone, base=V(0, 0, 0), seed=0):
+    """A headstone cut to a front outline of (x, y): rounded worn edges all round, chips out of the rim, two
+    faces a little uneven, lichen and moss."""
+    rnd = random.Random("slab:%s:%d" % (k.name, seed))
+    step = (0.078, 0.16, 0.4)[k.level]
+    pts = []
+    for i, a in enumerate(outline):
+        c = outline[(i + 1) % len(outline)]
+        n = max(1, round(math.hypot(c[0] - a[0], c[1] - a[1]) / step))
+        for j in range(n):
+            if k.level < 2 or j == 0:
+                pts.append((a[0] + (c[0] - a[0]) * j / n, a[1] + (c[1] - a[1]) * j / n))
+    n = len(pts)
+    off = V(rnd.uniform(0, 30), rnd.uniform(0, 30), rnd.uniform(0, 30))
+    # inward directions and the bites taken out of the edge
+    inward = []
     for i in range(n):
-        j = (i + 1) % n
-        a, c = outline[i], outline[j]
-        if a[1] < -0.2 and c[1] < -0.2:
-            continue
-        fa, fc = pt(a, h - b), pt(c, h - b)
-        ba, bc = pt(a, -h + b), pt(c, -h + b)
-        k.face([fa, ba, bc, fc], mat, tone=tone)
-        if b:
-            k.face([front[i], fa, fc, front[j]], mat, tone=tone)
-            k.face([ba, back[i], back[j], bc], mat, tone=tone)
+        p, a, c = V(*pts[i], 0), V(*pts[i - 1], 0), V(*pts[(i + 1) % n], 0)
+        d = ((c - p).normalized() + (p - a).normalized()).normalized()
+        inward.append(V(-d.y, d.x, 0))
+    bite = []
+    for i, (x, y) in enumerate(pts):
+        e = noise.noise(V(x * 9, y * 9, 0) + off) * 0.008
+        if y > 0.02:
+            e += max(0.0, noise.noise(V(x * 5, y * 5, 3) - off) - 0.18) * 0.085
+        bite.append(e)
+    h = depth / 2
+    r = min(0.04, h * 0.6)
+    if k.level == 0:
+        layers = [(r * 1.25, h), (r * 0.35, h - r * 0.3), (0.0, h - r), (0.0, -h + r), (r * 0.35, -h + r * 0.3), (r * 1.25, -h)]
+    else:
+        layers = [(r * 0.5, h), (0.0, h - r), (0.0, -h + r), (r * 0.5, -h)]
+    cx = sum(p[0] for p in pts) / n
+    cy = sum(p[1] for p in pts) / n
+
+    def at(x, y, z):
+        if y > 0.0:
+            z += noise.noise(V(x * 6, y * 6, z * 20) + off) * 0.006
+        return base + rot @ V(x, y, z)
+
+    rows = []
+    for inset, z in layers:
+        rows.append([at(x + inward[i].x * (inset + bite[i]), y + inward[i].y * (inset + bite[i]), z) for i, (x, y) in enumerate(pts)])
+    start = len(k.faces)
+    o = (rnd.random(), rnd.random())
+    for a in range(len(rows) - 1):
+        for i in range(n):
+            j = (i + 1) % n
+            if pts[i][1] < -0.2 and pts[j][1] < -0.2:
+                continue
+            mid = (rows[a][i] + rows[a + 1][j]) / 2
+            want = mid - (base + rot @ V(cx, cy, 0))
+            for tri in ((rows[a][i], rows[a + 1][i], rows[a + 1][j]), (rows[a][i], rows[a + 1][j], rows[a][j])):
+                tri = list(tri)
+                if (tri[1] - tri[0]).cross(tri[2] - tri[0]).dot(want) < 0:
+                    tri.reverse()
+                k.face(tri, mat, tone=tone, off=o, smooth=k.level == 0)
+    for row, side in ((rows[0], 1), (rows[-1], -1)):
+        middle = at(cx, cy, h * side)
+        for i in range(n):
+            j = (i + 1) % n
+            tri = [row[i], row[j], middle]
+            if (tri[1] - tri[0]).cross(tri[2] - tri[0]).dot(rot @ V(0, 0, side)) < 0:
+                tri.reverse()
+            k.face(tri, mat, tone=tone, off=o, smooth=k.level == 0)
+    for f in k.faces[start:]:
+        for m, (rr, g, t, al) in enumerate(f[3]):
+            p = k.verts[f[0][m]]
+            t = tone + clamp((noise.noise(p * 8 + off) - 0.12) * 4) * 0.4 + noise.noise(p * 3 - off) * 0.1
+            g += clamp((p.y - 0.62) * 2.5) * 0.45 * clamp(0.3 + noise.noise(p * 7 + off) * 2)
+            rr *= 0.86 + 0.3 * noise.noise(p * 10 - off)
+            f[3][m] = (clamp(rr, 0.3, 1), clamp(g, 0, 0.7), clamp(t), al)
+    weld(k, start)
 
 
-def carve(k, rot, depth, marks):
+GLYPHS = {
+    "I": [((0.5, 0), (0.5, 1))],
+    "H": [((0, 0), (0, 1)), ((1, 0), (1, 1)), ((0, 0.5), (1, 0.5))],
+    "S": [((1, 0.9), (0.2, 1)), ((0.2, 1), (0, 0.75)), ((0, 0.75), (1, 0.3)), ((1, 0.3), (0.8, 0)), ((0.8, 0), (0, 0.1))],
+    "A": [((0, 0), (0.5, 1)), ((0.5, 1), (1, 0)), ((0.22, 0.4), (0.78, 0.4))],
+    "M": [((0, 0), (0, 1)), ((0, 1), (0.5, 0.4)), ((0.5, 0.4), (1, 1)), ((1, 1), (1, 0))],
+    "R": [((0, 0), (0, 1)), ((0, 1), (0.9, 0.8)), ((0.9, 0.8), (0, 0.5)), ((0.3, 0.55), (1, 0))],
+    "V": [((0, 1), (0.5, 0)), ((0.5, 0), (1, 1))],
+}
+
+
+def letters(word, cx, y, w, h, gap=0.35):
+    """Strokes for a row of cut letters centred on cx."""
+    out = []
+    x = cx - (len(word) * w * (1 + gap) - w * gap) / 2
+    for ch in word:
+        out += [((x + a[0] * w, y + a[1] * h), (x + b[0] * w, y + b[1] * h)) for a, b in GLYPHS[ch]]
+        x += w * (1 + gap)
+    return out
+
+
+def carve(k, rot, depth, marks, width=0.014, mat="lime", lift=0.0075):
+    """Grooves: a dark floor with the lit lower lip beside it."""
+    n = rot @ Z
     for a, c in marks:
-        p, q = rot @ V(a[0], a[1], depth / 2 + 0.003), rot @ V(c[0], c[1], depth / 2 + 0.003)
+        p, q = rot @ V(a[0], a[1], depth / 2 + lift), rot @ V(c[0], c[1], depth / 2 + lift)
         d = (q - p).normalized()
-        n = rot @ Z
-        s = n.cross(d) * 0.013
-        k.face([p - s, q - s, q + s, p + s], "lime", tone=0.0, r=0.45, g=0)
+        s = n.cross(d).normalized()
+        p, q = p - d * width * 0.3, q + d * width * 0.3
+        k.face([p - s * width / 2, q - s * width / 2, q + s * width / 2, p + s * width / 2], mat, tone=0.0, r=0.3, g=0)
+        lip = s if s.y < 0 or (abs(s.y) < 1e-3 and s.x > 0) else -s
+        quad = [p + lip * width * 0.52, q + lip * width * 0.52, q + lip * width * 0.95, p + lip * width * 0.95]
+        if (quad[1] - quad[0]).cross(quad[2] - quad[0]).dot(n) < 0:
+            quad.reverse()
+        k.face(quad, mat, tone=0.75, r=1.0, g=0)
+
+
+def grave_foot(k, w):
+    if k.level:
+        return
+    for i in range(2):
+        x = (i - 0.5) * w * 0.7 + k.rng.uniform(-0.04, 0.04)
+        r = k.rng.uniform(0.04, 0.075)
+        rock(k, (x, r * 0.15, (0.13 if i % 2 else -0.12) + k.rng.uniform(-0.02, 0.03)), (r * 2.2, r, r * 1.6), n=2, tone=0.1,
+             seed=40 + i, chips=2, moss=0.6)
 
 
 def gravestone_a(k):
-    k.moss = 1.1
+    k.moss = 1.2
     L = k.level
     rot = Matrix.Rotation(math.radians(7), 3, "Z") @ Matrix.Rotation(math.radians(-9), 3, "X")
     n = (8, 4, 2)[L]
     top = [(math.cos(math.pi * i / n) * 0.29, 0.58 + math.sin(math.pi * i / n) * 0.27) for i in range(n + 1)]
     slab(k, [(-0.26, -0.3), (0.26, -0.3)] + top, 0.14, "lime", rot, 0.1)
     if L == 0:
-        carve(k, rot, 0.14, [((0, 0.45), (0, 0.72)), ((-0.1, 0.63), (0.1, 0.63)), ((-0.15, 0.34), (0.14, 0.345)),
-                             ((-0.13, 0.27), (0.09, 0.268))])
+        carve(k, rot, 0.14, [((0, 0.51), (0, 0.76)), ((-0.085, 0.68), (0.085, 0.68))], width=0.022)
+        carve(k, rot, 0.14, letters("IHS", 0, 0.34, 0.06, 0.09), width=0.012)
+        carve(k, rot, 0.14, letters("MARIA", 0, 0.22, 0.045, 0.065), width=0.009)
+    grave_foot(k, 0.5)
 
 
 def gravestone_b(k):
-    k.moss = 1.0
+    k.moss = 1.1
     L = k.level
     rot = Matrix.Rotation(math.radians(-8), 3, "Z") @ Matrix.Rotation(math.radians(5), 3, "X")
-    n = (16, 8, 6)[L]
+    n = (14, 8, 6)[L]
     cy, rad = 0.82, 0.27
     start, end = -math.pi / 2 + 0.5, math.pi * 1.5 - 0.5
     disc = [(math.cos(start + (end - start) * i / n) * rad, cy + math.sin(start + (end - start) * i / n) * rad)
@@ -1045,28 +1319,73 @@ def gravestone_b(k):
     outline = [(-0.19, -0.3), (0.19, -0.3), (0.12, 0.5)] + disc + [(-0.12, 0.5)]
     slab(k, outline, 0.13, "lime", rot, 0.14)
     if L == 0:
-        carve(k, rot, 0.13, [((0, 0.65), (0, 0.99)), ((-0.17, 0.82), (0.17, 0.82))])
-        m = 14
-        carve(k, rot, 0.13, [((math.cos(TAU * i / m) * 0.2, cy + math.sin(TAU * i / m) * 0.2),
-                              (math.cos(TAU * (i + 1) / m) * 0.2, cy + math.sin(TAU * (i + 1) / m) * 0.2))
-                             for i in range(m)])
+        carve(k, rot, 0.13, [((0, 0.66), (0, 0.98)), ((-0.16, 0.82), (0.16, 0.82))], width=0.024)
+        m = 12
+        carve(k, rot, 0.13, [((math.cos(TAU * i / m) * 0.195, cy + math.sin(TAU * i / m) * 0.195),
+                              (math.cos(TAU * (i + 1) / m) * 0.195, cy + math.sin(TAU * (i + 1) / m) * 0.195))
+                             for i in range(m)], width=0.011)
+        carve(k, rot, 0.13, letters("IVA", 0, 0.32, 0.045, 0.07), width=0.009)
+    grave_foot(k, 0.42)
+
+
+def stake(k, a, b, w, d, tone, seed, side=(1, 0, 0), segs=6):
+    """A weathered wooden member: eight sides round a squared section, wavering, its end rotted ragged."""
+    rnd = random.Random("stake:%s:%d" % (k.name, seed))
+    a, b = Vector(a), Vector(b)
+    along = (b - a).normalized()
+    x = Vector(side)
+    x = (x - along * x.dot(along)).normalized()
+    z = x.cross(along)
+    ring_ = [(1, 0.55), (0.55, 1), (-0.55, 1), (-1, 0.55), (-1, -0.55), (-0.55, -1), (0.55, -1), (1, -0.55)]
+    segs = segs if k.level == 0 else 1
+    rows, uv = [], []
+    o = (rnd.random(), rnd.random())
+    for i in range(segs + 1):
+        t = i / segs
+        p = a.lerp(b, t)
+        if 0 < i < segs:
+            p += x * rnd.uniform(-0.007, 0.007) + z * rnd.uniform(-0.006, 0.006)
+        grow = 1 + rnd.uniform(-0.09, 0.09)
+        ragged = rnd.uniform(-0.02, 0.006) if i == segs and k.level == 0 else 0
+        rows.append([p + x * e[0] * w / 2 * grow + z * e[1] * d / 2 * grow + along * (rnd.uniform(-0.02, 0.012) if i == segs else ragged)
+                     for e in ring_])
+        uv.append([(j * 0.04 / PER["beam"] + o[0], (b - a).length * t / PER["beam"] + o[1]) for j in range(9)])
+    if (rows[0][1] - rows[0][0]).cross(rows[1][0] - rows[0][0]).dot(rows[0][0] - a) < 0:
+        rows = [row[::-1] for row in rows]
+    start = len(k.faces)
+    k.grid(rows, "beam", uv, closed=True, smooth=False, tone=tone)
+    for row, way in ((rows[0], -along), (rows[-1], along)):
+        mid = sum(row, Vector()) / 8 + way * 0.006
+        for j in range(8):
+            tri = [row[j], row[(j + 1) % 8], mid]
+            if (tri[1] - tri[0]).cross(tri[2] - tri[0]).dot(way) < 0:
+                tri.reverse()
+            k.face(tri, "beam", tone=clamp(tone + 0.2), r=0.55)
+    for f in k.faces[start:]:
+        for m, (rr, g, t, al) in enumerate(f[3]):
+            p = k.verts[f[0][m]]
+            g += clamp(noise.noise(p * 6) * 2.5 - 0.3) * 0.35 + (0.3 if p.y > b.y - 0.04 and along.y > 0.7 else 0)
+            f[3][m] = (clamp(rr * (0.85 + 0.3 * noise.noise(p * 9)), 0.3, 1), clamp(g, 0, 0.7), clamp(t + noise.noise(p * 5) * 0.2), al)
 
 
 def cross(k):
     L = k.level
-    k.moss = 0.9
+    k.moss = 1.0
     rot = Matrix.Rotation(math.radians(10), 3, "Z") @ Matrix.Rotation(math.radians(4), 3, "X")
-    bev = 0.012
-    k.beam(rot @ V(0, -0.35, 0), rot @ V(0, 1.12, 0), 0.09, 0.07, bevel=bev, tone=0.65)
-    k.beam(rot @ V(-0.3, 0.8, 0.045), rot @ V(0.3, 0.815, 0.045), 0.085, 0.045, bevel=bev, tone=0.55)
+    stake(k, rot @ V(0, -0.35, 0), rot @ V(0, 1.13, 0), 0.105, 0.085, 0.55, 1, side=rot @ X, segs=7)
+    stake(k, rot @ V(-0.31, 0.8, 0.052), rot @ V(0.31, 0.815, 0.052), 0.098, 0.052, 0.45, 2, side=rot @ Y, segs=5)
     if L < 2:
         for s in (-1, 1):
             k.beam(rot @ V(0, 1.24, 0.01), rot @ V(s * 0.24, 1.02, 0.01), 0.025, 0.13, "boards", bevel=0.005,
                    side=rot @ V(s * 0.22, 0.24, 0), tone=0.4)
     if L == 0:
-        for x in (-0.03, 0.03):
-            k.block(rot @ V(x, 0.81, 0.072), (0.016, 0.016, 0.012), "iron", rot=rot, skip=("-z",))
-        k.block((0, 0.03, 0), (0.42, 0.1, 0.34), "rubble", bevel=0.04, jitter=0.04, skip=("-y",))
+        for x in (-0.028, 0.028):
+            k.block(rot @ V(x, 0.81, 0.084), (0.017, 0.017, 0.012), "iron", rot=rot, skip=("-z",))
+        # cut into the post under the arm
+        carve(k, rot, 0.085, [((0, 0.53), (0, 0.69)), ((-0.03, 0.64), (0.03, 0.64))], width=0.01, mat="beam", lift=0.008)
+        carve(k, rot, 0.085, letters("IHS", 0, 0.43, 0.018, 0.05, 0.4), width=0.006, mat="beam", lift=0.008)
+        for i, (x, z, r) in enumerate(((0.0, 0.11, 0.1), (-0.12, -0.03, 0.085), (0.13, -0.04, 0.075), (0.02, -0.11, 0.07), (-0.11, 0.1, 0.055))):
+            rock(k, (x, 0.025, z), (r * 1.9, r * 1.1, r * 1.6), n=3 if i < 1 else 2, tone=0.12, seed=60 + i, chips=3, moss=0.6)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -3512,17 +3831,8 @@ def smithy(b):
 
 # mill ---------------------------------------------------------------------------------------
 def sack(b, c, r=0.3, h=0.55, lean=0.0, tone=0.62):
-    """A tied sack of grain."""
-    c = Vector(c)
-    if b.lod == 2:
-        return
-    sides = (20 if b.hewn else 9) if b.lod == 0 else 6
-    prof = [(0.6, 0.0), (0.98, 0.14), (1.0, 0.45), (0.82, 0.72), (0.34, 0.9), (0.18, 0.93), (0.3, 1.04), (0.05, 1.05)]
-    if b.lod:
-        prof = [prof[0], prof[2], prof[5], prof[7]]
-    for (r0, y0), (r1, y1) in zip(prof, prof[1:]):
-        b.cyl(c + Vector((lean * y0 * h, y0 * h, 0)), c + Vector((lean * y1 * h, y1 * h, 0)), r0 * r, r1 * r,
-              sides=sides, mat="linen", caps=(y0 == 0.0 and c.y > 0.3, False), side=(1, 0, 0), tone=tone, grime=0.85)
+    """A tied sack of grain (bits.py's); one far off the ground hangs from the hoist and shows its bottom."""
+    bits.sack(b, c, r * 0.95, h * 1.05, turn=(c[0] * 3.1 + c[2] * 1.7) % 6.28, tone=tone, key="mill", lean=lean, hung=c[1] > 1.5)
 
 
 def millstone(b, c, r, thick, turn=0.0, tip=0.0):

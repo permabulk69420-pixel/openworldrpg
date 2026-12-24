@@ -14,7 +14,9 @@ import bpy
 from mathutils import Matrix, Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import bits
 import props as P
+from timber import Builder
 
 V = Vector
 TAU = math.tau
@@ -1227,46 +1229,24 @@ def cask(k, x, y, z, lod, key, lying=False, yaw=0.0, s=1.0):
 
 
 def sack(k, x, y, z, size, lod, key, yaw=0.0, lying=False):
-    """A full sack, slumped, its mouth gathered and tied."""
-    rnd = R("wsack", key)
-    s = size
-    sides = (14, 5)[lod]
-    body = [(.20, 0, .6), (.262, .035, .6), (.272, .11, .65), (.245, .22, .75), (.222, .33, .8), (.175, .43, .85), (.085, .49, 1),
-            (.055, .515, 1), (.082, .555, 1), (.105, .60, 1)]
-    if lod:
-        body = [(.26, .02, .6), (.23, .34, .8), (.055, .50, 1), (.09, .58, 1)]
-    lean = V((rnd.uniform(-.06, .06), 0, rnd.uniform(-.05, .05)))
-    creases = [rnd.uniform(-.1, .1) for _ in range(sides)]
-    mark = k.mark()
-    rings = []
-    for j, (r, h, sq) in enumerate(body):
-        ring = []
-        for i in range(sides):
-            a = TAU * i / sides + .3
-            c, sn = math.cos(a), math.sin(a)
-            q = r * s * (1 + creases[i] * (.4 + (j > 4)) + rnd.uniform(-.035, .035))
-            dy = rnd.uniform(-.018, .018) * s if j not in (0,) else 0
-            if j == len(body) - 1 and lod == 0:
-                q *= 1 + .1 * (i % 2)
-                dy = rnd.uniform(-.022, .012) * s
-            ring.append(V((math.copysign(abs(c) ** sq, c) * q * 1.08, h * s + dy, math.copysign(abs(sn) ** sq, sn) * q * .85))
-                        + lean * (h / .55) ** 2)
-        rings.append(ring)
-    skin(k, rings, "linen", True, .35, key=key, tone=rnd.uniform(.0, .3), ao=lambda i, j, p: .3 + .14 * min(i, 3) / 3 + .07 * R(key, i, j).random())
-    lid(k, rings[0], V((0, -1, 0)), "linen", .1, .5, per=.8)
-    mouth = sum(rings[-1], V()) / sides - V((0, .03 * s, 0))
-    verts = rings[-1] + [mouth]
-    add(k, verts, [face_out(verts, [j, (j + 1) % sides, sides], [(j * .03, 0), (j * .03 + .03, 0), (j * .03, .06)], "linen",
-                            V((0, 1, 0))) for j in range(sides)], False, .05, [.45] * sides + [.25])
-    if lod == 0:
-        rod(k, [lean * .85 + V((.064 * s * math.cos(a), .515 * s, .053 * s * math.sin(a))) for a in [TAU * i / 12 for i in range(13)]],
-            .01 * s, 4, "beam", tone=.7, key=(key, "tie"))
-    m = P.place(x, y, z, yaw)
-    if lying:
-        m = m @ Matrix.Translation((0, .2 * s, -.27 * s)) @ Matrix.Rotation(math.pi / 2, 4, "X") @ Matrix.Scale(.82, 4, (0, 0, 1))
-    else:
-        m = m @ Matrix.Rotation(rnd.uniform(-.08, .08), 4, "Z")
-    k.move(mark, m)
+    """A full sack: bits.py's, made on a timber.py builder and welded into this kit's parts."""
+    b = Builder(lod, 1)
+    bits.sack(b, (x, y, z), .25 * size, .62 * size, turn=yaw, key=key, lying=lying)
+    mats = {}
+    for pts, uv, _, cols, mat, _ in b.faces:
+        verts, index, faces, tone, ao = mats.setdefault(mat, ([], {}, [], [], []))
+        idx = []
+        for p, col in zip(pts, cols):
+            at = (round(p.x, 4), round(p.y, 4), round(p.z, 4), round(col[0], 1))
+            if at not in index:
+                index[at] = len(verts)
+                verts.append(V(p))
+                tone.append(col[2])
+                ao.append(col[0])
+            idx.append(index[at])
+        faces.append((idx, uv, mat))
+    for verts, _, faces, tone, ao in mats.values():
+        k.parts.append((verts, faces, True, tone, ao, 0.0, 0.0))
 
 
 def wagon(k, lod):

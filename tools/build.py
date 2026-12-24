@@ -10,6 +10,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+from scipy.spatial import cKDTree
 from PIL import Image
 
 import kits as K
@@ -150,6 +151,25 @@ wheel = where["smithy"][:1].copy()
 wheel[0, :3] = houses("smithy", where["smithy"])[0][0] @ np.float32([2.95, 0.72, 2.60, 1])
 where["grindwheel"] = wheel
 JOINED += ("grindwheel",)
+# Nothing grows through a barrel.
+GROWS = [k for k in ("grass_a", "grass_b", "turf", "meadow", "flowers_a", "flowers_b", "clover", "nettles", "bush_a", "fern_a", "fern_b", "herbs") if k in where]
+feet = {k: cKDTree(where[k][:, [0, 2]]) for k in GROWS}
+gone = {k: set() for k in GROWS}
+for name in JOINED:
+    low = np.concatenate([p["pos"][p["pos"][:, 1] < 0.5] for p in kits[name]["LOD0"]])
+    if not len(low) or np.ptp(low[:, 0]) > 5 or np.ptp(low[:, 2]) > 5 or name.startswith(("stall", "table", "bench", "hayrack")):
+        continue
+    lo, hi = low.min(0), low.max(0)
+    lo, hi = lo * 0.92, hi * 0.92
+    for m in houses(name, where[name])[0]:
+        for k in GROWS:
+            i = np.array(feet[k].query_ball_point(m[[0, 2], 3], np.hypot(*np.maximum(-lo, hi)[[0, 2]])), int)
+            if len(i):
+                at_ = (where[k][i][:, :3] - m[:, 3]) @ m[:, :3]
+                gone[k].update(i[(at_[:, 0] > lo[0]) & (at_[:, 0] < hi[0]) & (at_[:, 2] > lo[2]) & (at_[:, 2] < hi[2])].tolist())
+for k in GROWS:
+    where[k] = np.delete(where[k], sorted(gone[k]), 0)
+say("cleared", sum(len(v) for v in gone.values()), "plants from under things")
 for name, r in where.items():
     if name in SHADELESS:
         continue
