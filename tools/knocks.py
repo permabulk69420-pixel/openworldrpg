@@ -69,12 +69,12 @@ def modes(rng, t, table, spread=0.025):
 def struck_wood(rng, t, soft=0.0, pitch=1.0):
     """One waster ringing. soft 0..1 is how gently it was touched: less top, shorter."""
     table = [(f * pitch, a * rng.uniform(0.6, 1.3) * (1 - soft * min(f / 5500, 0.8)) * (1 - 0.7 * soft * (f < 300)), d * (1 - 0.35 * soft))
-             for f, a, d in ((236, 0.20, 0.045), (742, 0.80, 0.056), (1068, 1.0, 0.048), (1390, 0.90, 0.040),
-                             (1915, 0.65, 0.030), (2630, 0.55, 0.024), (3490, 0.38, 0.018), (4720, 0.24, 0.012))]
+             for f, a, d in ((236, 0.34, 0.150), (463, 0.42, 0.160), (742, 0.85, 0.150), (1068, 1.0, 0.125), (1390, 0.80, 0.105),
+                             (1915, 0.60, 0.078), (2630, 0.48, 0.056), (3490, 0.32, 0.040), (4720, 0.20, 0.026))]
     # a crowd of small short ones: the grain of the noise that wood makes, with no note in it
     for _ in range(46):
         f = math.exp(rng.uniform(math.log(500), math.log(8500)))
-        table.append((f * pitch, rng.uniform(0.03, 0.15) * (1 - soft * min(f / 3500, 0.95)), rng.uniform(0.006, 0.028)))
+        table.append((f * pitch, rng.uniform(0.03, 0.15) * (1 - soft * min(f / 3500, 0.95)), rng.uniform(0.012, 0.060)))
     ring = modes(rng, t, table)
     # smear the start by the length of the contact
     hit = int((0.00025 + 0.0010 * soft) * SR)
@@ -93,7 +93,7 @@ def rough(rng, t, decay, lo, hi):
 
 def clack(i):
     rng = np.random.default_rng(100 + i)
-    t = times(0.20)
+    t = times(0.36)
     a, b = rng.uniform(0.90, 1.08), rng.uniform(1.10, 1.32)
     one = struck_wood(rng, t, 0.0, a)
     two = struck_wood(rng, t, 0.05, b)
@@ -101,14 +101,14 @@ def clack(i):
               (0, 0.60, rough(rng, t, 0.005, 900, 6500)), (0, 0.22, np.sin(math.tau * rng.uniform(190, 290) * t) * env(t, 0.001, 0.014))]
     if i % 2:       # the blades chatter against each other once
         layers.append((rng.uniform(0.007, 0.014), rng.uniform(0.18, 0.32), struck_wood(rng, t, 0.3, a * 1.04)))
-    return band(np.tanh(mix(0.20, *layers) * 1.3), 170, None, 1)
+    return band(np.tanh(mix(0.36, *layers) * 1.3), 170, None, 1)
 
 
 def knock(i):
     rng = np.random.default_rng(200 + i)
-    t = times(0.13)
+    t = times(0.26)
     a = rng.uniform(0.88, 1.06)
-    return band(mix(0.13, (0, 0.9, struck_wood(rng, t, 0.6, a)), (0, 0.45, struck_wood(rng, t, 0.7, a * 1.21)),
+    return band(mix(0.26, (0, 0.9, struck_wood(rng, t, 0.6, a)), (0, 0.45, struck_wood(rng, t, 0.7, a * 1.21)),
                (0, 0.18, click(rng, 0.003, 900, 5000)), (0, 0.16, rough(rng, t, 0.005, 300, 2000))), 350, 5200, 1)
 
 
