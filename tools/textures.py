@@ -88,14 +88,16 @@ slices/horizontal=4
 slices/vertical={high}
 """
 
+HIGH = {"ground_": 3, "town_": 4, "inside_": 2}  # stacks, four tiles wide and so many high
+
 
 def settings():
     for f in [*Path("art").glob("*.png"), *Path("art").glob("*.jpg"), *Path("art").glob("*.webp"), *Path("people").glob("*.jpg"), *Path("people").glob("*.png"), *Path("world/far").glob("*.png")]:
         i = f.with_name(f.name + ".import")
         if f.stem == "painted":
             continue
-        if f.stem.startswith(("ground_", "town_")):
-            want = STACK.format(path=f, high=3 if f.stem.startswith("ground_") else 4)
+        if f.stem.startswith(tuple(HIGH)):
+            want = STACK.format(path=f, high=HIGH[f.stem.split("_")[0] + "_"])
         else:
             raw = f.parent.name == "far" or f.stem == "ripple"
             want = FLAT.format(path=f, mode=0 if raw else 2, mips="false" if f.stem == "sky" else "true", border="false" if f.stem.startswith("far_") else "true")

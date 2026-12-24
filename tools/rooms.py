@@ -1,7 +1,8 @@
 """Lights the insides of houses. Takes a room's models and where its flames are, lays every surface flat, follows the light
 of the windows, the candles and the hearth round the room, and writes it out for tools/rooms.gd.
 
-python3 tools/rooms.py inn [--draft] [--tone]   (--tone keeps the light of the last run and only changes how it is seen)
+python3 tools/rooms.py inn [--draft] [--tone] [--only=inn_tap]
+--tone keeps the light of the last run and only changes how it is seen, --only lights one of the kits again.
 """
 
 import json
@@ -19,13 +20,14 @@ from native import Room, calm, flame, pane, texels
 
 DRAFT = "--draft" in sys.argv
 TONE = "--tone" in sys.argv
+ONLY = [a[7:] for a in sys.argv if a.startswith("--only=")]  # light just this kit again
 INSIDE = ("floor", "smoke", "wool", "pot", "pewter", "food", "wax", "flag")
 M.LAYERS = tuple(M.LAYERS) + INSIDE
 PACK = Path("tools/cache/pack")
 ROOMS = {
     "inn": dict(
         kits=("inn_tap", "inn_up"), places="/home/claude/work/rpg/tavern/places.json", density=(18, 18) if DRAFT else (38, 36),
-        day=(2.3, 2.75, 3.2), candle=(0.150, 0.074, 0.025), hearth=2.4, hearth_wide=0.24, gain=(4.6, 4.2), fill=(0.034, 0.028, 0.024), eye=(0.50, 0.80, 0.02),
+        day=(2.3, 2.75, 3.2), candle=(0.150, 0.074, 0.025), hearth=2.4, hearth_wide=0.24, gain=(4.6, 4.2), fill=(0.034, 0.028, 0.024), eye=(0.50, 0.94, 0.02),
         guests=(("innkeeper", None, "wipe,lean"), ("carter", "t1_back", "talk,drink"), ("widow", "t1_front", "listen,eat"), ("oldman", "fire_stool", "warm,doze")),
     ),
 }
@@ -166,7 +168,7 @@ def room(name):
         q = p + n * 0.004
         k = 20 if DRAFT else 72
         keep = Path(f"tools/cache/room_{kit}.npz")
-        if TONE and keep.exists():
+        if (TONE or ONLY and kit not in ONLY) and keep.exists():
             was = np.load(keep)
             steady, warm, lean = was["steady"], was["warm"], was["lean"]
         else:
@@ -176,7 +178,7 @@ def room(name):
         steady, warm = eyes(steady, warm, R)
         whole = np.zeros((h, w, 7), np.float32)
         whole[used] = np.c_[np.sqrt(steady / 4), np.sqrt(warm / 4), lean]
-        whole = calm(whole, used, spot, up, 0.05 if not DRAFT else 0.12, 3)
+        whole = calm(whole, used, spot, up, 0.10 if not DRAFT else 0.12, 5 if not DRAFT else 3)
         add(f"{kit}|light", (whole[..., :4].clip(0, 1) * 255 + 0.5).astype(np.uint8))
         add(f"{kit}|lean", ((whole[..., 4:] * 0.5 + 0.5).clip(0, 1) * 255 + 0.5).astype(np.uint8))
         add(f"{kit}|tangent", M.tangents(pos, normal, uv, index))

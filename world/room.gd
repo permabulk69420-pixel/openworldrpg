@@ -54,6 +54,10 @@ func seat(kind: String, where: Vector3, facing: float, clip: String, head: Node3
     var at := p.global_position + Vector3.UP * 1.1
     var warm := _air(at)
     var to := (fire - at).normalized() * minf(warm.w * 1.7, 1.6)
+    # A candle on the table lights a face more than a fire across the room.
+    for f: Array in places.flames:
+        var way := to_global(spot(f)) - at
+        to += way.normalized() * .42 / (way.length_squared() + .35) * smoothstep(2.2, 1.4, way.length())
     for m in p.paints:
         m.set_shader_parameter("fire", to)
         m.set_shader_parameter("shade", Vector2(0., clampf(_grey(warm) * 2.1, .14, 1.4)))

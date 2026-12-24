@@ -646,7 +646,7 @@ def stonework(b, o, ud, lu, y0, y1, out, depth, mat="ashlar", course=0.24, grime
 
 SEATS = [
     dict(name="t1_back", where="table", pos=[-4.75, FY, 1.76], facing=[0, 0, 1], yaw_deg=0),
-    dict(name="t1_front", where="table", pos=[-4.05, FY, 3.02], facing=[0, 0, -1], yaw_deg=180),
+    dict(name="t1_front", where="table", pos=[-3.95, FY, 3.02], facing=[0, 0, -1], yaw_deg=180),
     dict(name="t2_back", where="table", pos=[-4.55, FY, -2.32], facing=[0, 0, 1], yaw_deg=0),
     dict(name="t3_east", where="table", pos=[0.40, FY, 1.65], facing=[-1, 0, 0], yaw_deg=-90),
     dict(name="fire_settle", where="fire", pos=[-6.55, FY, 1.22], facing=[0, 0, -1], yaw_deg=180),
@@ -1823,13 +1823,11 @@ def morris(b, x, y, z, turn=12.0):
 
 def tables(b):
     y = trestle(b, -4.5, 2.4)
-    place_setting(b, -4.95, y, 2.19, 0, 0)
+    place_setting(b, -5.55, y, 2.17, 0, 0)
     place_setting(b, -4.05, y, 2.6, 180, 1)
     place_setting(b, -3.75, y, 2.2, 5, 2)
-    jug(b, -4.45, y, 2.42)
-    candle(b, -4.68, y, 2.45, 0.12)
-    loaf(b, -5.35, y, 2.5, 0.09, 30)
-    mug(b, -5.3, y, 2.15)
+    jug(b, -5.2, y, 2.6)
+    candle(b, -4.33, y, 2.40, 0.12)
     bench(b, -4.55, 1.76, 1.95, 0, 0)
     bench(b, -4.45, 3.03, 2.1, 0, 2)
     y = trestle(b, -4.5, -1.7, 2.15, 0.78)
