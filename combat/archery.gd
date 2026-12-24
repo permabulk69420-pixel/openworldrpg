@@ -43,6 +43,7 @@ var state := STAND
 var stand := Transform3D.IDENTITY
 var peg := Transform3D.IDENTITY
 var hand := -1 # the hand that has the bow
+var draws := 1. # the side the arrows are drawn from, 1 is right
 var pose := Transform3D.IDENTITY # where the bow is
 var fallen: Loose
 var arrows: Array[Arrow] = []
@@ -185,6 +186,7 @@ func _bow_hands() -> void:
                 fallen = null
             state = HELD
             hand = i
+            draws = 1. if i == 0 else -1.
             carry.holds[i] = &"bow"
             noise.play("grab", carry.at(i), 1.)
             carry.buzz(i, .35, .05)
@@ -424,7 +426,8 @@ func _move(a: Arrow, delta: float) -> void:
             a.node.global_transform = Transform3D(Basis.looking_at(_ahead(a.hand), -controllers[a.hand].global_basis.orthonormalized().z), carry.at(a.hand))
             return
         NOCKED:
-            a.node.global_transform = Transform3D(pose.basis, pose * string_at)
+            # The odd feather looks away from the bow.
+            a.node.global_transform = Transform3D(pose.basis * Basis(Vector3.BACK, PI if hand == 0 else 0.), pose * string_at)
             return
     a.time += delta
     if a.time > LIFE or not is_instance_valid(a.node):
@@ -627,7 +630,7 @@ func _show() -> void:
     light = light if light.y > 0. else Vector2.ONE
     paint.set_shader_parameter("shade", light)
     wood.set_shader_parameter("shade", light)
-    quiver.global_transform = peg if state == STAND else carry.quiver()
+    quiver.global_transform = peg if state == STAND else carry.quiver(draws)
     if state != HELD:
         return
     # Hands on the grip, on the string, and round an arrow.

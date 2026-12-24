@@ -92,6 +92,7 @@ func on_back() -> Transform3D:
     var t := trunk()
     return t * Transform3D(Basis(Vector3.BACK, .55), Vector3(0, -.32, .20))
 
-func quiver() -> Transform3D:
+## Its mouth is behind the shoulder of the hand that draws: `side` is 1 for the right and -1 for the left.
+func quiver(side: float) -> Transform3D:
     var t := trunk()
-    return t * Transform3D(Basis(Vector3.BACK, -.32) * Basis(Vector3.RIGHT, .10), Vector3(.13, -.10, .17))
+    return t * Transform3D(Basis(Vector3.BACK, -.32 * side) * Basis(Vector3.RIGHT, .10), Vector3(.13 * side, -.10, .17))

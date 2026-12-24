@@ -1927,6 +1927,43 @@ def target(k, lod):
     k.col((0, .8, -.05), (1.2, 1.6, .5))
 
 
+def bow_stand(k, lod):
+    """The rack's smaller brother, for the bow and arrows. The places at x = -.38 and the peg at -.10 are the player's."""
+    stave = [(.098, .14, .128), (.10, .50, .072), (.101, .95, .012), (.103, 1.34, -.046), (.105, 1.67, -.096)]
+    if lod == 2:
+        for x in (-.55, .55):
+            k.beam((x, -.5, -.08), (x, 1.15, -.08), .09, .09, "beam", up=(0, 0, 1), caps=(False, False))
+        k.beam((-.6, .95, -.02), (.6, .95, -.02), .05, .08, "boards", caps=(False, False))
+        k.beam((-.6, .12, .09), (.6, .12, .09), .14, .045, "boards", caps=(False, False))
+        k.tube([stave[0], stave[-1]], [.016, .008], 3, "boards", caps=(False, False), smooth=False)
+        return
+    for x in (-.55, .55):
+        k.beam((x, -.5, -.08), (x, 1.15, -.08), .09, .09, "beam", up=(0, 0, 1), chamfer=.012 if lod == 0 else 0, caps=(False, True))
+        k.beam((x, .045, -.20), (x, .045, .25), .10, .09, "beam", tone=.4)
+        if lod == 0:
+            k.beam((x, .08, .19), (x, .38, -.05), .055, .05, "beam", caps=(False, False))
+    k.beam((-.62, .95, -.022), (.62, .948, -.022), .045, .08, "boards", seg=2 if lod == 0 else 1, bend=.006 if lod == 0 else 0)
+    k.beam((-.62, .12, .09), (.62, .12, .09), .14, .045, "boards")
+    # the stout peg the player's quiver hangs from, knob and all
+    k.tube([(-.10, .944, -.03), (-.10, .953, .064), (-.10, .959, .082)] if lod == 0 else [(-.10, .944, -.03), (-.10, .957, .082)],
+           [.023, .021, .027] if lod == 0 else .023, 7 if lod == 0 else 4, "beam", smooth=False, caps=(False, True), tone=.3)
+    if lod == 0:
+        for x in (-.44, -.32, .04, .16, .31):     # pegs either side of the bows and arrows
+            k.beam((x, .962, -.01), (x, .985, .055), .022, .022, "beam", caps=(False, True))
+    # an unstrung stave, thick in the middle, with pale nocks
+    if lod == 0:
+        k.tube(stave, [.010, .018, .021, .015, .008], 6, "plank", smooth=True, tone=.6, squash=.8)
+    else:
+        k.tube([stave[0], stave[2], stave[-1]], [.011, .020, .009], 3, "plank", smooth=False, tone=.75)
+    # shafts waiting for heads and feathers
+    shafts = ((.215, .150, .232, .985, .002), (.245, .112, .236, .975, -.004), (.262, .165, .275, .990, .001), (.238, .135, .262, .955, .006))
+    for i, (x0, z0, x1, y1, z1) in enumerate(shafts if lod == 0 else shafts[::2]):
+        k.tube([(x0, .14, z0), (x1, y1, z1 + .016)], .0058, 3, "plank", smooth=False, caps=(False, lod == 0), tone=.85 - .1 * i)
+    # a basket for heads, glue and thread
+    basket_at(k, .43, 0, .30, lod, "bows", apples=False, s=.55)
+    k.col((0, .55, .04), (1.25, 1.1, .45))
+
+
 def facing_front(part):
     verts, faces, *rest = part
     out = []
@@ -1948,7 +1985,7 @@ KITS = {  # name: (function, levels)
         (gate_open, 3), (cart, 3), (wagon, 3), (haystack, 3), (hayrack, 2), (woodpile, 3), (stall_a, 3), (stall_b, 3), (trough, 2),
         (plough, 2), (beehives, 3), (midden, 3), (barrel, 2), (barrels, 2), (crate, 2), (crates, 2), (sacks, 2), (basket, 2), (bucket, 2),
         (ladder, 2), (chopping, 2), (bench, 2), (table, 2), (laundry, 3), (lantern, 3), (noticeboard, 3), (scarecrow, 3),
-        (grindstone, 2), (bed_a, 3), (bed_b, 3), (dummy, 3), (rack, 3), (target, 3))]}
+        (grindstone, 2), (bed_a, 3), (bed_b, 3), (dummy, 3), (rack, 3), (bow_stand, 3), (target, 3))]}
 }
 
 
