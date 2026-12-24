@@ -372,6 +372,27 @@ def glow_near(x0, z0, size):
     return None
 
 
+def underfoot(x0, z0):
+    """The dimness of the ground close to and under things, without which they seem to float."""
+    out = np.ones((LIT, LIT), np.float32)
+    touched = np.zeros((LIT, LIT), np.uint8)
+    for name, (m, *_) in STAND.items():
+        k = (m[:, 0, 3] > x0 - 14) & (m[:, 0, 3] < x0 + C + 14) & (m[:, 2, 3] > z0 - 14) & (m[:, 2, 3] < z0 + C + 14)
+        if k.any():
+            v = np.concatenate([p["pos"][p["pos"][:, 1] < 1.3] for p in kits[name]["LOD0"]])
+            for one in m[k]:
+                p = ((v @ one[[0, 2], :3].T + one[[0, 2], 3] - (x0, z0)) * LIT / C).astype(int)
+                p = p[((p >= 0) & (p < LIT)).all(1)]
+                touched[p[:, 1], p[:, 0]] = 1
+    if not touched.any():
+        return out
+    j, i = np.nonzero(cv2.dilate(touched, np.ones((13, 13), np.uint8)))
+    x, z = x0 + (i + 0.5) * C / LIT, z0 + (j + 0.5) * C / LIT
+    p = np.c_[x, L.ground(x, z) + 0.03, z].astype(np.float32)
+    out[j, i] = light.facing(p, np.tile(np.float32([0, 1, 0]), (len(p), 1)), 16 if DRAFT else 48, 2.5)
+    return cv2.GaussianBlur(out, (0, 0), 0.8)
+
+
 def built(x0, z0, size, level):
     """The town's things in a square, joined and lit, or None."""
     items = []
@@ -434,6 +455,7 @@ for cx, cz in DOING:
     around = cv2.copyMakeBorder(sky, 1, 1, 1, 1, cv2.BORDER_REPLICATE)[i : i + C + 2, j : j + C + 2]
     k = LIT // C
     fine_sky = cv2.resize(around, None, fx=k, fy=k, interpolation=cv2.INTER_CUBIC)[k:-k, k:-k].clip(0, 1)
+    fine_sky = fine_sky * underfoot(x0, z0)
     shades = [sun_on(cx, cz) * 255 + 0.5, (fine_sky * 63 + 0.5).astype(int) * 4]
     glow = glow_near(x0, z0, C)
     if glow:
