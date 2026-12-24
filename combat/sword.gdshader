@@ -17,5 +17,5 @@ void fragment() {
     float shine = pow(max(0., dot(n, normalize(eye + sun_way))), mix(34., 16., worn));
     c += sun_light * shade.x * shine * mix(.07, .045, worn);
     c += mix(side_light, sky_light, max(0., n.y)) * shade.y * COLOR.r * .07 * pow(1. - max(0., dot(n, eye)), 4.);
-    ALBEDO = seen(c);
+    ALBEDO = seen_by(c);
 }

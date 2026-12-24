@@ -22,6 +22,7 @@ var model: Node3D
 var rest_model: Transform3D
 var correction := Transform3D.IDENTITY
 var index_bones: Array[int] = []
+var paint := ShaderMaterial.new()
 
 func setup(side: int) -> void:
     name = SIDE[side].capitalize() + "Hand"
@@ -30,7 +31,6 @@ func setup(side: int) -> void:
     skeleton = model.find_child("Skeleton3D", true, false)
     var mesh: MeshInstance3D = skeleton.find_children("*", "MeshInstance3D", false)[0]
     var path: String = "res://player/hands/skin/" + SIDE[side]
-    var paint := ShaderMaterial.new()
     paint.shader = SHADER
     for map in ["albedo", "normal", "roughness"]:
         paint.set_shader_parameter(map, load("%s_%s.png" % [path, map]))

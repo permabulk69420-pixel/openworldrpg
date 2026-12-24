@@ -13,7 +13,7 @@ const MOST := 14
 const HILT := -.15 # your blade stops his from here up: the hilt counts too
 const FEELERS := [.22, .42, .60, .76, .885] # where along the blade walls and fences are felt for
 
-enum {RACK, HELD, LOOSE, HIP}
+enum {RACK, HELD, LOOSE, HIP, BAG}
 
 @export var world: Node3D
 @export var hands: Node3D
@@ -39,6 +39,7 @@ var clear := {} # when a blade was last on him, and on you, and how hard
 var felt := PackedVector3Array()
 var hissed := 0.
 var knocked := 1.
+var still := false # the book is open
 var paint: ShaderMaterial
 var flash: MeshInstance3D
 var hurt := 0.
@@ -84,6 +85,9 @@ func _find_master() -> void:
                 master.ring_wide = r.w - .75
 
 func _process(delta: float) -> void:
+    if still:
+        _keep()
+        return
     if not master:
         _find_master()
     delta = clampf(delta, .001, .05)
@@ -161,7 +165,7 @@ func _hands(_delta: float) -> void:
                 else:
                     _let_go(i)
             continue
-        if not carry.seen[i] or carry.holds[i] != &"":
+        if state == BAG or not carry.seen[i] or carry.holds[i] != &"":
             near[i] = false
             continue
         var where := sword.pose() if state != LOOSE else fallen.global_transform
@@ -199,11 +203,44 @@ func _take(i: int) -> void:
     felt.clear()
     var from := sword.pose()
     sword.place(_in_hand(i))
-    # It comes to the hand from where it was.
-    sword.at = from.origin
-    sword.turn = from.basis.get_rotation_quaternion()
-    noise.play("grab", from.origin, 1.)
+    if not still:
+        # It comes to the hand from where it was.
+        sword.at = from.origin
+        sword.turn = from.basis.get_rotation_quaternion()
+    noise.play("grab", sword.at, 1.)
     carry.buzz(i, .35, .05)
+
+## Is it his, to be found in the book?
+func mine() -> bool:
+    return state == HELD or state == HIP or state == BAG
+
+## Out of the book into a hand.
+func hand_over(i: int) -> void:
+    if state != HELD:
+        _take(i)
+        _hold_harder()
+        _show()
+
+## While the book is open time stands still. What is in a hand stays there, and what is let go of goes into the book.
+func _keep() -> void:
+    if state != HELD:
+        return
+    for i: int in [main, second]:
+        if i < 0 or carry.closed[i] or not carry.seen[i]:
+            continue
+        carry.holds[i] = &""
+        if i == main:
+            main = second
+        second = -1
+        _hold_harder()
+        if main < 0:
+            state = BAG
+            noise.play("grab", sword.at, .5)
+            carry.buzz(i, .3, .04)
+            body.visible = false
+            return
+    sword.place(_wanted())
+    _show()
 
 func _hold_harder() -> void:
     sword.wrist = Feel.WRIST_TWO if second >= 0 else Feel.WRIST_ONE
@@ -230,6 +267,7 @@ func _let_go(i: int) -> void:
         sword.pose(), sword.speed, sword.spin, noise)
 
 func _show() -> void:
+    body.visible = state != BAG
     if state == LOOSE:
         body.global_transform = fallen.global_transform
         # Left lying, it is put back.

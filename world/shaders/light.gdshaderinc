@@ -9,6 +9,7 @@ global uniform vec3 side_light;
 global uniform vec3 ground_light;
 global uniform vec4 haze; // colour, and how thick it is per metre
 global uniform float fire_now; // fires never burn quite evenly
+global uniform float dim; // how much of the world is seen while the book is open
 const vec3 FIRE = vec3(13., 5.2, 1.5); // where a light map's blue is full
 
 // `sun` and `sky` are how much of each gets here, `thin` how much sun shines through from behind.
@@ -36,8 +37,10 @@ vec4 air_by(vec3 at, vec3 eye, vec3 way, vec4 mist_) {
 }
 #define air(at, eye) air_by(at, eye, sun_way, haze)
 
-// Bright light rolls off instead of clipping.
-vec3 seen(vec3 c) {
+// Bright light rolls off instead of clipping. `seen` is for the world, which goes dark behind the book. What is in the
+// hands does not: that uses `seen_by`.
+vec3 seen_by(vec3 c) {
     c *= 1.17;
     return c * (1. + c * .20) / (1. + c * .66 + c * c * .215);
 }
+#define seen(c) (seen_by(c) * dim)

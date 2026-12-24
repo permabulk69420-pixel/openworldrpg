@@ -170,6 +170,13 @@ class Loop(Shape):
         return np.hypot(np.hypot(q[:, 0] - self.big, q[:, 1]) - self.big, q[:, 2]) - self.r[0]
 
 
+class Ball(Shape):
+    """An apple, or the belly of a flask."""
+
+    def dist(self, q):
+        return np.linalg.norm(q, axis=1) - self.r[0]
+
+
 def close(hand, shape, F, only=FINGERS + ("thumb",), start=None, top=None, step=0.05, block=None):
     """Bend each finger until it touches. F takes points in the hand to the handle's own space."""
     bends = {k: 0.0 for k in hand.d["joints"]}
@@ -260,7 +267,7 @@ def snug(gaps, bends):
 
 def wrap(hand, shape, top):
     """Round a handle. `top` is where the thumb's side of the hand comes to along it. Where along a ring the hand sits is
-    part of the search, as it is not the same all along."""
+    part of the search, as it is not the same all along. False where the hand goes round the middle."""
     best = None
     if top is None:
         for ahead in (-0.012, -0.004, 0.004):
@@ -285,9 +292,13 @@ def wrap(hand, shape, top):
                 gaps.update(more)
                 # A little against twisting the wrist.
                 s = snug(gaps, bends) + 0.004 * (abs(tilt) + abs(lean))
+                if top is False:  # broad enough for the thumb to be in it from the start
+                    s += 3 * max(0.0, -deepest(hand, shape, F, bends)[0] - 0.0015)
                 if best is None or s < best[0]:
                     best = (s, F, bends, gaps, (round(float(ahead), 3), tilt, lean))
     s, F, bends, gaps, how = best
+    if top is False:
+        return F, bends, gaps, how, s
     # Slide the hand along until its upper side is where it belongs.
     q = (hand.skin(bends, slice(None)) - F[1]) @ F[0]
     near = np.hypot(q[:, 0], q[:, 2]) < 0.032
@@ -403,6 +414,9 @@ def main():
             ("sword", Shape(0.0178, 0.0178, guard=(np.array([0, 0.064, 0]), np.array([0.108, 0.017, 0.016]))), 0.0455),
             ("bow", Shape(0.0165, 0.0142), 0.0495),
             ("ring", Loop(0.075, 0.011), None),
+            ("ball", Ball(0.0385, 0.0385), False),
+            ("bunch", Shape(0.0140, 0.0130), 0.034),
+            ("loaf", Shape(0.0400, 0.0325, -0.09, 0.09), False),
         ):
             F, bends, gaps, how, s = wrap(hand, shape, top)
             deep, guard, where = deepest(hand, shape, F, bends)

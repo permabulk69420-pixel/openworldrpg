@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode unshaded, fog_disabled, blend_add, depth_draw_never, cull_disabled, world_vertex_coords;
+global uniform float dim; // see light.gdshaderinc
 // Specks of light that drift where the old magic is. INSTANCE_CUSTOM is a phase, how far it strays, its size and its hue.
 varying vec4 glow;
 
@@ -24,5 +25,5 @@ void vertex() {
 void fragment() {
     float r = length(UV - .5) * 2.;
     float f = exp(-r * r * 9.) + .22 * exp(-r * r * 2.6) * (1. - smoothstep(.7, 1., r));
-    ALBEDO = (glow.rgb + exp(-r * r * 30.)) * f * glow.a * 1.5;
+    ALBEDO = (glow.rgb + exp(-r * r * 30.)) * f * glow.a * 1.5 * dim;
 }

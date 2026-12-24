@@ -12,7 +12,7 @@ const BESIDE := .019
 const MOST := 24
 const LIFE := 180.
 
-enum {STAND, HELD, LOOSE, BACK}
+enum {STAND, HELD, LOOSE, BACK, BAG}
 enum {HAND, NOCKED, FLYING, STUCK, FALLING}
 
 class Arrow:
@@ -61,6 +61,7 @@ var clock := 0.
 var bends := PackedFloat32Array() # how much the limbs bend at each length of draw
 var near: Array[bool] = [false, false]
 var targets: Array = []
+var still := false # the book is open
 signal hit(what: String, far: float)
 
 func _ready() -> void:
@@ -132,6 +133,9 @@ func bend_at(d: float) -> float:
     return lerpf(bends[i], bends[i + 1], f - i)
 
 func _process(delta: float) -> void:
+    if still:
+        _keep()
+        return
     delta = clampf(delta, .001, .05)
     clock += delta
     twang += delta
@@ -161,13 +165,51 @@ func _process(delta: float) -> void:
 
 # ------------------------------------------------------------------ taking and putting away
 
+## Is it his, to be found in the book? The quiver goes with it.
+func mine() -> bool:
+    return state == HELD or state == BACK or state == BAG
+
+## Out of the book into a hand.
+func hand_over(i: int) -> void:
+    if state != HELD:
+        _take(i)
+        _keep()
+
+func give(i: int) -> void:
+    _give(i)
+    _keep()
+
+## While the book is open time stands still. What is in a hand stays there, and what is let go of goes into the book.
+func _keep() -> void:
+    for i in 2:
+        if carry.holds[i] == &"arrow" and not carry.closed[i] and carry.seen[i]:
+            carry.holds[i] = &""
+            _forget(_in(i))
+            noise.play("draw_arrow", carry.at(i), .4)
+    if state == HELD and not carry.closed[hand] and carry.seen[hand]:
+        if nocked:
+            _unhook()
+            _forget(nocked)
+        carry.holds[hand] = &""
+        noise.play("grab", carry.at(hand), .5)
+        carry.buzz(hand, .3, .04)
+        hand = -1
+        state = BAG
+    if state == HELD:
+        pose = _bow_in_hand(hand)
+    _slack()
+    for a in arrows:
+        if a.state == HAND or a.state == NOCKED:
+            _move(a, 0.)
+    _show()
+
 func _bow_hands() -> void:
     if state == HELD:
         if not carry.closed[hand] and carry.seen[hand]:
             _let_go()
         return
     for i in 2:
-        if not carry.seen[i] or carry.holds[i] != &"":
+        if state == BAG or not carry.seen[i] or carry.holds[i] != &"":
             near[i] = false
             continue
         var can := false
@@ -181,16 +223,19 @@ func _bow_hands() -> void:
             carry.buzz(i, .12, .02)
         near[i] = can
         if can and carry.just[i]:
-            if fallen:
-                fallen.queue_free()
-                fallen = null
-            state = HELD
-            hand = i
-            draws = 1. if i == 0 else -1.
-            carry.holds[i] = &"bow"
-            noise.play("grab", carry.at(i), 1.)
-            carry.buzz(i, .35, .05)
+            _take(i)
             return
+
+func _take(i: int) -> void:
+    if fallen:
+        fallen.queue_free()
+        fallen = null
+    state = HELD
+    hand = i
+    draws = 1. if i == 0 else -1.
+    carry.holds[i] = &"bow"
+    noise.play("grab", carry.at(i), 1.)
+    carry.buzz(i, .35, .05)
 
 func _let_go() -> void:
     var i := hand
@@ -627,6 +672,7 @@ func _fall(a: Arrow, h: float) -> void:
 # ------------------------------------------------------------------ what is seen
 
 func _show() -> void:
+    body.visible = state != BAG
     body.global_transform = pose
     paint.set_shader_parameter("nock", string_at)
     paint.set_shader_parameter("curve", bend_at(string_at.z))

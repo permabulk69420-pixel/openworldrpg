@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode unshaded, fog_disabled, world_vertex_coords, blend_add, cull_disabled, depth_draw_never, shadows_disabled;
+global uniform float dim; // see light.gdshaderinc
 // Tongues of fire on cards that turn to the eye. Their edges are torn by noise that runs upwards.
 uniform float heat = 1.;
 varying vec2 on;
@@ -39,5 +40,5 @@ void fragment() {
     c = mix(c, vec3(1.7, 1.15, .42), core * .8);
     // Clear blue-black at the very foot, where it has only just caught.
     c *= smoothstep(-.02, .16, on.y) * .9 + .1;
-    ALBEDO = c * body * .62 * clamp(heat * 1.6, 0., 1.2);
+    ALBEDO = c * body * .62 * clamp(heat * 1.6, 0., 1.2) * dim;
 }

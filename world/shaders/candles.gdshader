@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode unshaded, fog_disabled, blend_add, cull_disabled, depth_draw_never, shadows_disabled, world_vertex_coords;
+global uniform float dim; // see light.gdshaderinc
 // Every candle flame of a room in one draw. Half the corners are the flame and half the glow round it (UV2.x).
 varying vec2 on;
 varying flat float halo;
@@ -23,12 +24,12 @@ void vertex() {
 void fragment() {
     if (halo > .5) {
         float d = max(0., 1. - length(on));
-        ALBEDO = vec3(1., .42, .10) * d * d * d * .30 * alive;
+        ALBEDO = vec3(1., .42, .10) * d * d * d * .30 * alive * dim;
     } else {
         float y = on.y * .5 + .5;
         float w = sin(pow(y, .62) * PI) * (1. - y * .25) * .92;
         float d = smoothstep(w, w * .45, abs(on.x));
         vec3 c = mix(vec3(.10, .16, .55), vec3(2.6, 1.55, .55), smoothstep(.06, .34, y));
-        ALBEDO = c * d * smoothstep(0., .06, y) * smoothstep(1., .86, y);
+        ALBEDO = c * d * smoothstep(0., .06, y) * smoothstep(1., .86, y) * dim;
     }
 }

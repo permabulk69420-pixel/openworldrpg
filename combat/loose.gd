@@ -13,9 +13,14 @@ static func let_go(from: Node3D, boxes: Array, at: Transform3D, speed: Vector3, 
     b.continuous_cd = true
     for part: Array in boxes:
         var shape := CollisionShape3D.new()
-        var box := BoxShape3D.new()
-        box.size = part[0]
-        shape.shape = box
+        if part[0] is float:
+            var ball := SphereShape3D.new()
+            ball.radius = part[0]
+            shape.shape = ball
+        else:
+            var box := BoxShape3D.new()
+            box.size = part[0]
+            shape.shape = box
         shape.position = part[1]
         b.add_child(shape)
     b.contact_monitor = true
