@@ -2,7 +2,7 @@
 
     python3 /home/claude/work/hh/bl.py - tools/things.py [models] [renders] [name ...]
 
-`models` makes things/<name>.glb and their paint, things/things_albedo.jpg, a quarter of it each. `renders` takes a picture
+`models` makes things/<name>.glb and their paint, things/things_albedo.jpg, a square of it each (4 x 4). `renders` takes a picture
 of each one, with its depth, normals and colours, for tools/book_art.py to make its pen drawing from (tools/cache/book). The
 bow, arrows and sword come from combat/. Every model has its middle where the hand holds it, with y to the thumb's side.
 """
@@ -13,6 +13,7 @@ import random
 import sys
 from pathlib import Path
 
+import bmesh
 import bpy
 import numpy as np
 from mathutils import Matrix, Vector
@@ -234,12 +235,557 @@ def arrows(_):
     return out
 
 
+# ---- things to buy, sell and pick. All built as they lie in the hand: z here is the thumb's side.
+
+
+def mottled(name, a, b, scale, rough=0.7, stretch=(1, 1, 1)):
+    """A colour that wanders between two, for rind, wood, iron and stone."""
+    m = look(name, col=a, rough=rough)
+    n, p = m.node_tree, m.node_tree.nodes["Principled BSDF"]
+    at, way, no, ramp = (n.nodes.new("ShaderNode" + t) for t in ("TexCoord", "Mapping", "TexNoise", "ValToRGB"))
+    way.inputs["Scale"].default_value = stretch
+    no.inputs["Scale"].default_value, no.inputs["Detail"].default_value = scale, 3.0
+    for e, at_, c in zip(ramp.color_ramp.elements, (0.40, 0.62), (a, b)):
+        e.position, e.color = at_, (*c, 1)
+    n.links.new(at.outputs["Object"], way.inputs[0])
+    n.links.new(way.outputs[0], no.inputs["Vector"])
+    n.links.new(no.outputs[0], ramp.inputs[0])
+    n.links.new(ramp.outputs[0], p.inputs["Base Color"])
+    return m
+
+
+def faces(name, polys, m, sharp=40, core=None):
+    """A mesh from loose faces; corners in the same place are made one. `core` is a point the faces all turn their
+    backs on; a shut skin is turned outwards by itself (the game does not draw the backs of faces)."""
+    seen, v, f = {}, [], []
+    for poly in polys:
+        ids = []
+        for p in poly:
+            k = tuple(round(float(q), 5) for q in p)
+            if k not in seen:
+                seen[k] = len(v)
+                v.append(k)
+            if seen[k] not in ids:
+                ids.append(seen[k])
+        if len(ids) > 2:
+            f.append(ids)
+    o = mesh(name, v, f, m)
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    if all(len(e.link_faces) == 2 for e in bm.edges):
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    elif core:
+        for q in bm.faces:
+            q.normal_update()
+            if q.normal.dot(q.calc_center_median() - Vector(core)) < 0:
+                q.normal_flip()
+    bm.to_mesh(o.data)
+    bm.free()
+    o.data.set_sharp_from_angle(angle=math.radians(sharp))
+    return o
+
+
+def grid(f, us, vs, flip=False):
+    """The faces of a surface f(u, v)."""
+    out = []
+    for u0, u1 in zip(us, us[1:]):
+        for v0, v1 in zip(vs, vs[1:]):
+            q = [f(u0, v0), f(u1, v0), f(u1, v1), f(u0, v1)]
+            out.append(q[::-1] if flip else q)
+    return out
+
+
+def loft(name, rings, m, sharp=40):
+    """A skin over closed rings, shut at both ends."""
+    n = len(rings[0])
+    polys = [[a[k], a[(k + 1) % n], b[(k + 1) % n], b[k]] for a, b in zip(rings, rings[1:]) for k in range(n)]
+    return faces(name, polys + [list(rings[0])[::-1], list(rings[-1])], m, sharp)
+
+
+def span(a, b, n):
+    return [a + (b - a) * i / n for i in range(n + 1)]
+
+
+def round_of(r, z, n, at=(0, 0)):
+    return [(at[0] + r * math.cos(t), at[1] + r * math.sin(t), z) for t in [TAU * k / n for k in range(n)]]
+
+
+def cheese(fine):
+    """A wedge of a small hard cheese: rind on the flats and the round, paste on the cuts."""
+    rind = mottled("rind", (0.36, 0.135, 0.018), (0.55, 0.26, 0.04), 55, 0.5)
+    paste = mottled("paste", (0.91, 0.75, 0.40), (0.92, 0.78, 0.44), 40, 0.55)
+    eye = look("eye", col=(0.48, 0.30, 0.09), rough=0.6)
+    R, A, H, tip = 0.110, math.radians(20), 0.025, 0.055
+
+    def F(s, a, t):  # out from the point, round, and through
+        a2 = a * A * (1 - 0.05 * t**6)
+        r = R * s - 0.0035 * s**8 * t**4 + 0.0012 * s**6 * (1 - t * t)
+        return (r * math.sin(a2), t * H * (1 - 0.04 * a**8 - 0.05 * s**12), tip - r * math.cos(a2))
+
+    ss, ts, aa = [0.035, 0.2, 0.4, 0.6, 0.78, 0.93, 1.0], [-1, -0.82, -0.45, 0, 0.45, 0.82, 1], span(-1, 1, 8)
+    skin, cut = [], []
+    for t in (-1, 1):
+        skin += grid(lambda s, a: F(s, a, t), ss, aa, t < 0)
+    skin += grid(lambda a, t: F(1, a, t), aa, ts, True)
+    for a in (-1, 1):
+        cut += grid(lambda s, t: F(s, a, t), ss[:-1], ts[1:-1], a < 0)
+        skin += grid(lambda s, t: F(s, a, t), ss[-2:], ts, a < 0)
+        skin += grid(lambda s, t: F(s, a, t), ss[:-1], ts[:2], a < 0) + grid(lambda s, t: F(s, a, t), ss[:-1], ts[-2:], a < 0)
+    cut += grid(lambda a, t: F(ss[0], a, t), [-1, 1], ts)
+    out = [faces("rind", skin, rind, core=(0, 0, -0.012)), faces("paste", cut, paste, core=(0, 0, -0.012))]
+    for a, s, t, q in ((1, 0.45, 0.25, 0.0034), (1, 0.70, -0.3, 0.0046), (1, 0.80, 0.4, 0.0022), (1, 0.28, -0.25, 0.002), (1, 0.60, 0.05, 0.0016), (-1, 0.5, -0.2, 0.0038), (-1, 0.74, 0.3, 0.003), (-1, 0.32, 0.2, 0.0022)):
+        c = Vector(F(s, a, t))
+        along, n = Vector((math.sin(a * A), 0, -math.cos(a * A))), Vector((a * math.cos(A), 0, math.sin(A)))
+        ring = [c + n * 0.0005 + along * q * math.cos(k * TAU / 8) + Vector((0, 1, 0)) * q * 0.75 * math.sin(k * TAU / 8) for k in range(8)]
+        out.append(faces("eye", [ring if (ring[1] - ring[0]).cross(ring[2] - ring[1]).dot(n) > 0 else ring[::-1]], eye))
+    return out
+
+
+def ale(fine):
+    """A turned wooden mug with two iron hoops, filled to the brim."""
+    n = 40 if fine else 20
+    wood = mottled("mug", (0.17, 0.075, 0.024), (0.33, 0.17, 0.062), 60, 0.55, (2.2, 2.2, 0.22))
+    iron = mottled("hoop", (0.045, 0.040, 0.036), (0.11, 0.075, 0.05), 90, 0.45)
+    foam = mottled("foam", (0.80, 0.69, 0.46), (0.92, 0.85, 0.66), 160, 0.9)
+    low = -0.040
+    prof = [(0, 0), (0.0385, 0), (0.0412, 0.004), (0.0398, 0.008), (0.0398, 0.030), (0.0386, 0.058), (0.0392, 0.082), (0.0400, 0.104), (0.0418, 0.107), (0.0412, 0.111), (0.0385, 0.112), (0.0355, 0.110), (0.0348, 0.096)]
+    out = [lathe("mug", [(r, z + low) for r, z in prof], wood, n)]
+    for z in (0.017, 0.086):
+        r = 0.0398 if z < 0.05 else 0.0394
+        out.append(lathe("hoop", [(r - 0.001, z + low - 0.0062), (r + 0.0016, z + low - 0.0050), (r + 0.0018, z + low + 0.0050), (r - 0.001, z + low + 0.0062)], iron, n))
+    rnd = random.Random(5)
+    bump = [rnd.uniform(-1, 1) for _ in range(400)]
+
+    def head(i, t):  # the froth, heaped a little over the brim
+        q = i / 6
+        a = TAU * t / n
+        r = 0.0385 * q
+        z = 0.1190 - 0.008 * q**4 + 0.0016 * bump[(i * 31 + t % n) % 400] * (1 - q**6) + 0.002 * math.sin(2 * a + 1) * q
+        if i == 7:
+            r, z = 0.0355, 0.104
+        return (r * math.cos(a), r * math.sin(a), z + low)
+
+    out.append(faces("foam", grid(head, range(8), range(n + 1)), foam, 70))
+    for _ in range(34):  # bubbles
+        a, q, s = rnd.uniform(0, TAU), rnd.random() ** 0.6, rnd.uniform(0.0018, 0.0040)
+        c = (0.033 * q * math.cos(a), 0.033 * q * math.sin(a), low + 0.1180 - 0.007 * q**4 + (0.004 if q < 0.6 else 0))
+        rg = [round_of(s * w, c[2] + s * h, 8 if fine else 5, c[:2]) for w, h in ((0.9, -0.3), (0.95, 0.08), (0.6, 0.34), (0.12, 0.44))]
+        if fine or s > 0.0032:
+            out.append(loft("foam", rg, foam, 80))
+    # two runs of it over the lip and down the side
+    for a0, wide, far in ((-1.95, 0.34, 1.0), (-0.95, 0.20, 0.55)):
+        def run(u, v, a0=a0, wide=wide, far=far):
+            i = int(u * 5 + 0.5)
+            r = [0.034, 0.0405, 0.0438, 0.0432, 0.0426, 0.0416][i] + 0.0016 * (1 - v * v)
+            z = [0.117, 0.117, 0.109, 0.109 - 0.015 * far, 0.109 - 0.030 * far, 0.109 - 0.040 * far][i]
+            a = a0 + v * wide * (1.0, 0.95, 0.70, 0.42, 0.34, 0.30)[i]
+            return (r * math.cos(a), r * math.sin(a), z + low + (0.004 * v * v if i == 5 else 0))
+
+        out.append(faces("foam", grid(run, span(0, 1, 5), [-1, -0.5, 0, 0.5, 1]), foam, 70))
+    return out
+
+
+def knife(fine):
+    """An everyday knife: ash handle with two rivets, one edge, towards the knuckles."""
+    ash = mottled("ash", (0.36, 0.20, 0.08), (0.56, 0.37, 0.18), 90, 0.5, (3, 3, 0.18))
+    steel = mottled("steel", (0.22, 0.22, 0.22), (0.34, 0.33, 0.31), 70, 0.28)
+    iron = look("rivet", col=(0.09, 0.075, 0.062), rough=0.4)
+    n = 28 if fine else 14
+    handle = []
+    for z, rx, ry in ((-0.056, 0.006, 0.005), (-0.0545, 0.0112, 0.0086), (-0.049, 0.0128, 0.0096), (-0.038, 0.0112, 0.0090), (-0.012, 0.0105, 0.0088), (0.018, 0.0112, 0.0090), (0.040, 0.0110, 0.0086), (0.047, 0.0112, 0.0086)):
+        handle.append([(rx * math.cos(t), ry * math.sin(t), z) for t in [TAU * k / n for k in range(n)]])
+    out = [loft("handle", handle, ash, 55)]
+    out.append(loft("collar", [[(rx * math.cos(t), ry * math.sin(t), z) for t in [TAU * k / n for k in range(n)]] for z, rx, ry in ((0.047, 0.0118, 0.0092), (0.0485, 0.0125, 0.0098), (0.0565, 0.0122, 0.0094), (0.058, 0.0105, 0.0070))], iron, 50))
+    rings = []
+    for z, back, edge, th in ((0.056, -0.0070, 0.0070, 0.0022), (0.064, -0.0082, 0.0108, 0.0021), (0.075, -0.0083, 0.0120, 0.0020), (0.092, -0.0083, 0.0124, 0.0019), (0.112, -0.0082, 0.0122, 0.0017), (0.130, -0.0080, 0.0108, 0.0015), (0.146, -0.0078, 0.0076, 0.0012), (0.158, -0.0074, 0.0026, 0.0008), (0.168, -0.0068, -0.0062, 0.0002)):
+        mid = back + (edge - back) * 0.52
+        rings.append([(back, th, z), (mid, th * 0.95, z), (edge, 0.0001, z), (mid, -th * 0.95, z), (back, -th, z)])
+    out.append(loft("blade", rings, steel, 25))
+    for z in (-0.026, 0.020):
+        for s in (-1, 1):
+            prof = ((0.0042, 0.0080), (0.0040, 0.0096), (0.0024, 0.0103), (0.0002, 0.0104))
+            rg = [[(r * math.cos(t), s * y, z + r * math.sin(t)) for t in [-s * TAU * k / 8 for k in range(8)]] for r, y in prof]
+            out.append(loft("rivet", rg, iron, 50))
+    return out
+
+
+def whetstone(fine):
+    """A grey bar worn hollow by years of blades, with a hole and a loop of cord."""
+    stone = mottled("stone", (0.17, 0.17, 0.165), (0.30, 0.29, 0.265), 120, 0.85)
+    dark = look("hole", col=(0.012, 0.01, 0.008), rough=0.9)
+    cord = look("cord", col=(0.30, 0.17, 0.07), rough=0.9)
+    rnd = random.Random(3)
+    rings = []
+    zs = [-0.070, -0.0685, -0.064, -0.05, -0.035, -0.018, 0.0, 0.016, 0.032, 0.046, 0.057, 0.064, 0.0685, 0.070]
+    for i, z in enumerate(zs):
+        end = 0.74 if i in (0, 13) else 0.92 if i in (1, 12) else 1.0
+        worn = 1 - 0.24 * math.exp(-(((z + 0.004) / 0.034) ** 2))
+        w, t = 0.0165 * end * (1 - 0.07 * math.exp(-((z / 0.035) ** 2))), 0.0102 * end * worn
+        ring = [(-1, -0.6), (-0.72, -1), (0, -0.94), (0.72, -1), (1, -0.6), (1.03, 0), (1, 0.6), (0.72, 1), (0, 0.94), (-0.72, 1), (-1, 0.6), (-1.03, 0)]
+        j = 0.0005 if 1 < i < 12 else 0
+        rings.append([(x * w + rnd.uniform(-j, j), y * t + rnd.uniform(-j, j), z + (0.002 * x if i in (0, 1) else 0)) for x, y in ring])
+    out = [loft("stone", rings, stone, 45)]
+    hz = 0.054
+    for s in (-1, 1):
+        ring = [(0.0046 * math.cos(TAU * k / 10), s * 0.01045, hz + 0.0046 * math.sin(TAU * k / 10)) for k in range(10)]
+        nrm = (Vector(ring[1]) - Vector(ring[0])).cross(Vector(ring[2]) - Vector(ring[1]))
+        out.append(faces("hole", [ring if nrm.y * s > 0 else ring[::-1]], dark))
+    for s in (-1, 1):
+        pts = [(0.0, s * 0.0085, hz), (0.001 * s, s * 0.0130, hz + 0.004), (0.004 * s, s * 0.0118, 0.071), (0.010 * s, s * 0.0070, 0.086), (0.0165 * s + 0.004, s * 0.003, 0.102), (0.013 * s + 0.010, 0, 0.117), (0.014, 0, 0.122)]
+        out.append(tube("cord", pts, 0.0017, cord, fine=2 if fine else 0))
+    out.append(tube("cord", [(0.014 + 0.0035 * math.cos(t), 0.0035 * math.sin(t), 0.111) for t in [TAU * k / 8 for k in range(8)]], 0.0017, cord, True, fine=1 if fine else 0))
+    return out
+
+
+def horseshoe(fine):
+    """Hand forged and worn: seven nail holes and one nail, bent, left in it. The arm on the near side is held."""
+    iron = mottled("shoe", (0.050, 0.044, 0.040), (0.17, 0.085, 0.040), 65, 0.5)
+    dark = look("hole", col=(0.006, 0.004, 0.003), rough=0.9)
+    nail = mottled("nail", (0.13, 0.11, 0.095), (0.24, 0.17, 0.11), 120, 0.4)
+    cx, mid, rx, rz = 0.048, 0.008, 0.048, 0.054
+    line = [(cx - rx + 0.009 * (1 - i / 5), mid - 0.064 * (1 - i / 5) ** 1) for i in range(5)]
+    line += [(cx - rx * math.cos(t), mid + rz * math.sin(t)) for t in span(0, math.pi, 18)]
+    line += [(cx + rx - 0.009 * (i / 5), mid - 0.064 * (i / 5)) for i in range(1, 6)]
+    # spread the arms' ends in a little, and dent it here and there
+    rnd = random.Random(11)
+    n = len(line)
+    at, rings, frame = [], [], []
+    for i, (x, z) in enumerate(line):
+        a, b = Vector((*line[max(0, i - 1)], 0)), Vector((*line[min(n - 1, i + 1)], 0))
+        d = (b - a).normalized()
+        side = Vector((-d.y, d.x, 0))  # out from the middle of the shoe
+        toe = max(0, math.sin(math.pi * i / (n - 1))) ** 3
+        heel = 1.0 if i in (0, n - 1) else 0.0
+        w, t = 0.0100 + 0.0032 * toe - 0.0015 * heel + rnd.uniform(-0.0004, 0.0004), 0.0042 - 0.0012 * toe + 0.0022 * heel
+        frame.append((Vector((x, z, 0)), d, side, w, t))
+        ring = [(-1, -0.6), (-0.7, -1), (0.7, -1), (1, -0.6), (1, 0.6), (0.7, 1), (-0.7, 1), (-1, 0.6)]
+        rings.append([(x + side.x * u * w, v * t, z + side.y * u * w) for u, v in ring])
+    out = [loft("shoe", rings, iron, 40)]
+    spots = [3, 6, 9, 18, 21, 24, 15]
+    for i in spots:
+        p, d, side, w, t = frame[i]
+        for s in (-1, 1):
+            c = Vector((p.x, s * (t + 0.0003), p.y)) + Vector((side.x, 0, side.y)) * 0.0018
+            a, b = Vector((d.x, 0, d.y)) * 0.0036, Vector((side.x, 0, side.y)) * 0.0022
+            q = [c - a - b, c + a - b, c + a + b, c - a + b]
+            if (q[1] - q[0]).cross(q[2] - q[1]).y * s < 0:
+                q = q[::-1]
+            out.append(faces("hole", [q], dark))
+    p, d, side, w, t = frame[21]
+    c = Vector((p.x, 0, p.y)) + Vector((side.x, 0, side.y)) * 0.0018
+    y = Vector((0, 1, 0))
+
+    def square_nail(pts):
+        rg = []
+        for i, (q, r) in enumerate(pts):
+            dd = (pts[min(i + 1, len(pts) - 1)][0] - pts[max(i - 1, 0)][0]).normalized()
+            u = dd.orthogonal().normalized()
+            v = dd.cross(u)
+            rg.append([q + (u * math.cos(k * math.pi / 2) + v * math.sin(k * math.pi / 2)) * r for k in range(4)])
+        out.append(loft("nail", rg, nail, 30))
+
+    bend = Vector((side.x * 0.9 + d.x * 0.45, 0, side.y * 0.9 + d.y * 0.45))
+    square_nail([(c - y * t, 0.0036), (c - y * 0.012, 0.0032), (c - y * 0.017 + bend * 0.004, 0.0029), (c - y * 0.018 + bend * 0.014, 0.0023), (c - y * 0.015 + bend * 0.028, 0.0008)])
+    square_nail([(c + y * (t - 0.0005), 0.0030), (c + y * (t + 0.0012), 0.0060), (c + y * (t + 0.0032), 0.0052), (c + y * (t + 0.004), 0.0010)])
+    return out
+
+
+def salve(fine):
+    """A little stoneware pot, a cloth over its mouth tied down with string."""
+    n = 42 if fine else 24
+    clay = mottled("stoneware", (0.20, 0.135, 0.085), (0.33, 0.25, 0.165), 75, 0.3)
+    glaze = mottled("glaze", (0.085, 0.040, 0.018), (0.15, 0.075, 0.030), 60, 0.2)
+    linen = mottled("linen", (0.62, 0.52, 0.34), (0.73, 0.64, 0.45), 220, 0.95)
+    string = look("string", col=(0.20, 0.09, 0.03), rough=0.9)
+    low = -0.030
+    lay = lambda name, prof, m: lathe(name, [(r, z + low) for r, z in prof], m, n)
+    out = [lay("foot", [(0, 0), (0.0235, 0), (0.0265, 0.003), (0.0292, 0.010)], clay),
+           lay("pot", [(0.0292, 0.010), (0.0305, 0.020), (0.0300, 0.030), (0.0275, 0.039), (0.0240, 0.045), (0.0245, 0.050)], glaze)]
+    prof = [(0, 0.0605), (0.012, 0.0603), (0.022, 0.0590), (0.0280, 0.0562), (0.0292, 0.0525), (0.0262, 0.0478), (0.0285, 0.0440), (0.0322, 0.0400), (0.0345, 0.0370)]
+    fold = [0, 0, 0, 0.0002, 0.0004, 0.0001, 0.0012, 0.0026, 0.0040]
+
+    def cloth(i, k):
+        a = TAU * k / n
+        w = math.sin(7 * a + 0.6) * 0.8 + 0.35 * math.sin(3 * a)
+        r, z = prof[i]
+        r += fold[i] * w
+        z -= 0.0035 * max(0, i - 5) / 3 * math.cos(4 * a + 1)
+        return (r * math.cos(a), r * math.sin(a), z + low)
+
+    out.append(faces("cloth", grid(cloth, range(len(prof)), range(n + 1)), linen, 60))
+    for i in range(2):
+        out.append(tube("string", [(0.0272 * math.cos(t), 0.0272 * math.sin(t), low + 0.0468 + i * 0.0026) for t in [TAU * k / 20 for k in range(20)]], 0.0013, string, True, fine=1 if fine else 0))
+    a = -1.75
+    at = lambda r, da, z: (r * math.cos(a + da), r * math.sin(a + da), z + low)
+    for s in (-1, 1):
+        out.append(tube("string", [at(0.028, 0, 0.048), at(0.033, s * 0.14, 0.046), at(0.0365, s * 0.30, 0.036), at(0.0370, s * 0.34, 0.024 + 0.004 * s)], 0.0012, string, fine=1 if fine else 0))
+    return out
+
+
+def draught(fine):
+    """Amber glass with something dark red in it, corked and sealed, with a paper label."""
+    n = 40 if fine else 22
+    red = look("red", col=(0.16, 0.012, 0.006), rough=0.07)
+    amber = look("amber", col=(0.46, 0.17, 0.012), rough=0.07)
+    cork = look("cork", col=(0.36, 0.22, 0.10))
+    wax = mottled("wax", (0.26, 0.018, 0.010), (0.40, 0.040, 0.018), 120, 0.35)
+    paper = mottled("paper", (0.72, 0.60, 0.38), (0.82, 0.72, 0.50), 90, 0.85)
+    ink = look("ink", col=(0.035, 0.018, 0.010), rough=0.8)
+    low = -0.033
+    lay = lambda name, prof, m, k=n: lathe(name, [(r, z + low) for r, z in prof], m, k)
+    out = [lay("belly", [(0, 0), (0.022, 0), (0.0268, 0.003), (0.0282, 0.010), (0.0280, 0.030), (0.0280, 0.048), (0.0268, 0.056)], red),
+           lay("neck", [(0.0268, 0.056), (0.0215, 0.064), (0.0135, 0.071), (0.0100, 0.077), (0.0096, 0.090), (0.0122, 0.092), (0.0122, 0.096), (0.0090, 0.097)], amber),
+           lay("cork", [(0.0085, 0.096), (0.0094, 0.104), (0.0080, 0.106)], cork, n // 2)]
+    seal = [(0.0130, 0.0915), (0.0136, 0.096), (0.0112, 0.0985), (0.0110, 0.1065), (0.0090, 0.1095), (0, 0.1100)]
+
+    def drip(i, k):
+        a = TAU * k / n
+        r, z = seal[i]
+        if i == 0:
+            z -= max(0, math.sin(3 * a + 1.3)) ** 3 * 0.009 + max(0, math.sin(5 * a)) ** 4 * 0.004
+        return (r * math.cos(a), r * math.sin(a), z + low)
+
+    out.append(faces("wax", grid(drip, range(len(seal)), range(n + 1)), wax, 55, core=(0, 0, low + 0.095)))
+    face = -math.pi / 2
+
+    def on(a, z, up=0.0):
+        r = 0.0287 + up
+        return (r * math.cos(face + a), r * math.sin(face + a), z + low)
+
+    m = 12 if fine else 8
+    out.append(faces("label", grid(on, span(-0.95, 0.95, m), [0.0145, 0.028, 0.0445]), paper))
+    for z, a0, a1 in ((0.0375, -0.55, 0.50), (0.0300, -0.68, 0.66), (0.0225, -0.50, 0.28)):
+        wave = lambda a, v: on(a, z + v * 0.0013 + 0.0009 * math.sin(a * 17 + z * 900), 0.0005)
+        out.append(faces("ink", grid(wave, span(a0, a1, 7), [-1, 1]), ink))
+    return out
+
+
+# ---- flowers and weeds: grown flat in x and y, stems along y, and stood up along the fist for the hand
+
+
+def blade_leaf(out, p, d, l, w, m, n, face=(0, 0, 1), droop=0.18, cup=0.3, teeth=0.0, broad=0.8):
+    """A leaf or petal from p along d, its upper side towards `face`."""
+    d = Vector(d).normalized()
+    s = d.cross(Vector(face)).normalized()
+    u = s.cross(d)
+    L, M, R = [], [], []
+    for i in range(n + 1):
+        t = i / n
+        ww = w * max(0.04, math.sin(math.pi * min(1, t * 0.9 + 0.06))) ** broad
+        lead = 0.0
+        if teeth and 0 < i < n:
+            ww *= 1 + (teeth if i % 2 else -teeth)
+            lead = l / n * 0.45 if i % 2 else -l / n * 0.15
+        c = Vector(p) + d * l * t - u * (droop * l * t * t)
+        L.append(c - s * ww + u * ww * cup + d * lead)
+        M.append(c)
+        R.append(c + s * ww + u * ww * cup + d * lead)
+    polys = []
+    for i in range(n):
+        polys += [[L[i], M[i], M[i + 1], L[i + 1]], [M[i], R[i], R[i + 1], M[i + 1]]]
+    out.append(faces("leaf", polys, m, 80))
+
+
+def stand(out, fine):
+    if not fine:
+        for o in out:
+            o.matrix_world = Matrix.Rotation(math.pi / 2, 4, "X") @ o.matrix_world
+    return out
+
+
+def stem_path(pts, k):
+    """Points along a smooth line through pts."""
+    p = [Vector(q) for q in pts]
+    p = [2 * p[0] - p[1]] + p + [2 * p[-1] - p[-2]]
+    out = []
+    for i in range(1, len(p) - 2):
+        for j in range(k):
+            t = j / k
+            a, b, c, d = p[i - 1], p[i], p[i + 1], p[i + 2]
+            out.append(0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t**3))
+    return out + [p[-2]]
+
+
+def stalk(out, path, r, m, fine, thin=0.55):
+    n = len(path) - 1
+    out.append(tube("stem", [(*q, 1 - (1 - thin) * i / n) for i, q in enumerate(path)], r, m, fine=2 if fine else 0))
+
+
+def poppies(fine):
+    """Seven field poppies and a few cornflowers, picked and held loose."""
+    green = look("stem", col=(0.11, 0.17, 0.045)), look("leaf", col=(0.085, 0.15, 0.050)), look("leaf2", col=(0.14, 0.21, 0.085))
+    red = mottled("poppy", (0.58, 0.030, 0.008), (0.76, 0.085, 0.012), 45, 0.55)
+    black, blue = look("heart", col=(0.014, 0.008, 0.018)), mottled("blue", (0.030, 0.085, 0.48), (0.085, 0.19, 0.70), 90, 0.6)
+    violet, pod = look("violet", col=(0.10, 0.025, 0.24)), look("pod", col=(0.19, 0.25, 0.09))
+    r, out = random.Random(21), []
+    heads = [(-0.105, 0.150, 0.010), (-0.052, 0.205, -0.004), (0.004, 0.160, 0.026), (0.050, 0.218, 0.000), (0.100, 0.158, 0.012), (-0.040, 0.112, 0.030), (0.052, 0.104, 0.028)]
+    blues = [(-0.092, 0.213, -0.006), (0.000, 0.240, -0.010), (0.112, 0.208, 0.004), (-0.120, 0.095, 0.004)]
+
+    def rise(i, end):
+        x0, z0 = r.uniform(-0.011, 0.011), r.uniform(-0.008, 0.008)
+        e = Vector(end)
+        low = (-e.x * 0.14 + r.uniform(-0.008, 0.008), -0.078 + r.uniform(-0.018, 0.012), z0 - 0.004)
+        mid = (x0 * 0.6 + e.x * 0.40 + r.uniform(-0.012, 0.012), e.y * 0.52, z0 + e.z * 0.4)
+        path = stem_path([low, (x0 * 0.6, 0.0, z0), mid, e - Vector((e.x * 0.08, 0.012, 0.008))], 4 if fine else 2)
+        path.append(e)
+        stalk(out, path, 0.00165, green[0], fine)
+        return path
+
+    for i, h in enumerate(heads):
+        path = rise(i, h)
+        c = Vector(h)
+        face = Vector((c.x * 2.2 + r.uniform(-0.25, 0.25), r.uniform(0.15, 0.75), 1.0)).normalized()
+        u = face.orthogonal().normalized()
+        v = face.cross(u)
+        turn = r.uniform(0, TAU)
+        size = r.uniform(0.027, 0.032)
+        for k in range(4):
+            a = turn + k * TAU / 4
+            d = u * math.cos(a) + v * math.sin(a)
+            petal(out, c + face * (0.0012 * (k % 2)), d, face, size * (1 if k % 2 == 0 else 0.92), size * (0.92 if k % 2 == 0 else 0.80), 0.42 + r.uniform(-0.1, 0.2), red, fine, r)
+        rg = [[c + face * z + (u * math.cos(t) + v * math.sin(t)) * q for t in [TAU * k / 8 for k in range(8)]] for q, z in ((0.0118, 0.0045), (0.0092, 0.0085), (0.004, 0.0108))]
+        out.append(loft("heart", rg, black, 60))
+        for k in range(14 if fine else 9):  # the dark ring of stamens
+            a = k * TAU / (14 if fine else 9) + r.uniform(-0.15, 0.15)
+            d = u * math.cos(a) + v * math.sin(a)
+            w, e = face.cross(d) * 0.0017, c + d * r.uniform(0.0145, 0.0180) + face * 0.0085
+            out.append(faces("stamen", [[c + d * 0.006 + face * 0.0065 - w * 0.5, e - w, e + w, c + d * 0.006 + face * 0.0065 + w * 0.5]], black, 80))
+        if i in (0, 3, 4, 2):
+            j = len(path) // 2
+            s = 1 if i % 2 else -1
+            blade_leaf(out, path[j], (s * 0.8, 0.75, 0.15), r.uniform(0.042, 0.055), 0.0085, green[1 + i % 2], 10 if fine else 6, droop=0.25, teeth=0.42)
+    for i, h in enumerate(blues):
+        path = rise(i + 7, h)
+        c = Vector(h)
+        face = Vector((c.x * 2.5, r.uniform(0.3, 0.7), 1.0)).normalized()
+        u = face.orthogonal().normalized()
+        v = face.cross(u)
+        rg = [[c + face * z + (u * math.cos(t) + v * math.sin(t)) * q for t in [TAU * k / 6 for k in range(6)]] for q, z in ((0.002, -0.014), (0.0058, -0.008), (0.0042, -0.001))]
+        out.append(loft("cup", rg, pod, 60))
+        for k in range(10):
+            a = k * TAU / 10 + r.uniform(-0.1, 0.1)
+            d = u * math.cos(a) + v * math.sin(a)
+            p, e, side = c, c + d * r.uniform(0.015, 0.019) + face * r.uniform(0.002, 0.007), face.cross(d) * 0.0046
+            mid = p.lerp(e, 0.72)
+            out.append(faces("ray", [[p, mid + side, e + side * 0.55, mid.lerp(e, 0.35)], [p, mid.lerp(e, 0.35), e - side * 0.55, mid - side]], blue, 80))
+        for k in range(6):
+            a = k * TAU / 6 + 0.4
+            d = u * math.cos(a) + v * math.sin(a)
+            out.append(faces("floret", [[c + face * 0.001, c + d * 0.008 + face * 0.009 + face.cross(d) * 0.0018, c + d * 0.008 + face * 0.009 - face.cross(d) * 0.0018]], violet, 80))
+        for j, s in ((len(path) // 2, 1), (len(path) * 2 // 3, -1)):
+            blade_leaf(out, path[j], (s * 0.5, 0.9, 0.1), 0.048, 0.0028, green[2], 5 if fine else 3, droop=0.12)
+    # two buds, one nodding
+    for end, nod in (((-0.133, 0.190, 0.0), -1), ((0.140, 0.116, 0.008), 1)):
+        path = rise(11, end)
+        e = Vector(end)
+        hook = [e, e + Vector((nod * 0.006, 0.010, 0)), e + Vector((nod * 0.015, 0.006, 0)), e + Vector((nod * 0.017, -0.004, 0))]
+        stalk(out, hook, 0.0010, green[0], fine, 0.9)
+        q = hook[-1]
+        rg = [[(q.x + w * math.cos(t), q.y - z, q.z + w * math.sin(t)) for t in [-TAU * k / 8 for k in range(8)]] for w, z in ((0.0012, -0.001), (0.0055, 0.004), (0.0062, 0.011), (0.0038, 0.017), (0.0004, 0.020))]
+        out.append(loft("bud", rg, pod, 70))
+    return stand(out, fine)
+
+
+def petal(out, c, d, face, L, W, cup, m, fine, r):
+    """A broad poppy petal: narrow at the heart, round and a little ragged at the rim."""
+    side = face.cross(d).normalized()
+    us, vs = span(0, 1, 7 if fine else 3), span(-1, 1, 10 if fine else 4)
+    wav = [r.uniform(-1, 1) for _ in range(9)]
+
+    def f(u, v):
+        w = W * u**0.55 * (1 - 0.10 * u**4)
+        far = L * u * (1 - 0.30 * v**4 * u - 0.08 * v * v * u - (0.07 * wav[int((v + 1) * 3.9)] if u == 1 else 0))
+        lift = L * cup * u * u + 0.0022 * u * math.sin(v * 4 + wav[0] * 3) + 0.10 * W * v * v * u
+        return c + d * far + side * (w * v) + face * lift
+
+    out.append(faces("petal", grid(f, us, vs), m, 80))
+
+
+def chamomile(fine):
+    """Fourteen little daisies with feathery leaves."""
+    green = look("stem", col=(0.25, 0.33, 0.090)), look("leaf", col=(0.20, 0.32, 0.085))
+    white, yellow = look("ray", col=(0.86, 0.84, 0.74), rough=0.6), mottled("disc", (0.72, 0.38, 0.006), (0.88, 0.55, 0.015), 300, 0.7)
+    r, out = random.Random(31), []
+    heads = [(-0.108, 0.118), (-0.082, 0.168), (-0.040, 0.138), (-0.046, 0.204), (-0.006, 0.174), (0.008, 0.234), (0.036, 0.138), (0.040, 0.202), (0.080, 0.166), (0.112, 0.126), (0.000, 0.108), (-0.098, 0.222), (0.092, 0.220), (0.066, 0.094)]
+    for i, (x, y) in enumerate(heads):
+        c = Vector((x, y, r.uniform(-0.006, 0.026)))
+        x0, z0 = r.uniform(-0.010, 0.010), r.uniform(-0.008, 0.008)
+        low = (-x * 0.22 + r.uniform(-0.008, 0.008), -0.072 + r.uniform(-0.018, 0.012), z0)
+        path = stem_path([low, (x0 * 0.6, 0.004, z0), (x * 0.45 + r.uniform(-0.01, 0.01), y * 0.55, (z0 + c.z) / 2), c - Vector((x * 0.06, 0.010, 0.006))], 3 if fine else 2)
+        path.append(c)
+        stalk(out, path, 0.00125, green[0], fine, 0.65)
+        face = Vector((x * 2.0 + r.uniform(-0.25, 0.25), r.uniform(0.0, 0.5), 1.0)).normalized()
+        u = face.orthogonal().normalized()
+        v = face.cross(u)
+        turn = r.uniform(0, TAU)
+        for k in range(12):
+            a = turn + k * TAU / 12 + r.uniform(-0.08, 0.08)
+            d = u * math.cos(a) + v * math.sin(a)
+            s, L = face.cross(d), r.uniform(0.0180, 0.0205)
+            p0, p1, p2 = c + d * 0.004, c + d * L * 0.68 + face * 0.0008, c + d * L - face * 0.0022
+            out.append(faces("ray", [[p0, p1 - s * 0.0042, p1 + s * 0.0042], [p1 - s * 0.0042, p2 - s * 0.0025, p2 + s * 0.0025, p1 + s * 0.0042]], white, 80))
+        rg = [[c + face * z + (u * math.cos(t) + v * math.sin(t)) * q for t in [TAU * k / 8 for k in range(8)]] for q, z in ((0.0074, 0.0006), (0.0062, 0.0058), (0.0030, 0.0090))]
+        out.append(loft("disc", rg, yellow, 70))
+    # the leaves: a thin rib with threads off it
+    for k in range(24):
+        x = r.uniform(-0.055, 0.055)
+        p = Vector((x * 0.7, r.uniform(0.030, 0.135) - abs(x) * 0.2, r.uniform(-0.012, 0.010)))
+        d = Vector((x * 14 + r.uniform(-0.3, 0.3), 0.9, r.uniform(-0.2, 0.3))).normalized()
+        L, s = r.uniform(0.030, 0.045), d.cross(Vector((0, 0, 1))).normalized()
+        blade_leaf(out, p, d, L, 0.0015, green[1], 2, droop=0.15)
+        for j in range(1, 4):
+            q = p + d * L * j / 4.2
+            for t in (-1, 1):
+                e = q + (s * t * 0.8 + d * 0.7).normalized() * L * 0.30 * (1 - j / 6)
+                out.append(faces("thread", [[q - d * 0.0012, e, q + d * 0.0012]], green[1], 80))
+    return stand(out, fine)
+
+
+def nettles(fine):
+    """Five stems, toothed leaves in pairs."""
+    stem = look("stem", col=(0.15, 0.20, 0.060))
+    greens = look("nettle", col=(0.040, 0.105, 0.030)), look("nettle2", col=(0.070, 0.145, 0.038))
+    rib, seed = look("rib", col=(0.16, 0.25, 0.085)), look("seed", col=(0.24, 0.27, 0.10))
+    r, out = random.Random(41), []
+    for i, (x, y, z) in enumerate(((-0.135, 0.190, 0.000), (-0.070, 0.265, -0.010), (0.004, 0.295, 0.004), (0.078, 0.250, -0.006), (0.140, 0.178, 0.006))):
+        x0, z0 = (i - 2) * 0.0050, r.uniform(-0.007, 0.007)
+        low = (-x * 0.18, -0.078 + r.uniform(-0.016, 0.012), z0)
+        path = stem_path([low, (x0, 0.004, z0), (x * 0.45, y * 0.52, (z + z0) / 2), (x, y, z)], 5 if fine else 3)
+        stalk(out, path, 0.0022, stem, fine, 0.45)
+        n = len(path) - 1
+        for k, t in enumerate((0.47, 0.63, 0.79, 0.92)):
+            j = t * n
+            p = path[int(j)].lerp(path[min(n, int(j) + 1)], j - int(j))
+            d = (path[min(n, int(j) + 1)] - path[int(j)]).normalized()
+            side = d.cross(Vector((0, 0, 1))).normalized()
+            front = side.cross(d)
+            turn = (k % 2) * 1.0 + i * 0.5
+            L = (0.072, 0.064, 0.052, 0.038)[k] * r.uniform(0.9, 1.1)
+            for s in (-1, 1):
+                lean = side * s * math.cos(turn * 0.8) + front * s * math.sin(turn * 0.8)
+                way = lean + d * (0.25 + 0.25 * k) + Vector((0, 0, 0.1))
+                q = p + way.normalized() * 0.008
+                stalk(out, [p, q], 0.0009, stem, False, 0.8)
+                blade_leaf(out, q, way, L, L * 0.31, greens[(i + k) % 2], 12 if fine else 8, face=(r.uniform(-0.25, 0.25), 0.15, 1), droop=0.22, cup=0.22, teeth=0.30, broad=1.0)
+                if fine:
+                    a, u = way.normalized(), Vector((0, 0, 1))
+                    out.append(tube("rib", [q + a * L * w - (u - a * a.dot(u)).normalized() * (0.22 * L * w * w) + u * 0.0006 for w in (0, 0.25, 0.5, 0.75)], 0.00055, rib, fine=0))
+        blade_leaf(out, path[-1], (x * 2 - 0.2, 1, 0.2), 0.022, 0.007, greens[1], 8 if fine else 6, teeth=0.22)
+        blade_leaf(out, path[-1], (x * 2 + 0.25, 0.9, 0.3), 0.019, 0.006, greens[0], 8 if fine else 6, teeth=0.22)
+    return stand(out, fine)
+
+
 # Which way it is looked at from, what is up, and how far it is turned.
 THINGS = {
     "bow": (bow, (1, 0, 0), (0, 0, 1), -40), "arrows": (arrows, (0, 0, 1), (0, 1, 0), -20), "sword": (lambda _: ours("sword", 0.38), (0, -1, 0), (0, 0, 1), -42),
     "apples": (apples, (0.2, -1, 0.55), (0, 0, 1), 0), "loaf": (loaf, (0.55, -1, 0.62), (0, 0, 1), 0), "flask": (flask, (0.2, -1, 0.28), (0, 0, 1), 0), "herbs": (herbs, (0, 0, 1), (0, 1, 0), -12),
+    "cheese": (cheese, (0.80, 0.55, -0.30), (0, 1, 0), -18), "ale": (ale, (0.1, -1, 0.62), (0, 0, 1), 0), "knife": (knife, (0.12, -1, 0.06), (0, 0, 1), -40),
+    "whetstone": (whetstone, (0.95, -1, 0.12), (0, 0, 1), -38), "horseshoe": (horseshoe, (0.32, -1, 0.16), (0, 0, 1), -18), "salve": (salve, (0.15, -1, 0.32), (0, 0, 1), 0),
+    "draught": (draught, (0.12, -1, 0.26), (0, 0, 1), 0), "poppies": (poppies, (0, 0, 1), (0, 1, 0), -8), "chamomile": (chamomile, (0, 0, 1), (0, 1, 0), 10),
+    "nettles": (nettles, (0, 0, 1), (0, 1, 0), -10),
 }
-MODELS = ("apples", "loaf", "flask", "herbs")  # in the order of the quarters of the sheet
+MODELS = ("apples", "loaf", "flask", "herbs", "cheese", "ale", "knife", "whetstone", "horseshoe", "salve", "draught", "poppies", "chamomile", "nettles")
+ACROSS = 4  # squares a side of the sheet, filled in the order of MODELS
 
 
 def points(obs):
@@ -299,7 +845,7 @@ def render(name):
 
 def models():
     size = 512
-    sheet = np.zeros((size * 2, size * 2, 3), np.float32)
+    sheet = np.zeros((size * ACROSS, size * ACROSS, 3), np.float32)
     sc.render.engine, sc.cycles.device = "CYCLES", "CPU"
     w = bpy.data.worlds.get("w") or bpy.data.worlds.new("w")
     sc.world = w
@@ -327,7 +873,7 @@ def models():
         o.data.uv_layers.active = o.data.uv_layers["paint"]
         bpy.ops.object.mode_set(mode="EDIT")
         bpy.ops.mesh.select_all(action="SELECT")
-        bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=0.006 if name != "herbs" else 0.002)
+        bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=0.006 if name not in ("herbs", "poppies", "chamomile", "nettles") else 0.002)
         bpy.ops.object.mode_set(mode="OBJECT")
         im = bpy.data.images.new(name, size, size, float_buffer=True)
         im.colorspace_settings.name = "Linear Rec.709"
@@ -345,11 +891,11 @@ def models():
             got.append(np.array(im.pixels[:], np.float32).reshape(size, size, 4)[::-1, :, :3])
         a = got[0] * (0.35 + 0.65 * got[1])
         a = np.where(a <= 0.0031308, a * 12.92, 1.055 * np.maximum(a, 1e-6) ** (1 / 2.4) - 0.055)
-        x, y = n % 2, n // 2
+        x, y = n % ACROSS, n // ACROSS
         sheet[y * size : (y + 1) * size, x * size : (x + 1) * size] = a
         l = o.data.uv_layers["paint"]
         for q in l.data:
-            q.uv = (q.uv[0] / 2 + x / 2, q.uv[1] / 2 + (1 - y) / 2)
+            q.uv = ((q.uv[0] + x) / ACROSS, (q.uv[1] + ACROSS - 1 - y) / ACROSS)
         o.data.uv_layers.remove(o.data.uv_layers[old])
         for l in list(o.data.color_attributes):
             o.data.color_attributes.remove(l)

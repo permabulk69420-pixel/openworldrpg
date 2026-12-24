@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode unshaded, fog_disabled;
+render_mode unshaded, fog_disabled, cull_disabled;
 // A thing hanging over the page.
 #include "res://world/shaders/light.gdshaderinc"
 #include "lamp.gdshaderinc"

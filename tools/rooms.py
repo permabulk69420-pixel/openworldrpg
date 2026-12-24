@@ -26,7 +26,13 @@ ROOMS = {
     "inn": dict(
         kits=("inn_tap", "inn_up"), places="source/inn_places.json", density=(18, 18) if DRAFT else (38, 36),
         day=(2.3, 2.75, 3.2), candle=(0.150, 0.074, 0.025), hearth=2.4, hearth_wide=0.24, gain=(4.6, 4.2), fill=(0.034, 0.028, 0.024), eye=(0.50, 0.94, 0.02), white=(0.92, 1.05, 1.36),
+        heights=(0.7, 1.4, 3.9, 4.6),
         guests=(("innkeeper", None, "wipe,lean"), ("carter", "t1_back", "talk,drink"), ("widow", "t1_front", "listen,eat"), ("oldman", "fire_stool", "warm,doze")),
+    ),
+    "herb_shop": dict(
+        kits=("herb_shop",), places="source/herb_shop_places.json", density=(20,) if DRAFT else (42,),
+        day=(2.5, 2.8, 3.0), candle=(0.150, 0.076, 0.027), hearth=1.7, hearth_wide=0.20, gain=(4.6, 4.2), fill=(0.034, 0.029, 0.024), eye=(0.50, 0.96, 0.02), white=(0.92, 1.05, 1.36),
+        noon=(2.0, (0.95, 1.02, 1.18)), heights=(0.7, 1.4, 2.0), guests=(("herbalist", None, "grind,idle"),),
     ),
 }
 t0 = time.time()
@@ -46,7 +52,15 @@ def eyes(steady, warm, R):
     power, level, least = R["eye"]
     all_ = steady @ np.float32([0.3, 0.55, 0.15]) + warm[:, 0] * (np.float32([13.0, 5.2, 1.5]) @ np.float32([0.3, 0.55, 0.15]))
     f = (level * (all_ + least) ** -power)[:, None]
+    # The map holds no more than 4. Beside a flame all three colours are held back together, or it would turn green there.
+    f = f * np.minimum(1, 3.9 / np.maximum((steady * f).max(1, keepdims=True), 1e-6))
     return steady * f, warm * f
+
+
+def by_day(steady, candles, R):
+    """More or less of what comes in at the windows, and by day too a candle looks less yellow than it is."""
+    window, white = R.get("noon", (1.0, (1.0, 1.0, 1.0)))
+    return (steady - candles).clip(0) * window + candles * np.float32(white)
 
 
 def shine(scene, q, n, lamps, fire, k):
@@ -73,7 +87,8 @@ def shine(scene, q, n, lamps, fire, k):
 def for_the_game(places, R):
     """What the game needs to know of a room, out of what tools/tavern.py says of it."""
     seats = {s["name"]: (s["pos"], s["yaw_deg"]) for s in places["seats"]}
-    seats[None] = (places["innkeeper"]["pos"], places["innkeeper"]["yaw_deg"])
+    keeper = places.get("innkeeper") or places["keeper"]
+    seats[None] = (keeper["pos"], keeper["yaw_deg"])
     ring, faces = np.array(places["door"]["ring"], float), np.array(places["door"]["ring_facing"], float)
     stand = [ring[0], places["floor_y_at_door"], ring[2]] + faces * 0.75
     return dict(
@@ -134,6 +149,7 @@ def room(name):
         else:
             dark = scene.light(q, n, candles, k, 3, 13)
             np.savez(keep, steady=dark)
+        steady = by_day(steady, dark, R)
         # After a while by candlelight the eye takes it for less yellow than it is.
         dark, dark_warm = eyes(dark * np.float32(R["white"]), warm, R)
         say(kit, "lit,", len(p), "spots")
@@ -156,12 +172,13 @@ def room(name):
     # What reaches somebody standing about: the fire, and everything else, on a grid.
     lo, hi = every.reshape(-1, 3).min(0), every.reshape(-1, 3).max(0)
     step = 0.5
-    x, y, z = np.arange(lo[0] + 0.25, hi[0], step), np.array([0.7, 1.4, 3.9, 4.6]), np.arange(lo[2] + 0.25, hi[2], step)
+    x, y, z = np.arange(lo[0] + 0.25, hi[0], step), np.array(R["heights"]), np.arange(lo[2] + 0.25, hi[2], step)
     grid = np.stack(np.meshgrid(y, z, x, indexing="ij"), -1)[..., [2, 0, 1]].reshape(-1, 3).astype(np.float32)
     total, dark = np.zeros((len(grid), 3), np.float32), np.zeros((len(grid), 3), np.float32)
     for d in np.float32([[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]):
         total += scene.light(grid, np.tile(d, (len(grid), 1)), lamps, 64, 3) / 6
-        dark += scene.light(grid, np.tile(d, (len(grid), 1)), candles, 64, 3, 13) / 6 * np.float32(R["white"])
+        dark += scene.light(grid, np.tile(d, (len(grid), 1)), candles, 64, 3, 13) / 6
+    total, dark = by_day(total, dark, R), dark * np.float32(R["white"])
     to = hearth - grid
     to /= np.linalg.norm(to, axis=1, keepdims=True)
     warm = scene.light(grid, to.astype(np.float32), fire, 64, 2)[:, :1]

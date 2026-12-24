@@ -1,10 +1,12 @@
 extends Node3D
 ## What you carry and what you have put down. Things come out of the book into a hand. Let go of one and it falls, and it
-## lies there until it is picked up again. Let go while the book is open and it goes back in.
+## lies there until it is picked up again. Let go while the book is open, or behind a shoulder, and it goes back in.
+## Some of what grows about can be picked: close a hand on it.
 
 const List := preload("list.gd")
 const Loose := preload("res://combat/loose.gd")
 const REACH := .17
+const PICKS := .32 # how near the hand has to be to a plant
 
 @export var world: Node3D
 @export var hands: Node3D
@@ -25,6 +27,7 @@ var out: Array[Thing] = []
 var still := false # the book is open
 var near: Array[bool] = [false, false]
 var paint: ShaderMaterial
+var grown := {} # what stands in the squares of plants that a hand has been in
 signal changed
 
 func _ready() -> void:
@@ -47,6 +50,10 @@ func take(kind: StringName, i: int) -> void:
     if bag.get(kind, 0) < 1:
         return
     bag[kind] -= 1
+    _bring(kind, i)
+    changed.emit()
+
+func _bring(kind: StringName, i: int) -> void:
     var t := Thing.new()
     t.kind = kind
     t.paint = paint.duplicate()
@@ -55,7 +62,57 @@ func take(kind: StringName, i: int) -> void:
     add_child(t.node)
     out.append(t)
     _hold(t, i)
-    changed.emit()
+
+## Closes the hand on a plant, if there is one: it is gone, and its flowers are in the hand. It grows again when you have
+## been far enough away for the ground to have been forgotten.
+func _pick(i: int) -> void:
+    var p: Vector3 = carry.at(i)
+    if world.indoors:
+        return
+    var c: Object = world.chunks.get(Vector2i(floori(p.x / world.size), floori(p.z / world.size)))
+    if not c or not c.near:
+        return
+    var here: Vector3 = p - c.near.global_position
+    var best: MultiMeshInstance3D
+    var which := -1
+    var least := PICKS
+    for kit: String in List.GROWS:
+        for u: int in [-1, 0, 1]:
+            for v: int in [-1, 0, 1]:
+                # Squares of 16 metres: the one the hand is in, and any other that is within reach.
+                var at := Vector2i(floori((here.x + u * PICKS) / 16.), floori((here.z + v * PICKS) / 16.))
+                if (u != 0 or v != 0) and at == Vector2i(floori(here.x / 16.), floori(here.z / 16.)):
+                    continue
+                var node: MultiMeshInstance3D = c.near.get_node_or_null("small_%s_0_%d_%d" % [kit, at.x, at.y])
+                if not node:
+                    continue
+                if not grown.has(node):
+                    grown[node] = node.multimesh.buffer
+                var b: PackedFloat32Array = grown[node]
+                for k in range(0, b.size(), 20):
+                    var off := Vector2(b[k + 3] - here.x, b[k + 11] - here.z).length()
+                    var high := here.y - b[k + 7]
+                    if off < least and high > -.1 and high < .75 and b[k + 5] > .01:
+                        least = off
+                        best = node
+                        which = k / 20
+    if not best:
+        return
+    var gone: PackedFloat32Array = grown[best]
+    gone[which * 20 + 5] = 0.
+    grown[best] = gone
+    # The same plant seen from further off, in lists of its own: from the first distance in the same order, and from the
+    # second in squares of 32 metres.
+    var kit := String(best.name).trim_prefix("small_").get_slice("_0_", 0)
+    var spot := best.multimesh.get_instance_transform(which).origin
+    for name_: String in [best.name, String(best.name).replace("_0_", "_1_"), "small_%s_2_%d_%d" % [kit, floori(spot.x / 32.) * 2, floori(spot.z / 32.) * 2]]:
+        var node: MultiMeshInstance3D = best.get_parent().get_node_or_null(name_)
+        for k in node.multimesh.instance_count if node else 0:
+            var t := node.multimesh.get_instance_transform(k)
+            if t.origin.distance_squared_to(spot) < .0001:
+                node.multimesh.set_instance_transform(k, Transform3D(t.basis.scaled(Vector3.ONE * .001), t.origin))
+    combat.noise.play("grab", p, .4)
+    _bring(List.GROWS[kit], i)
 
 func _hold(t: Thing, i: int) -> void:
     if t.body:
@@ -83,8 +140,11 @@ func _process(delta: float) -> void:
         if best and not near[i]:
             carry.buzz(i, .12, .02)
         near[i] = best != null
-        if best and carry.just[i]:
-            _hold(best, i)
+        if carry.just[i]:
+            if best:
+                _hold(best, i)
+            elif carry.holds[i] == &"":
+                _pick(i)
     for t: Thing in out.duplicate():
         if t.hand >= 0:
             _follow(t, delta)
@@ -99,7 +159,7 @@ func _follow(t: Thing, delta: float) -> void:
     if not carry.closed[i] and carry.seen[i]:
         t.hand = -1
         carry.holds[i] = &""
-        if still:
+        if still or carry.over_shoulder(i):
             _put_in(t, i)
             return
         t.body = Loose.let_go(self, List.KINDS[t.kind].solid, t.node.global_transform, t.speed, Vector3.ZERO, combat.noise)

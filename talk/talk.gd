@@ -1,0 +1,301 @@
+extends Node3D
+## Talking to people. Walk up to somebody who has something to say, look at them, and a slip of vellum comes up beside them
+## with their words and what you can say back. Point at a line and pull the trigger, or touch it. Walk off and it is gone.
+## Those who sell things have the book opened at their wares.
+
+const Folk := preload("folk.gd")
+const Pen := preload("res://book/pen.gd")
+const NEAR := 2.0 # how close one has to stand, from head to head on the level
+const LEAVE := 2.7
+const DOTS := Vector2i(1000, 640)
+const WIDE := .46 # metres
+const OUT := .74 # how far from the eyes the slip hangs
+const LINE := 74.
+
+@export var world: Node3D
+@export var people: Node3D
+@export var head: Node3D
+@export var hands: Node3D
+@export var carry: Node3D
+@export var doors: Node3D
+@export var book: Node3D
+@export var day: Node3D
+
+var who: Node3D # somebody of the town, or a guest in a room
+var folk: Dictionary
+var says := "" # what they have just said
+var much := 0. # how far the slip has come up
+var up := false
+var had := false # there has been a goodbye: not again until you have been away
+var looking := 0.
+var stocks := {} # what each still has, and on which day that was
+var over := [-1, -1]
+var pressed: Array[bool] = [true, true]
+var touching: Array[bool] = [true, true]
+var asleep := false
+var speaks := 0.
+
+var page := SubViewport.new()
+var ink := Control.new()
+var slip := MeshInstance3D.new()
+var paint := ShaderMaterial.new()
+var dots: Array[MeshInstance3D] = []
+
+func _ready() -> void:
+    process_priority = 14
+    page.size = DOTS
+    page.disable_3d = true
+    page.transparent_bg = true
+    page.render_target_update_mode = SubViewport.UPDATE_DISABLED
+    add_child(page)
+    ink.size = DOTS
+    ink.draw.connect(_write)
+    page.add_child(ink)
+    var quad := QuadMesh.new()
+    quad.size = Vector2(WIDE, WIDE * DOTS.y / DOTS.x)
+    slip.mesh = quad
+    paint.shader = preload("slip.gdshader")
+    paint.set_shader_parameter("page", page.get_texture())
+    paint.set_shader_parameter("skin", load("res://book/yours.webp"))
+    paint.render_priority = 20
+    slip.material_override = paint
+    slip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    slip.visible = false
+    add_child(slip)
+    for i in 2:
+        var dot := MeshInstance3D.new()
+        var round_ := QuadMesh.new()
+        round_.size = Vector2.ONE * .014
+        dot.mesh = round_
+        var m := ShaderMaterial.new()
+        m.shader = preload("res://book/dot.gdshader")
+        m.render_priority = 21
+        dot.material_override = m
+        dot.visible = false
+        slip.add_child(dot)
+        dots.append(dot)
+
+func _process(delta: float) -> void:
+    if asleep or doors.busy:
+        _hide_now()
+        return
+    if who and (not is_instance_valid(who) or not who.is_inside_tree()):
+        who = null
+        up = false
+    if who:
+        var far := _level(who)
+        if far > LEAVE or who.home:
+            _leave()
+        elif speaks > 0.:
+            speaks -= delta
+            if speaks <= 0.:
+                who.minding = folk.clips[0]
+    if not who:
+        had = false if not _nearest(LEAVE) else had
+        var best := _nearest(NEAR)
+        looking = looking + delta if best and _looks_at(best) and not had else 0.
+        if looking > .35:
+            _greet(best)
+    much = move_toward(much, 1. if up else 0., delta / .22)
+    slip.visible = much > 0.
+    if not slip.visible:
+        for i in 2:
+            dots[i].visible = false
+        return
+    var e := smoothstep(0., 1., much)
+    paint.set_shader_parameter("much", e)
+    slip.scale = Vector3.ONE * lerpf(.86, 1., e)
+    for i in 2:
+        _hand(i)
+
+func _level(p: Node3D) -> float:
+    var to := p.global_position - head.global_position
+    return Vector2(to.x, to.z).length()
+
+## Everybody here who has something to say.
+func _nearest(within: float) -> Node3D:
+    var all: Array = doors.room.seats if doors.room else people.get_children()
+    var best: Node3D
+    for p: Node3D in all:
+        if Folk.FOLK.has(p.kind) and not p.home and p.visible and _level(p) < within and absf(p.global_position.y - head.global_position.y + 1.6) < 1.:
+            within = _level(p)
+            best = p
+    return best
+
+func _looks_at(p: Node3D) -> bool:
+    var to := (p.global_position + Vector3.UP * 1.5 - head.global_position).normalized()
+    return -head.global_basis.z.dot(to) > .86
+
+func _greet(p: Node3D) -> void:
+    who = p
+    folk = Folk.FOLK[p.kind]
+    _say(folk.hello.pick_random())
+    _place()
+    up = true
+    pressed = [true, true]
+    touching = [true, true]
+
+func _say(words: String) -> void:
+    says = words
+    who.minding = folk.clips[1]
+    speaks = 1.2 + words.length() * .06
+    page.render_target_update_mode = SubViewport.UPDATE_ONCE
+    ink.queue_redraw()
+
+func _leave() -> void:
+    if who:
+        who.minding = ""
+    who = null
+    up = false
+    looking = 0.
+
+func _hide_now() -> void:
+    slip.visible = false
+    much = 0.
+    for i in 2:
+        if over[i] >= 0:
+            hands.points[i] = false
+        over[i] = -1
+
+# Beside them on the right, a little lower than the eyes, and turned to you.
+func _place() -> void:
+    var eye := head.global_position
+    var to := who.global_position - eye
+    to.y = 0.
+    to = to.normalized()
+    var side := to.cross(Vector3.UP)
+    var at := eye + (to + side * .56).normalized() * OUT + Vector3.DOWN * .17
+    slip.global_transform = Transform3D(Basis.looking_at(at - eye, Vector3.UP), at)
+
+# ------------------------------------------------------------------ what is on it
+
+func _lines() -> PackedStringArray:
+    var out := PackedStringArray()
+    var line := ""
+    for word in says.split(" "):
+        if line and Pen.wide(line + " " + word, "text", 56) > 840.:
+            out.append(line)
+            line = word
+        else:
+            line = word if line.is_empty() else line + " " + word
+    out.append(line)
+    return out
+
+func _answer(i: int) -> Rect2:
+    var n: int = folk.says.size()
+    return Rect2(68., DOTS.y - 40. - LINE * (n - i), DOTS.x - 136., LINE - 6.)
+
+func _write() -> void:
+    if folk.is_empty():
+        return
+    Pen.write(ink, Vector2(76., 104.), folk.name, "title", 66, Pen.RED)
+    var y := 184.
+    for line in _lines():
+        Pen.write(ink, Vector2(76., y), line, "text", 56)
+        y += 60.
+    var top := _answer(0).position.y - 14.
+    ink.draw_line(Vector2(76., top), Vector2(DOTS.x - 76., top), Color(Pen.INK, .55), 2., true)
+    for i: int in folk.says.size():
+        var r := _answer(i)
+        var on: bool = i in over
+        if on:
+            ink.draw_rect(r, Color(.62, .36, .08, .20))
+        ink.draw_circle(Vector2(r.position.x + 24., r.get_center().y), 8.5, Pen.INK, true, -1., true)
+        ink.draw_circle(Vector2(r.position.x + 24., r.get_center().y), 6.5, Pen.RED if on else Pen.GOLD, true, -1., true)
+        Pen.write(ink, Vector2(r.position.x + 54., r.get_center().y + 17.), folk.says[i][0], "bold", 52, Pen.RED if on else Pen.INK)
+
+# ------------------------------------------------------------------ hands
+
+func _hand(i: int) -> void:
+    var dot := dots[i]
+    var free: bool = carry.seen[i] and carry.holds[i] == &"" and up and much > .7
+    var found := -1
+    var on := false
+    var touch := false
+    if free:
+        var way: Vector3 = -(carry.controllers[i].global_basis.orthonormalized() * (hands.grip_to_forward[i] as Basis)).z
+        var turn := slip.global_transform.affine_inverse()
+        var tip: Vector3 = turn * hands.hands[i].index_tip()
+        var w := turn.basis * way
+        var close := tip.z < .05 and tip.z > -.08
+        var p := tip if close else (tip - w * (tip.z / w.z) if w.z < -.08 and tip.z > 0. else Vector3.INF)
+        var half := Vector2(WIDE, WIDE * DOTS.y / DOTS.x) / 2.
+        if absf(p.x) < half.x and absf(p.y) < half.y:
+            on = true
+            touch = close and tip.z < .010
+            dot.position = Vector3(p.x, p.y, .003)
+            var at := Vector2(p.x + half.x, half.y - p.y) / WIDE * DOTS.x
+            for k: int in folk.says.size():
+                if _answer(k).has_point(at):
+                    found = k
+    if on or over[i] != -1:
+        hands.points[i] = on
+    dot.visible = on
+    if found != over[i]:
+        over[i] = found
+        if found >= 0:
+            carry.buzz(i, .10, .015)
+        page.render_target_update_mode = SubViewport.UPDATE_ONCE
+        ink.queue_redraw()
+    if not on:
+        hands.points[i] = false
+        pressed[i] = true
+        touching[i] = true
+        return
+    var trigger: float = carry.controllers[i].get_float(&"trigger")
+    var now := trigger > (.35 if pressed[i] else .6)
+    var fresh: bool = now and not pressed[i] or touch and not touching[i]
+    pressed[i] = now
+    touching[i] = touch
+    (dot.material_override as ShaderMaterial).set_shader_parameter("press", trigger)
+    if fresh and found >= 0:
+        carry.buzz(i, .35, .03)
+        _pick(folk.says[found][1])
+
+func _pick(what: String) -> void:
+    match what:
+        "bye":
+            had = true
+            _leave()
+        "trade":
+            _trade()
+        "bed":
+            _sleep()
+        _:
+            _say(what)
+
+## What they have to sell. It is all there again the next morning.
+func stock(kind: String) -> Dictionary:
+    if not stocks.has(kind) or stocks[kind].day != day.days:
+        var left: Dictionary = stocks[kind].left if stocks.has(kind) else {}
+        for k: StringName in folk.sells:
+            left[k] = maxi(left.get(k, 0), folk.sells[k])
+        stocks[kind] = {"day": day.days, "left": left}
+    return stocks[kind].left
+
+func _trade() -> void:
+    _hide_now()
+    who.minding = folk.clips[0]
+    speaks = 0.
+    book.trade_with(folk, stock(who.kind))
+    await book.closed
+    if who:
+        _say(["Anything else?", "Is that all?"].pick_random())
+        _place()
+
+func _sleep() -> void:
+    if book.coins < Folk.BED:
+        _say("That's %d you're short, and I don't do beds on trust." % (Folk.BED - book.coins))
+        return
+    book.coins -= Folk.BED
+    book.chink()
+    asleep = true
+    doors.busy = true
+    _leave()
+    had = true
+    await doors.fade(1.)
+    day.skip_to(Folk.WAKES)
+    await get_tree().create_timer(1.4).timeout
+    await doors.fade(0.)
+    doors.busy = false
+    asleep = false

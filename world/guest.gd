@@ -19,6 +19,9 @@ func turned_in() -> bool:
     return false
 
 func act(delta: float) -> void:
+    if not clips.current_animation in habit.split(","):
+        wait = 0. # he has been spoken to, and goes back to what he was doing
+        play(habit.get_slice(",", 0))
     if clips.current_animation == "doze":
         look.near = 0.
     wait -= delta

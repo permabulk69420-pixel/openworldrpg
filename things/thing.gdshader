@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode unshaded, fog_disabled;
+render_mode unshaded, fog_disabled, cull_disabled;
 // Something small in the hand or lying about, lit by what reaches the place where it is.
 #include "res://world/shaders/light.gdshaderinc"
 uniform sampler2D albedo : source_color, filter_linear_mipmap_anisotropic, repeat_disable;

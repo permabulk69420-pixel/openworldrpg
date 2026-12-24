@@ -349,10 +349,40 @@ def farmland(out):
         l = line(points)[-1]
         x, z = points[-1]
         add(out, "fence_post", np.array([[x, L.ground(x, z), z, l[2], 1.0, 0.0, 0.0, 0.37, 1.0]]))
+    herb_garden(out)
     for bx, bz, yaw in town.RING_BENCHES:
         add(out, "bench", rows(np.array([[bx, bz]]), 1.0, 0.0, 0.0, yaw=np.array([yaw])))
     for kit, bx, bz, yaw in town.BUTTS:
         add(out, kit, rows(np.array([[bx, bz]]), 1.0, 0.0, 0.0, yaw=np.array([yaw])))
+
+
+def herb_garden(out):
+    """The herbalist's own beds, with a woven fence round them. It takes the place of whatever grew there."""
+    own = np.random.default_rng(77)
+    c = np.array(town.HERB_GARDEN, float)
+    for kit in out:
+        if not kit.startswith(("house", "mage", "fence", "lantern")):
+            r = out[kit]
+            tree = kit in ("apple", "birch", "oak", "linden", "willow", "bush_b", "hedge")
+            out[kit] = r[town.at("herb_garden", r[:, 0], r[:, 2]) > (2.6 if tree else 0.15)]
+    ring, _, _ = gap_in([tuple(p) for p in c], 0, 0.5, 2.0)
+    add(out, "fence_wattle", lengths(line(ring, 3.0)))
+    across, deep = c[1] - c[0], c[3] - c[0]
+    w, d = np.hypot(*across), np.hypot(*deep)
+    yaw = np.arctan2(-across[1], across[0])
+    cos, sin = np.cos(yaw), -np.sin(yaw)
+    grown = ["herbs", "flowers_b", "herbs", "flowers_a", "herbs", "clover"]
+    for i in range(2):
+        for j in range(3):
+            x, z = c[0] + across * (0.27 + 0.46 * i) + deep * (2.1 + 2.15 * j) / d
+            bed = rows(np.array([[x, z]]), 1.0, 0.0, 0.0, yaw=np.array([yaw]))
+            add(out, "bed_a" if (i + j) % 2 else "bed_b", bed)
+            kind = grown[i * 3 + j]
+            g = np.array([(a, b) for a in np.arange(-1.15, 1.2, 0.38) for b in (-0.3, 0.02, 0.32)]) + own.uniform(-0.06, 0.06, (21, 2))
+            p = np.c_[x + g[:, 0] * cos - g[:, 1] * sin, z + g[:, 0] * sin + g[:, 1] * cos]
+            r = rows(p, 1.0, -0.2, 0.0)
+            r[:, 4] = own.uniform(0.75, 1.15, len(r))
+            add(out, kind, r)
 
 
 def E_():

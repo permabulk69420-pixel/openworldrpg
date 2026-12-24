@@ -21,6 +21,7 @@
 [ext_resource type="Script" path="res://book/book.gd" id="17"]
 [ext_resource type="Script" path="res://world/day.gd" id="18"]
 [ext_resource type="AudioStream" path="res://world/sound/night.ogg" id="19"]
+[ext_resource type="Script" path="res://talk/talk.gd" id="20"]
 
 [sub_resource type="ShaderMaterial" id="SkyPaint"]
 shader = ExtResource("5")
@@ -180,3 +181,14 @@ archery = NodePath("../../../Archery")
 things = NodePath("../../../Things")
 doors = NodePath("../../../Doors")
 forest = NodePath("../../../Forest")
+
+[node name="Talk" type="Node3D" parent="." node_paths=PackedStringArray("world", "people", "head", "hands", "carry", "doors", "book", "day")]
+script = ExtResource("20")
+world = NodePath("../World")
+people = NodePath("../People")
+head = NodePath("../Player/Origin/Head")
+hands = NodePath("../Player/Origin/Hands")
+carry = NodePath("../Carry")
+doors = NodePath("../Doors")
+book = NodePath("../Player/Origin/Book")
+day = NodePath("../Day")

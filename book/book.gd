@@ -53,9 +53,11 @@ var touching: Array[bool] = [false, false]
 var over := [null, null]
 var turning := -1 # the hand that turns what hangs over the page
 var held := Basis.IDENTITY
-var coins := 0
+var coins: int = preload("res://things/list.gd").COINS
+var trade: RefCounted
 var voice := AudioStreamPlayer.new()
 var looked := 0.
+signal closed
 
 func _ready() -> void:
     process_mode = Node.PROCESS_MODE_ALWAYS
@@ -100,7 +102,8 @@ func _ready() -> void:
         whole.add_child(dot)
         dots.append(dot)
     chart = preload("chart.gd").new(self)
-    tabs = [preload("inventory.gd").new(self), chart]
+    trade = preload("trade.gd").new(self)
+    tabs = [preload("inventory.gd").new(self), chart, trade] # the last has no ribbon: one gets there by asking
     if XRServer.find_interface("OpenXR") and XRServer.find_interface("OpenXR").is_initialized():
         for side in 2:
             var layer := OpenXRCompositionLayerQuad.new()
@@ -155,6 +158,19 @@ func toggle() -> void:
     elif much == 0. and not doors.busy and doors.hand < 0:
         _open()
 
+## Opens it at what somebody has to sell. `who` is one of talk/folk.gd, `stock` what is left of it.
+func trade_with(who: Dictionary, stock: Dictionary) -> void:
+    if opened or much > 0.:
+        return
+    trade.who = who
+    trade.stock = stock
+    tabs[tab].close()
+    tab = 2
+    _open()
+
+func chink() -> void:
+    _sound("coins_%d" % (randi() % 2), -4.)
+
 # ------------------------------------------------------------------ opening and shutting
 
 func _open() -> void:
@@ -196,6 +212,8 @@ func _gone() -> void:
         layer.quad_size = Vector2.ONE * .01
         layer.position = Vector3.DOWN * 50.
     tabs[tab].close()
+    if tab == 2:
+        tab = 0
     for leaf in leaves:
         leaf.render_target_update_mode = SubViewport.UPDATE_DISABLED
     if forest:
@@ -203,6 +221,7 @@ func _gone() -> void:
     for who in [combat, archery, things]:
         who.still = false
     get_tree().paused = false
+    closed.emit()
 
 ## In front of the eyes and a little below them. With a wall in the way it is nearer and smaller, so that it looks the same.
 func _place() -> void:
@@ -242,7 +261,7 @@ func _turn_to(n: int) -> void:
     over = [null, null]
     tabs[tab].open(leaves[0], leaves[1])
     for side in 2:
-        var page: String = [["inventory_left", "inventory_right"], ["valley", "town"]][tab][side]
+        var page: String = [["inventory_left", "inventory_right"], ["valley", "town"], ["wares", "yours"]][tab][side]
         (glints[side].material_override as ShaderMaterial).set_shader_parameter("gold", load("res://book/%s_gold.webp" % page))
 
 func redraw() -> void:
@@ -280,6 +299,7 @@ func _move() -> void:
     for g in glints:
         (g.material_override as ShaderMaterial).set_shader_parameter("much", smoothstep(.85, 1., much))
     for n in ribbons.size():
+        ribbons[n].visible = tab < 2
         var back := 0. if n == tab else (OUT * .55 if over[0] is int and over[0] == n or over[1] is int and over[1] == n else OUT)
         ribbons[n].position.x = lerpf(ribbons[n].position.x, -back - LONG * .8 * (1. - smoothstep(.55, 1., much)), .25 if much == 1. else 1.)
         ribbons[n].position.z = ribbons[n].position.x * tan(TILT) # it stays under the page
@@ -291,7 +311,7 @@ func _aim(i: int) -> Dictionary:
     var tip := whole.to_local(hands.hands[i].index_tip())
     var way: Vector3 = (whole.global_basis.inverse() * (-(controllers[i].global_basis.orthonormalized() * (hands.grip_to_forward[i] as Basis)).z)).normalized()
     var best := {}
-    for n in ribbons.size():
+    for n in ribbons.size() if tab < 2 else 0:
         var z := PAGE.x * sin(TILT) - .012
         var t := (z - tip.z) / way.z if way.z < -.05 else -1.
         var close := absf(tip.z - z) < .045
@@ -364,7 +384,8 @@ func _hand(i: int) -> void:
             turning = i
             held = whole.global_basis.orthonormalized().inverse() * controllers[i].global_basis.orthonormalized()
     else:
-        _sound("leaf_2", -16.)
+        if not (tab == 2 and what is String):
+            _sound("leaf_2", -16.)
         tabs[tab].press(aim.side, what)
 
 ## Out of the book, into this hand.

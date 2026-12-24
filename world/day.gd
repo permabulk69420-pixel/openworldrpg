@@ -38,6 +38,7 @@ const PICTURES := {"night": [38., .33], "first": [20., .42], "dawn": [9., .85], 
 @export var night: AudioStreamPlayer
 
 var hour := 9.
+var days := 0 # since the start
 var dark := 0. # 0 by day, 1 by night
 var baked: Array # what angles the shadows were baked from, in the order the sun passes them: [angle, which]
 var stars: MeshInstance3D
@@ -59,8 +60,17 @@ func set_hour(to: float) -> void:
     _light()
     _sound(1.)
 
+## Sleep until then.
+func skip_to(to: float) -> void:
+    if to <= hour:
+        days += 1
+    set_hour(to)
+
 func _process(delta: float) -> void:
-    hour = fposmod(hour + delta * 24. / (MINUTES * 60.), 24.)
+    hour += delta * 24. / (MINUTES * 60.)
+    if hour >= 24.:
+        hour -= 24.
+        days += 1
     wait -= delta
     if wait < 0.:
         wait = TURN

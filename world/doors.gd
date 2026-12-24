@@ -173,7 +173,7 @@ func _fetch(name_: String) -> void:
         asked[name_] = true
         ResourceLoader.load_threaded_request(_path(name_))
 
-func _fade(to: float) -> void:
+func fade(to: float) -> void:
     var from := shade
     var t := 0.
     while t < DARK:
@@ -188,7 +188,7 @@ func _go() -> void:
     var through := door
     carry.buzz(hand, .6, .08)
     _sound("door")
-    await _fade(1.)
+    await fade(1.)
     _release()
     if room:
         _come_out()
@@ -197,7 +197,7 @@ func _go() -> void:
     # Two frames in the dark, so that nothing is seen arriving.
     await get_tree().process_frame
     await get_tree().process_frame
-    await _fade(0.)
+    await fade(0.)
     busy = false
 
 func _go_in(through: Door) -> void:

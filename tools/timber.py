@@ -969,9 +969,9 @@ class Wall:
     def door_opening(self, u, w=1.05, h=1.9, y0=0.18):
         return Opening(u - w / 2, u + w / 2, y0, y0 + h)
 
-    def door(self, u, w=1.05, h=1.9, y0=0.18, n=0.0, step=True, hinge=-1, open_angle=0.0, frame=True, tone=None):
+    def door(self, u, w=1.05, h=1.9, y0=0.18, n=0.0, step=True, hinge=-1, open_angle=0.0, frame=True, tone=None, ringed=True):
         """A shut plank door with ledges, strap hinges, ring, frame and stone step.
-        The wall panel needs door_opening(u, w, h, y0)."""
+        The wall panel needs door_opening(u, w, h, y0). Doors that open in the game have their ring hung there: `ringed` False."""
         b = self.b
         o = self.door_opening(u, w, h, y0)
         tone = b.tone(0.15) if tone is None else tone
@@ -1012,7 +1012,8 @@ class Wall:
                 for y in (y0 + 0.62, o.y1 - 0.62):  # nail heads into the ledges behind
                     for i in range(count):
                         nail(b, self, o.u0 + w * (i + 0.5) / count + b.rng.uniform(-0.02, 0.02), y, n - 0.091, 0.008)
-            ring(b, self.pt(ru, y0 + 1.0, face + 0.028), 0.065, self.n, 0.011)
+            if ringed:
+                ring(b, self.pt(ru, y0 + 1.0, face + 0.028), 0.065, self.n, 0.011)
             self.b.beam(self.pt(ru, y0 + 1.04, face), self.pt(ru, y0 + 1.11, face), 0.045, 0.02, out=self.n,
                         mat="iron", chamfer=0.004)
         if frame:

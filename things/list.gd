@@ -20,9 +20,39 @@ const KINDS := {
         "grip": "ball", "solid": [[Vector3(.062, .062, .062), Vector3(0, .003, 0)], [Vector3(.026, .05, .026), Vector3(0, .062, 0)]], "shine": 1.},
     &"herbs": {"name": "St John's wort", "what": "Picked in flower", "words": "Yellow flowers that stain your fingers red.", "sort": "Craft", "worth": 2,
         "grip": "bunch", "solid": [[Vector3(.03, .15, .03), Vector3(0, -.01, 0)], [Vector3(.13, .08, .03), Vector3(0, .11, 0)]], "shine": .08},
+    &"cheese": {"name": "Hard cheese", "what": "Sheep's milk, a year old", "words": "Smells worse than it tastes. Keeps for ever.", "sort": "Food", "worth": 4,
+        "grip": "loaf", "solid": [[Vector3(.07, .10, .05), Vector3.ZERO]], "shine": .10},
+    &"ale": {"name": "Mug of ale", "what": "Brewed in the back room", "words": "Thin, brown and a bit cloudy. The mug is supposed to go back.", "sort": "Food", "worth": 2,
+        "grip": "ball", "solid": [[Vector3(.08, .12, .08), Vector3(0, .022, 0)]], "shine": .12},
+    &"knife": {"name": "Small knife", "what": "Iron, with an ash handle", "words": "For bread, string and herbs. It takes a good edge.", "sort": "Arms", "worth": 14,
+        "grip": "bunch", "solid": [[Vector3(.026, .22, .02), Vector3(0, .056, 0)]], "shine": .45},
+    &"whetstone": {"name": "Whetstone", "what": "Grey slate on a cord", "words": "Spit on it, and take your time.", "sort": "Craft", "worth": 5,
+        "grip": "bunch", "solid": [[Vector3(.035, .14, .022), Vector3.ZERO]], "shine": .10},
+    &"horseshoe": {"name": "Horseshoe", "what": "Lost on the north road", "words": "Hang it with the ends up, or the luck runs out.", "sort": "Craft", "worth": 3,
+        "grip": "bunch", "solid": [[Vector3(.03, .12, .02), Vector3.ZERO], [Vector3(.11, .03, .02), Vector3(-.05, .06, 0)]], "shine": .30},
+    &"salve": {"name": "Comfrey salve", "what": "Comfrey root in lard", "words": "Rub it on bruises. Do not rub it on bread.", "sort": "Craft", "worth": 6,
+        "grip": "ball", "solid": [[Vector3(.06, .06, .06), Vector3.ZERO]], "shine": .25},
+    &"draught": {"name": "Poppy draught", "what": "Poppy heads and red wine", "words": "It takes the pain away, and the afternoon with it.", "sort": "Craft", "worth": 9,
+        "grip": "ball", "solid": [[Vector3(.056, .108, .056), Vector3(0, .022, 0)]], "shine": 1.},
+    &"poppies": {"name": "Field poppies", "what": "Picked in the long grass", "words": "They drop their petals if you so much as look at them.", "sort": "Craft", "worth": 2,
+        "grip": "bunch", "solid": [[Vector3(.03, .16, .03), Vector3.ZERO], [Vector3(.17, .10, .05), Vector3(0, .19, 0)]], "shine": .06},
+    &"chamomile": {"name": "Chamomile", "what": "Small, white and sweet", "words": "Good for the stomach, and for sleep.", "sort": "Craft", "worth": 1,
+        "grip": "bunch", "solid": [[Vector3(.03, .16, .03), Vector3.ZERO], [Vector3(.17, .10, .05), Vector3(0, .19, 0)]], "shine": .06},
+    &"nettles": {"name": "Nettles", "what": "The young tops", "words": "Hold them hard and they don't sting. Mostly.", "sort": "Craft", "worth": 1,
+        "grip": "bunch", "solid": [[Vector3(.03, .16, .03), Vector3.ZERO], [Vector3(.18, .20, .08), Vector3(0, .20, 0)]], "shine": .10},
 }
 # What is in the bag to begin with.
 const START := {&"apples": 3, &"loaf": 1, &"flask": 1, &"herbs": 1}
+const COINS := 15
+# What grows about that is worth picking: the plant, and what one has then.
+const GROWS := {"flowers_a": &"chamomile", "flowers_b": &"poppies", "nettles": &"nettles", "herbs": &"herbs"}
+
+## What it costs to buy one, and what one gets for it.
+static func price(kind: StringName) -> int:
+    return KINDS[kind].worth + ceili(KINDS[kind].worth * .25)
+
+static func gets(kind: StringName) -> int:
+    return maxi(1, floori(KINDS[kind].worth * .7))
 
 static func named(kind: StringName, many: int) -> String:
     var k: Dictionary = KINDS[kind]

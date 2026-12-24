@@ -20,11 +20,22 @@ const HANGS := {
     &"loaf": [1.45, Vector3(18, 0, -68), Vector3.ZERO, .11, [Vector3(0, -.055, 0), Vector3.ZERO, Vector3(0, .055, 0), .040]],
     &"flask": [1.95, Vector3(16, 0, -12), Vector3(0, .030, 0), .12, [Vector3.ZERO, Vector3(0, .02, 0), Vector3(0, .08, 0), .030]],
     &"herbs": [1.3, Vector3(12, 0, 14), Vector3(0, .045, 0), .10, [Vector3(0, -.06, 0), Vector3(0, .06, 0), Vector3(0, .13, 0), .040]],
+    &"cheese": [2.2, Vector3(22, 28, -58), Vector3(0, -.002, 0), .12, [Vector3(0, -.032, 0), Vector3.ZERO, Vector3(0, .032, 0), .032]],
+    &"ale": [1.9, Vector3(20, -25, -10), Vector3(0, .022, 0), .13, [Vector3(0, -.01, 0), Vector3(0, .02, 0), Vector3(0, .055, 0), .036]],
+    &"knife": [1.25, Vector3(0, 20, 42), Vector3(0, .056, 0), .07, [Vector3(0, -.05, 0), Vector3(0, .05, 0), Vector3(0, .16, 0), .011]],
+    &"whetstone": [1.35, Vector3(8, 18, -38), Vector3(0, .02, 0), .07, [Vector3(0, -.06, 0), Vector3.ZERO, Vector3(0, .055, 0), .017]],
+    &"horseshoe": [1.8, Vector3(10, -16, 14), Vector3(.056, .01, 0), .08, [Vector3(0, -.045, 0), Vector3(.056, .10, 0), Vector3(.112, -.045, 0), .012]],
+    &"salve": [2.9, Vector3(24, -20, -8), Vector3.ZERO, .13, [Vector3(0, -.006, 0), Vector3.ZERO, Vector3(0, .008, 0), .034]],
+    &"draught": [2.1, Vector3(14, -20, -11), Vector3(0, .022, 0), .12, [Vector3(0, -.008, 0), Vector3(0, .02, 0), Vector3(0, .06, 0), .022]],
+    &"poppies": [.82, Vector3(12, 0, 14), Vector3(0, .08, 0), .09, [Vector3(0, -.07, 0), Vector3(0, .10, 0), Vector3(0, .19, 0), .055]],
+    &"chamomile": [.88, Vector3(12, 0, 14), Vector3(0, .08, 0), .09, [Vector3(0, -.07, 0), Vector3(0, .10, 0), Vector3(0, .19, 0), .050]],
+    &"nettles": [.74, Vector3(12, 0, 14), Vector3(0, .11, 0), .09, [Vector3(0, -.07, 0), Vector3(0, .12, 0), Vector3(0, .25, 0), .060]],
 }
 
 var book: Node3D
 var sort := "All"
 var kind := &""
+var sheet := 0 # which nine of them, when there are more
 var over: Variant # what a hand points at on the list
 var was := ""
 var shown: Node3D
@@ -58,6 +69,16 @@ func open(left: SubViewport, right: SubViewport) -> void:
 func close() -> void:
     _hang(&"")
 
+## The nine that are on the page, and how many such pages there are.
+func shows() -> Array:
+    return stock(sort).slice(sheet * 9, sheet * 9 + 9)
+
+func sheets() -> int:
+    return maxi(1, ceili(stock(sort).size() / 9.))
+
+func _arrow(way: int) -> Rect2:
+    return Rect2(330. if way < 0 else 600., 1455., 80., 80.)
+
 ## Looks again at what there is, as things go in and out while the book lies open.
 func refresh() -> void:
     var now := str(stock().map(func(k: StringName): return [k, many(k), _worn(k)]))
@@ -67,8 +88,9 @@ func refresh() -> void:
     if not sort in sorts():
         sort = "All"
     var have := stock(sort)
+    sheet = clampi(sheet, 0, sheets() - 1)
     if not kind in have:
-        kind = have[0] if have else &""
+        kind = shows()[0] if have else &""
     _hang(kind)
     book.redraw()
 
@@ -101,8 +123,8 @@ func _write_left(c: Control) -> void:
         Pen.write(c, Vector2(r.position.x, 308.), t[0], "bold" if picked else "text", 47, Pen.RED if picked or t[0] == over else Pen.INK)
         if picked:
             c.draw_polyline(PackedVector2Array([Vector2(r.position.x, 322.), Vector2(r.position.x + r.size.x * .3, 325.), Vector2(r.position.x + r.size.x * .7, 321.), Vector2(r.end.x, 323.)]), Pen.RED, 3.4, true)
-    var have := stock(sort)
-    for i in mini(have.size(), 9):
+    var have := shows()
+    for i in have.size():
         var k: StringName = have[i]
         var r := _cell(i)
         if k == over:
@@ -117,6 +139,13 @@ func _write_left(c: Control) -> void:
         var words := List.named(k, many(k))
         var bold := "bold" if k == kind else "text"
         Pen.write(c, Vector2(r.get_center().x, r.position.y + 297.), words, bold, mini(44, int(44. * 284. / Pen.wide(words, bold, 44))), Pen.RED if k == kind else Pen.INK, .5)
+    if sheets() > 1:
+        Pen.write(c, Vector2(505., 1514.), "%d of %d" % [sheet + 1, sheets()], "ital", 46, Pen.INK, .5)
+        for way: int in [-1, 1]:
+            var r := _arrow(way)
+            var m := r.get_center()
+            var on: bool = sheet + way >= 0 and sheet + way < sheets()
+            c.draw_colored_polygon(PackedVector2Array([m + Vector2(20. * way, 0), m + Vector2(-14. * way, -20.), m + Vector2(-14. * way, 20.)]), Color(Pen.RED if over is Vector2i and over.x == way else Pen.INK, 1. if on else .25))
     # The purse.
     Pen.drawing(c, "coin", Vector2(1042., 1508.), 62.)
     Pen.write(c, Vector2(1080., 1524.), str(book.coins), "bold", 49)
@@ -152,8 +181,12 @@ func spot(side: int, at: Vector2) -> Variant:
     for t: Array in _tabs():
         if (t[1] as Rect2).grow(14.).has_point(at):
             return t[0]
-    var have := stock(sort)
-    for i in mini(have.size(), 9):
+    if sheets() > 1:
+        for way: int in [-1, 1]:
+            if _arrow(way).grow(14.).has_point(at) and sheet + way >= 0 and sheet + way < sheets():
+                return Vector2i(way, 0)
+    var have := shows()
+    for i in have.size():
         if _cell(i).has_point(at):
             return have[i]
     return null
@@ -169,8 +202,12 @@ func press(side: int, what: Variant) -> void:
         return
     if what is StringName:
         kind = what
+    elif what is Vector2i:
+        sheet += what.x
+        kind = shows()[0]
     else:
         sort = what
+        sheet = 0
         kind = stock(sort)[0]
     _hang(kind)
     book.redraw()

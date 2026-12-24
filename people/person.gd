@@ -18,6 +18,7 @@ var settled := false
 var hours := Vector2(6.2, 20.6) # when he is out and about
 var home := false # he has gone in for the night
 var next_light := 0.
+var minding := "" # what he does while somebody talks to him, in place of his work
 
 func setup(name_: String, world_: Node3D, player_: Node3D) -> void:
     kind = name_
@@ -121,7 +122,7 @@ func turned_in() -> bool:
 
 ## Has he something to finish first.
 func busy() -> bool:
-    return false
+    return minding != ""
 
 func _process(delta: float) -> void:
     if turned_in():
@@ -139,6 +140,9 @@ func _process(delta: float) -> void:
         settled = settle(get_meta("floor", 0.)) or settled
     look.active = away < 14.
     look.near = smoothstep(5.5, 3.2, away)
+    if minding:
+        play(minding)
+        return
     act(delta)
 
 ## What this person does. Each kind has its own.

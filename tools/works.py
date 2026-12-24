@@ -4172,7 +4172,7 @@ def mage_house(b):
     porch = b.wall((cx - 0.82, zf), (cx + 0.82, zf))
     door = porch.door_opening(0.82, 0.98, 1.9, 0.18)
     porch.panel(-0.6, 2.35, "ashlar", [door], tone=0.45, step=0.6)
-    porch.door(0.82, 0.98, 1.9, 0.18, hinge=-1, frame=False)
+    porch.door(0.82, 0.98, 1.9, 0.18, hinge=-1, frame=False, ringed=False)
     for x, s in ((cx - 0.82, -1), (cx + 0.82, 1)):
         toward(b, [(x, -0.6, zf - 0.95), (x, -0.6, zf), (x, 2.35, zf), (x, 2.35, zf - 0.95)], "ashlar", (s, 0, 0), tone=0.4)
     hood = [(cx - 1.0, 2.3), (cx, 2.92), (cx + 1.0, 2.3)]
@@ -4185,12 +4185,10 @@ def mage_house(b):
                (c - a).cross(Vector((0, 0, -1))), tone=0.4, moss=0.3)
         toward(b, [a, c, c + back, a + back], "boards", (0, -1, 0), tone=0.35, grime=0.5)
         toward(b, [a, c, c + up, a + up], "beam", (0, 0, 1), tone=0.4)
-    if L < 2:  # a door ward, faintly alight
-        q = [(cx + math.cos(a) * 0.15, 2.52 + math.sin(a) * 0.15, zf + 0.012) for a in [math.tau * i / 10 for i in range(10)]]
-        toward(b, q, "painted", (0, 0, 1), uv=[(0.625 + math.cos(math.tau * i / 10) * 0.11, 0.375 + math.sin(math.tau * i / 10) * 0.11)
-                                               for i in range(10)], glow=0.8, tone=0.5)
+    for dx in (-0.05, 0.04):
+        herbs(b, (cx + dx, 2.70, zf + 0.07), 0.42)  # a bunch over the door
     # --- windows ------------------------------------------------------------------------------
-    round_window(b, 0.12, 6.6, 0.66, (0, 2), 1.0)
+    round_window(b, 0.12, 6.6, 0.66, (1, 0), 1.0)
     for angle, y, r in ((1.55, 7.6, 0.24), (-1.9, 5.6, 0.26), (-0.95, 2.1, 0.24), (2.9, 6.9, 0.24)):
         round_window(b, angle, y, r, (1, 0), 0.8 if y > 6 else 0.0, frame=0.11)
     # --- balcony with the armillary -----------------------------------------------------------
@@ -4263,18 +4261,17 @@ def mage_house(b):
     rod(b, (sx, 2.3, sz), (sx, 2.3, sz + 0.8), 0.02, caps=(False, True))
     if L < 2:
         rod(b, (sx, 1.9, sz), (sx, 2.28, sz + 0.45), 0.013, caps=(False, False))
-        for dz in (0.27, 0.7):
-            rod(b, (sx, 2.29, sz + dz), (sx, 2.14, sz + dz), 0.007, caps=(False, False))
-    n_ = 12 if L == 0 else 8
-    for s in (-1, 1):
-        ring_ = [(math.tau * i / n_) for i in range(n_)]
-        toward(b, [(sx + s * 0.022, 1.87 + math.sin(a) * 0.29, sz + 0.485 + math.cos(a) * 0.29) for a in ring_], "painted",
-               (s, 0, 0), uv=[(0.625 - s * math.cos(a) * 0.115, 0.625 + math.sin(a) * 0.115) for a in ring_], glow=0.25, tone=0.55)
-    if L == 0:
-        for i in range(n_):
-            a, c = math.tau * i / n_, math.tau * (i + 1) / n_
-            q = [(sx + d, 1.87 + math.sin(t) * 0.29, sz + 0.485 + math.cos(t) * 0.29) for t, d in ((a, -0.022), (c, -0.022), (c, 0.022), (a, 0.022))]
-            toward(b, q, "beam", (0, math.sin((a + c) / 2), math.cos((a + c) / 2)))
+    # the sign of the trade: a mortar as big as a bucket, with its pestle
+    my, mz, n_ = 1.62, sz + 0.485, (26, 10, 6)[L]
+    cup = [(0.02, 0.0), (0.15, 0.0), (0.155, 0.035), (0.10, 0.075), (0.095, 0.10), (0.135, 0.17), (0.165, 0.30), (0.172, 0.42), (0.205, 0.45), (0.205, 0.475), (0.165, 0.47)]
+    if L < 2:
+        turned(b, (sx, my, mz), cup if L == 0 else cup[1:10:2], n_, "pewter", tone=0.08, grime=0.8)
+        turned(b, (sx, my, mz), [(0.165, 0.47), (0.15, 0.40), (0.02, 0.38)] if L == 0 else [(0.19, 0.44), (0.02, 0.42)], n_, "iron", tone=0.2, grime=0.5)
+        rod(b, (sx, my + 0.36, mz - 0.03), (sx, my + 0.62, mz + 0.13), 0.026, "pewter", 12 if L == 0 else 5, tone=0.2, caps=(False, True))
+        for s in (-1, 1):  # it hangs by two ears from the bar
+            rod(b, (sx, my + 0.45, mz + s * 0.19), (sx, 2.29, mz + s * 0.215), 0.008, "iron", 5, tone=0.3, caps=(False, False))
+    else:
+        turned(b, (sx, my, mz), [(0.14, 0.0), (0.12, 0.12), (0.2, 0.46)], n_, "pewter", tone=0.34)
     # --- collision ----------------------------------------------------------------------------
     k = 2.45
     b.col_box(TX - 0.2 - k, TX - 0.2 + k, -0.6, 9.0, -k * 0.45, k * 0.45)

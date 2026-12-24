@@ -139,7 +139,7 @@ if __name__ == "__main__":
     write("door", clean(y, 45), 0.8, 0.004)
     # The book opened, shut and leafed through.
     with zipfile.ZipFile(fetch("kenney.zip")) as z:
-        for name, was in (("open", "bookOpen"), ("shut", "bookClose"), ("leaf_0", "bookFlip1"), ("leaf_1", "bookFlip2"), ("leaf_2", "bookFlip3")):
+        for name, was in (("open", "bookOpen"), ("shut", "bookClose"), ("leaf_0", "bookFlip1"), ("leaf_1", "bookFlip2"), ("leaf_2", "bookFlip3"), ("coins_0", "handleCoins"), ("coins_1", "handleCoins2")):
             (DL / f"{was}.ogg").write_bytes(z.read(next(n for n in z.namelist() if n.endswith(was + ".ogg"))))
             FROM[f"{was}.ogg"] = ""
             write(f"../../book/sound/{name}", clean(read(f"{was}.ogg"), 90), 0.7, 0.003)

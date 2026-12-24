@@ -591,7 +591,7 @@ def streets(p, chart):
 # Names: where, how big, red or not, which way they run from the spot, and the place that has to have been seen.
 NAMES = {
     "valley": [("Forest", -128, 118, 84, 0, "m", -40, 118), ("Glade", 12, 46, 70, 0, "l", -13, 38), ("Town", 118, 372, 92, 1, "l", -60, 392)],
-    "town": [("Inn", -79, 357, 70, 0, "m", -65, 371), ("Church", -125, 428, 64, 0, "m", -119, 387), ("Smithy", -20, 374, 70, 0, "m", -29, 387), ("Mill", 36, 340, 70, 0, "l", 14.6, 352)],
+    "town": [("Inn", -79, 357, 70, 0, "m", -65, 371), ("Herbs", -134, 317, 64, 0, "m", -134, 346), ("Church", -125, 428, 64, 0, "m", -119, 387), ("Smithy", -20, 374, 70, 0, "m", -29, 387), ("Mill", 36, 340, 70, 0, "l", 14.6, 352)],
 }
 
 

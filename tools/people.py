@@ -16,6 +16,7 @@ import people_anim as A
 from people_wear import Person
 import people_cast
 import people_folk
+import people_herbs
 import people_sit
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -181,11 +182,11 @@ if __name__ == "__main__":
     quick = "--quick" in sys.argv
     MH.fetch()
     os.makedirs(OUT, exist_ok=True)
-    for who in args or people_cast.ORDER:
+    for who in args or people_cast.ORDER + ["herbalist"]:
         bpy.ops.wm.read_factory_settings(use_empty=True)
         t = time.time()
         base = MH.Base()
-        module = next(m for m in (people_folk, people_sit, people_cast) if hasattr(m, who))
+        module = next(m for m in (people_folk, people_herbs, people_sit, people_cast) if hasattr(m, who))
         person = getattr(module, who)(base)
         print("built", who, round(time.time() - t, 1), {x.name: len(G.tris_of(x.F)) for x in person.parts})
         finish(person, quick)

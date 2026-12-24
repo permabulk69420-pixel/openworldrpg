@@ -781,7 +781,7 @@ smoke, motes = [], []
 for name, (m, _, _) in STAND.items():
     flues = [p["pos"][p["pos"][:, 1] > p["pos"][:, 1].max() - 0.2] for p in kits[name]["LOD0"] if p["material"] == "iron"]
     if name == "mage_house":
-        flues = [np.float32([[-0.07, 7.95, -0.04]])]
+        flues = [np.float32([[2.7, 5.5, -0.75]])]
     if not flues or not name.startswith(("cottage", "farmhouse", "inn", "smithy", "mage")):
         continue
     v = flues[0]
@@ -791,9 +791,9 @@ for name, (m, _, _) in STAND.items():
             much = {"smithy": 1.0, "mage_house": 0.7, "inn": 0.8}.get(name, 0.62)
             if name.startswith("cottage") and (where[name][i, 7] * 5.31) % 1 < 0.35:
                 continue  # nobody has lit the fire
-            smoke.append([*(m[i, :, :3] @ top + m[i, :, 3]).tolist(), much, float(name == "mage_house")])
+            smoke.append([*(m[i, :, :3] @ top + m[i, :, 3]).tolist(), much, 0.0])
 rng = np.random.default_rng(4)
-for name, n, wide, low, high in (("runestone", 34, 2.4, 0.3, 3.2), ("crystal", 9, 0.8, 0.2, 1.3), ("wardpost", 4, 0.35, 1.2, 2.1), ("mage_house", 30, 5.5, 0.4, 8.0)):
+for name, n, wide, low, high in (("runestone", 34, 2.4, 0.3, 3.2), ("crystal", 9, 0.8, 0.2, 1.3), ("wardpost", 4, 0.35, 1.2, 2.1)):
     for r in where[name]:
         a, q = rng.uniform(0, 2 * np.pi, n), wide * np.sqrt(rng.uniform(0.1, 1, n))
         motes += np.c_[r[0] + q * np.cos(a), r[1] + rng.uniform(low, high, n), r[2] + q * np.sin(a)].round(3).tolist()
@@ -820,7 +820,7 @@ roam &= (bank - L.width(along_) > 1.2) & (L.slope(x, z) < 0.7)
 deer = dict(corner=[L.X0, L.Z0], wide=x.shape[1], step=2.0, parties=town.DEER)
 f.add("roam", roam.astype(np.uint8))
 # Doors that lead somewhere: the ring on them, which way they face, and where one stands who comes out.
-DOORS = {"inn": ("inn", (-1.96, 1.15, 4.36), (0, 0, 1), (-1.96, 0.0, 5.15))}
+DOORS = {"inn": ("inn", (-1.96, 1.15, 4.36), (0, 0, 1), (-1.96, 0.0, 5.15)), "herb_shop": ("mage_house", (-1.86, 1.18, 2.766), (0, 0, 1), (-2.19, 0.0, 3.6))}
 doors = [dict(room=room, ring=(STAND[kit][0][0] @ np.float32([*ring_, 1]))[:3].tolist(), out=(STAND[kit][0][0][:3, :3] @ np.float32(out)).tolist(), stand=(STAND[kit][0][0] @ np.float32([*at_, 1]))[:3].tolist()) for room, (kit, ring_, out, at_) in DOORS.items()]
 stone = where["runestone"][0]
 tower = STAND["church"][0][0] @ np.float32([-9.0, 24.0, 0, 1])

@@ -49,7 +49,7 @@ rust_coarse_01
 rough_linen
 brown_leather
 
-The inside of the inn: rough_wood, yellow_plaster, rock_surface.
+The insides of the inn and the herb shop: rough_wood, yellow_plaster, rock_surface.
 
 The town's plants use the sources listed in source/green_credits.txt, all CC0. Its people are listed in source/people_credits.txt.
 

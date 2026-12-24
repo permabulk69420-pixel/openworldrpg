@@ -63,10 +63,12 @@ THINGS = [
     ("hayrack", 78, 352, 0.3), ("hayrack", -130, 292, 1.2), ("hayrack", 96, 480, 0.6), ("trough", 60, 387, 0.0), ("trough", 88, 346, 0.8), ("trough", -112, 300, 0.2), ("trough", 84, 474, 1.3), ("trough", -79, 384.6, 0.2),
     ("beehives", -152, 352, S), ("beehives", -20, 476, W), ("plough", -122, 474, 0.6), ("plough", -205, 402, 1.8), ("midden", -101, 477, 0), ("midden", 76, 389.5, 0), ("midden", -198, 392, 0), ("midden", -44, 284, 0),
     ("scarecrow", -170, 520, 0.4), ("scarecrow", 128, 292, 2.4), ("scarecrow", -184, 368, 1.0), ("ladder", 91.4, 439, N + 0.22),
-    ("crystal", -124, 333, 0.4), ("crystal", -146, 334, 2.0), ("crystal", -141, 322, 4.0), ("crystal", 6, 250, 1.0), ("wardpost", -46.6, 250.5, 1.2), ("wardpost", -39.6, 253, 4.4), ("wardpost", -140, 356, 0.5), ("wardpost", -131.5, 353.5, 0.3), ("wardpost", -58, 604, N), ("wardpost", -40, 603, N),
+    ("beehives", -146.5, 335, 2.0), ("lantern", -137.8, 353.6, 0.3), ("lantern", -141.6, 383, 0), ("crystal", 6, 250, 1.0), ("wardpost", -46.6, 250.5, 1.2), ("wardpost", -39.6, 253, 4.4), ("barrel", -137.6, 343.9, 0), ("table", -130.3, 342.6, 0.45), ("wardpost", -58, 604, N), ("wardpost", -40, 603, N),
     # the practice yard by the smithy
     ("dummy", -15.6, 419.8, N), ("dummy", -11.6, 421.6, N + 0.4), ("dummy", -14.6, 424.0, N - 0.3), ("rack", -28.6, 418.3, 2.5), ("target", -9.5, 430.5, W + 0.35), ("target", -9.2, 427, W + 0.1), ("bench", -30.75, 425.6, E), ("barrel", -31.2, 418.6, 0),
 ]
+# What the herbalist grows, beside her house. The first side is towards it.
+HERB_GARDEN = [(-130.4, 333.3), (-126.9, 340.5), (-119.3, 336.8), (-122.8, 329.6)]
 YARD = [(-32, 415.5), (-7, 416), (-6.5, 433), (-32.5, 432)]
 RING = (-25.3, 424.9, 4.4)  # the sparring ring in it: its middle and how far it is to the rail. It is open to the north
 # Marks for archers down the lane between the apple trees, and where the bow stands.
@@ -162,7 +164,7 @@ def masks():
     for b in BUILDINGS:
         cv2.fillPoly(built, [_pix(box(*b))], 255, cv2.LINE_8, 4)
     m["house"] = far(built)
-    for name, group in (("wheat", [p for k, p in FIELDS if k == "wheat"]), ("soil", [p for k, p in FIELDS if k == "soil"]), ("stubble", [p for k, p in FIELDS if k == "stubble"]), ("paddock", [p for p, _, _ in PADDOCKS]), ("orchard", [p for p, _ in ORCHARDS]), ("yard", [YARD]), ("churchyard", [CHURCHYARD]), ("bed", [])):
+    for name, group in (("wheat", [p for k, p in FIELDS if k == "wheat"]), ("soil", [p for k, p in FIELDS if k == "soil"]), ("stubble", [p for k, p in FIELDS if k == "stubble"]), ("paddock", [p for p, _, _ in PADDOCKS]), ("orchard", [p for p, _ in ORCHARDS]), ("yard", [YARD]), ("churchyard", [CHURCHYARD]), ("herb_garden", [HERB_GARDEN])):
         a = blank()
         for p in group:
             cv2.fillPoly(a, [_pix(p)], 255, cv2.LINE_8, 4)
@@ -392,7 +394,7 @@ def layers(x, z, w, out, n1, n2):
     put("dirt", (1 - L.smooth(-1.5, 0.3, pad)) * graze * L.smooth(0.15, 0.6, n1 + 0.5 * n2 + 0.25 * np.exp(-((pad + 2.5) / 2) ** 2)) * 0.9)
     for name, kind, ragged in (("wheat", "soil", 0.3), ("soil", "soil", 0.5), ("stubble", "straw", 0.6)):
         put(kind, 1 - L.smooth(-0.5, 0.4, at(name, x, z) + ragged * n1))
-    put("soil", (1 - L.smooth(-0.9, 0.0, at("garden", x, z) + 0.4 * n1)) * 0.55)
+    put("soil", (1 - L.smooth(-0.9, 0.0, np.minimum(at("garden", x, z), at("herb_garden", x, z)) + 0.4 * n1)) * 0.55)
     put("dirt", (1 - L.smooth(-1.5, 0.4, at("yard", x, z) + 0.6 * n1)) * 0.95)
     # The green is worn grass; round the houses it is trodden earth, and straw by the barns.
     green = 1 - L.smooth(-2.5, 1.0, at("green", x, z))
