@@ -9,8 +9,8 @@ void sky() {
     vec3 c = texture(picture, vec2(uv.x, clamp(uv.y, .001, .999))).rgb;
     float low = exp(-max(0., EYEDIR.y) * 9.);
     float glow = pow(max(0., dot(EYEDIR, sun_way)), 6.);
-    c = mix(c, seen(haze.rgb * (1. + 1.1 * glow)), low * .75);
+    c = mix(c, seen_by(haze.rgb * (1. + 1.1 * glow)), low * .75);
     float disc = max(0., dot(EYEDIR, sun_way));
     c += sun_light * (pow(disc, 900.) * .6 + pow(disc, 40.) * .07);
-    COLOR = c;
+    COLOR = c * dim;
 }

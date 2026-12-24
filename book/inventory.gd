@@ -1,0 +1,251 @@
+extends RefCounted
+## What you have. The left page lists it, the right one tells about the one that is picked, which hangs over the page.
+
+const Pen := preload("pen.gd")
+const List := preload("res://things/list.gd")
+const Things := preload("res://things/things.gd")
+const CELL := Vector2(313.3, 353.3)
+const FIRST := Vector2(206.7, 372.)
+const INNER := Vector2(300., 341.)
+const RING := Vector2(580., 533.) # the middle of the ring on the right page, and how big it is
+const WIDE := 373.
+
+# How each thing hangs there: how much bigger or smaller than it is, which way it is turned (degrees, and the order is YXZ),
+# where its middle is, how far it hangs over the page, and its shadow: from here, by way of here, to there, and how wide.
+const HANGS := {
+    &"bow": [.405, Vector3(0, -68, -38), Vector3(0, 0, .075), .085, [Vector3(0, -.71, .15), Vector3.ZERO, Vector3(0, .71, .15), .014]],
+    &"arrows": [.52, Vector3(90, 0, 0), Vector3(0, 0, -.375), .07, [Vector3.ZERO, Vector3(0, 0, -.38), Vector3(0, 0, -.75), .06]],
+    &"sword": [.44, Vector3(0, 14, 42), Vector3(0, .34, 0), .08, [Vector3(0, -.2, 0), Vector3(0, .1, 0), Vector3(0, .88, 0), .030]],
+    &"apples": [2.7, Vector3(32, 20, -8), Vector3.ZERO, .13, [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, .034]],
+    &"loaf": [1.45, Vector3(18, 0, -68), Vector3.ZERO, .11, [Vector3(0, -.055, 0), Vector3.ZERO, Vector3(0, .055, 0), .040]],
+    &"flask": [2.2, Vector3(16, 0, -12), Vector3(0, .030, 0), .12, [Vector3.ZERO, Vector3(0, .02, 0), Vector3(0, .08, 0), .030]],
+    &"herbs": [1.3, Vector3(12, 0, 14), Vector3(0, .045, 0), .10, [Vector3(0, -.06, 0), Vector3(0, .06, 0), Vector3(0, .13, 0), .040]],
+}
+
+var book: Node3D
+var sort := "All"
+var kind := &""
+var over: Variant # what a hand points at on the list
+var was := ""
+var shown: Node3D
+var base := Basis.IDENTITY
+var spin := Basis.IDENTITY
+
+func _init(for_: Node3D) -> void:
+    book = for_
+
+func many(k: StringName) -> int:
+    match k:
+        &"bow", &"arrows":
+            return int(book.archery.mine())
+        &"sword":
+            return int(book.combat.mine())
+    return book.things.bag.get(k, 0)
+
+func stock(of := "All") -> Array:
+    return List.KINDS.keys().filter(func(k: StringName): return many(k) > 0 and (of == "All" or List.KINDS[k].sort == of))
+
+## The sorts there is anything of.
+func sorts() -> Array:
+    return ["All"] + List.SORTS.filter(func(s: String): return not stock(s).is_empty())
+
+func open(left: SubViewport, right: SubViewport) -> void:
+    left.set_page(load("res://book/inventory_left.webp"), null, _write_left)
+    right.set_page(load("res://book/inventory_right.webp"), null, _write_right)
+    was = ""
+    refresh()
+
+func close() -> void:
+    _hang(&"")
+
+## Looks again at what there is, as things go in and out while the book lies open.
+func refresh() -> void:
+    var now := str(stock().map(func(k: StringName): return [k, many(k), _worn(k)]))
+    if now == was:
+        return
+    was = now
+    if not sort in sorts():
+        sort = "All"
+    var have := stock(sort)
+    if not kind in have:
+        kind = have[0] if have else &""
+    _hang(kind)
+    book.redraw()
+
+## Where it is, if it is not in the bag.
+func _worn(k: StringName) -> String:
+    if k == &"sword":
+        return ["", "in your hand", "", "at your hip", ""][book.combat.state]
+    if k == &"bow":
+        return ["", "in your hand", "", "on your back", ""][book.archery.state]
+    return ""
+
+# ------------------------------------------------------------------ what is written
+
+func _tabs() -> Array:
+    var x := 394.7
+    var out := []
+    for s: String in sorts():
+        var w := Pen.wide(s, "bold" if s == sort else "text", 47)
+        out.append([s, Rect2(x, 258., w, 66.)])
+        x += w + 39.
+    return out
+
+func _cell(i: int) -> Rect2:
+    return Rect2(FIRST + CELL * Vector2(i % 3, floori(i / 3.)), INNER)
+
+func _write_left(c: Control) -> void:
+    for t: Array in _tabs():
+        var r: Rect2 = t[1]
+        var picked: bool = t[0] == sort
+        Pen.write(c, Vector2(r.position.x, 308.), t[0], "bold" if picked else "text", 47, Pen.RED if picked or t[0] == over else Pen.INK)
+        if picked:
+            c.draw_polyline(PackedVector2Array([Vector2(r.position.x, 322.), Vector2(r.position.x + r.size.x * .3, 325.), Vector2(r.position.x + r.size.x * .7, 321.), Vector2(r.end.x, 323.)]), Pen.RED, 3.4, true)
+    var have := stock(sort)
+    for i in mini(have.size(), 9):
+        var k: StringName = have[i]
+        var r := _cell(i)
+        if k == over:
+            c.draw_rect(r.grow(-6.), Color(.62, .36, .08, .13))
+        if k == kind:
+            c.draw_rect(r, Pen.INK, false, 9.)
+            c.draw_rect(r, Pen.GOLD, false, 5.6)
+            for corner: Vector2 in [r.position, r.position + Vector2(r.size.x, 0), r.position + Vector2(0, r.size.y), r.end]:
+                c.draw_circle(corner, 11., Pen.INK, true, -1., true)
+                c.draw_circle(corner, 9.2, Pen.GOLD, true, -1., true)
+        Pen.drawing(c, k, r.get_center() + Vector2(0, -31.), 248.)
+        var words := List.named(k, many(k))
+        var bold := "bold" if k == kind else "text"
+        Pen.write(c, Vector2(r.get_center().x, r.position.y + 297.), words, bold, mini(44, int(44. * 284. / Pen.wide(words, bold, 44))), Pen.RED if k == kind else Pen.INK, .5)
+    # The purse.
+    Pen.drawing(c, "coin", Vector2(1042., 1508.), 62.)
+    Pen.write(c, Vector2(1080., 1524.), str(book.coins), "bold", 49)
+
+func _write_right(c: Control) -> void:
+    if kind == &"":
+        Pen.write(c, Vector2(RING.x, 1090.), "Nothing here yet", "ital", 52, Pen.INK, .5)
+        return
+    var k: Dictionary = List.KINDS[kind]
+    var title: String = k.name
+    Pen.write(c, Vector2(RING.x, 1060.), title, "title", mini(119, int(119. * 820. / Pen.wide(title, "title", 119))), Pen.INK, .5)
+    var worn := _worn(kind)
+    Pen.write(c, Vector2(RING.x, 1121.), k.what + (", " + worn if worn else ""), "ital", 49, Pen.RED, .5)
+    Pen.tell(c, Vector2(RING.x, 1208.), k.words, "text", 48, 780., 59.)
+    c.draw_line(Vector2(200., 1368.), Vector2(960., 1368.), Color(Pen.INK, .7), 1.6, true)
+    for x: float in [200., 580., 960.]:
+        c.draw_circle(Vector2(x, 1368.), 7., Pen.INK, true, -1., true)
+        c.draw_circle(Vector2(x, 1368.), 5.4, Color(Pen.RED, 1.), true, -1., true)
+    if k.has("note"):
+        Pen.write(c, Vector2(200., 1433.), k.note[0], "text", 47)
+        Pen.write(c, Vector2(200. + Pen.wide(k.note[0] + "  ", "text", 47), 1433.), k.note[1], "bold", 48)
+    var worth := str(int(k.worth))
+    var w := Pen.wide(worth, "bold", 49)
+    Pen.write(c, Vector2(960., 1433.), worth, "bold", 49, Pen.INK, 1.)
+    Pen.drawing(c, "coin", Vector2(960. - w - 34., 1418.), 54.)
+    Pen.write(c, Vector2(960. - w - 74., 1433.), "Worth", "text", 47, Pen.INK, 1.)
+
+# ------------------------------------------------------------------ what can be pointed at
+
+func spot(side: int, at: Vector2) -> Variant:
+    if side == 1:
+        return "ring" if kind != &"" and at.distance_to(RING) < WIDE else null
+    for t: Array in _tabs():
+        if (t[1] as Rect2).grow(14.).has_point(at):
+            return t[0]
+    var have := stock(sort)
+    for i in mini(have.size(), 9):
+        if _cell(i).has_point(at):
+            return have[i]
+    return null
+
+func hover(side: int, what: Variant) -> void:
+    var now: Variant = what if side == 0 else null
+    if typeof(now) != typeof(over) or now != over:
+        over = now
+        book.redraw()
+
+func press(side: int, what: Variant) -> void:
+    if side != 0 or what == null:
+        return
+    if what is StringName:
+        kind = what
+    else:
+        sort = what
+        kind = stock(sort)[0]
+    _hang(kind)
+    book.redraw()
+
+## What a hand that closes here gets.
+func offered(side: int, what: Variant) -> StringName:
+    return kind if side == 1 and what is String else (what if what is StringName else &"")
+
+# ------------------------------------------------------------------ what hangs over the page
+
+func _paint(from: String, shine: float) -> ShaderMaterial:
+    var m := ShaderMaterial.new()
+    m.shader = preload("shown.gdshader")
+    m.set_shader_parameter("albedo", load("res://%s_albedo.jpg" % from))
+    if from.begins_with("combat"):
+        m.set_shader_parameter("relief", load("res://%s_normal.jpg" % from))
+        m.set_shader_parameter("bumps", true)
+    m.set_shader_parameter("shine", shine)
+    return m
+
+func _hang(k: StringName) -> void:
+    if shown:
+        shown.queue_free()
+        shown = null
+    book.leaves[1].cast.visible = k != &""
+    if k == &"":
+        return
+    shown = Node3D.new()
+    var parts: Array[Node3D] = []
+    var look: ShaderMaterial
+    match k:
+        &"bow":
+            look = _paint("combat/bow", .1)
+            look.shader = preload("shown_bow.gdshader")
+            parts = [load("res://combat/bow.glb").instantiate()]
+        &"sword":
+            look = _paint("combat/sword", .16)
+            parts = [load("res://combat/sword.glb").instantiate()]
+        &"arrows":
+            look = _paint("combat/arrow", .1)
+            for i in 3:
+                var a: Node3D = load("res://combat/arrow.glb").instantiate()
+                a.rotation.y = deg_to_rad([-7., 0., 8.][i])
+                a.position = Vector3([.012, 0., -.014][i], .014 * i, 0)
+                parts.append(a)
+        _:
+            look = _paint("things/things", List.KINDS[k].shine)
+            parts = [Things.model(k, look)]
+    look.set_shader_parameter("book_turn", book.global_basis.orthonormalized())
+    for p in parts:
+        shown.add_child(p)
+        for mesh: MeshInstance3D in p.find_children("*", "MeshInstance3D", true, false):
+            mesh.material_override = look
+            mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+            mesh.extra_cull_margin = .4
+    var how: Vector3 = HANGS[k][1]
+    base = Basis.from_euler(how * PI / 180., EULER_ORDER_YXZ)
+    if k == &"bow":
+        base = Basis(Vector3.BACK, deg_to_rad(how.z)) * Basis(Vector3.UP, deg_to_rad(how.y))
+    elif k == &"arrows":
+        base = Basis(Vector3.BACK, deg_to_rad(20.)) * base
+    spin = Basis.IDENTITY
+    book.whole.add_child(shown)
+    turned()
+
+## Puts it where it hangs, the way it has been turned, and lays its shadow on the page.
+func turned() -> void:
+    if not shown:
+        return
+    var h: Array = HANGS[kind]
+    var b := (spin * base).scaled(Vector3.ONE * float(h[0]))
+    var middle: Vector3 = book.on_page(1, RING, float(h[3]))
+    shown.transform = Transform3D(b, middle - b * (h[2] as Vector3))
+    var m: ShaderMaterial = book.leaves[1].cast.material
+    for i in 3:
+        m.set_shader_parameter(["a", "m", "b"][i], book.shadow_of(shown.transform * (h[4][i] as Vector3)))
+    m.set_shader_parameter("wide", float(h[4][3]) * float(h[0]) * book.DOTS)
+    m.set_shader_parameter("soft", float(h[3]) * book.DOTS * .22)

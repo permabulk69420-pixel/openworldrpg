@@ -15,6 +15,7 @@ FROM = {
     "forger.ogg": OGA + "forger_0.ogg", "sheep.flac": OGA + "sheep_baa.flac", "dog.wav": OGA + "dog_barking_mono.wav", "crows.ogg": OGA + "Crows.ogg", "creak.flac": OGA + "tree_creak.flac",
     "hen_egg.ogg": WIKI + "4/44/Hen_announcing_shes_lain_an_egg.ogg", "hen.ogg": WIKI + "5/57/Hen_cluck.ogg", "hens.ogg": WIKI + "0/00/Hens_leaving_coop.ogg", "rooster.ogg": WIKI + "0/0d/Medium_rooster_crowing.ogg",
     "fire.wav": OGA + "fire.wav", "wood_metal.zip": OGA + "100-CC0-wood-metal-SFX.zip",
+    "kenney.zip": OGA + "RPGsounds_Kenney.zip",
 }
 
 
@@ -77,6 +78,12 @@ if __name__ == "__main__":
         k = min(len(x), len(y) - i)
         y[i : i + k] += x[:k] / np.abs(x).max() * loud
     write("door", clean(y, 45), 0.8, 0.004)
+    # The book opened, shut and leafed through.
+    with zipfile.ZipFile(fetch("kenney.zip")) as z:
+        for name, was in (("open", "bookOpen"), ("shut", "bookClose"), ("leaf_0", "bookFlip1"), ("leaf_1", "bookFlip2"), ("leaf_2", "bookFlip3")):
+            (DL / f"{was}.ogg").write_bytes(z.read(next(n for n in z.namelist() if n.endswith(was + ".ogg"))))
+            FROM[f"{was}.ogg"] = ""
+            write(f"../../book/sound/{name}", clean(read(f"{was}.ogg"), 90), 0.7, 0.003)
     # A bell of about half a tonne, struck once: hum, prime, tierce, quint, nominal and what is above them.
     t = np.arange(int(9 * SR)) / SR
     rng = np.random.default_rng(3)

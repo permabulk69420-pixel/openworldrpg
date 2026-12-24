@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode unshaded, fog_disabled, world_vertex_coords, blend_add, cull_disabled, depth_draw_never, shadows_disabled;
+global uniform float dim; // see light.gdshaderinc
 // Sparks that rise from a fire, wander and go out.
 uniform float heat = 1.;
 varying vec2 on;
@@ -25,5 +26,5 @@ void vertex() {
 
 void fragment() {
     float d = smoothstep(1., .1, length(on));
-    ALBEDO = mix(vec3(1.2, .16, .01), vec3(3., 1.5, .4), left) * d * smoothstep(0., .15, left);
+    ALBEDO = mix(vec3(1.2, .16, .01), vec3(3., 1.5, .4), left) * d * smoothstep(0., .15, left) * dim;
 }

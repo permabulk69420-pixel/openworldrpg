@@ -62,6 +62,10 @@ fire_now={
 "type": "float",
 "value": 1.0
 }
+dim={
+"type": "float",
+"value": 1.0
+}
 shade_here={
 "type": "vec2",
 "value": Vector2(1, 1)
