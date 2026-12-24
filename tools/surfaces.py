@@ -46,6 +46,8 @@ TOWN = [
     ("iron", "rust_coarse_01", (0.050, 0.044, 0.040), 0.5, 1.0),
     ("linen", "rough_linen", (0.420, 0.370, 0.280), 0.8, 0.8),
     ("painted", None, None, 1.0, 1.0),
+    ("leather", "brown_leather", (0.066, 0.034, 0.017), 0.85, 0.8),
+    ("coal", None, None, 1.0, 1.0),
 ]
 
 
@@ -108,6 +110,128 @@ def one(im):
     return im[..., 0] if im is not None else np.full((SIZE, SIZE), 200, np.uint8)
 
 
+def wrapped(rng, cells, size=SIZE):
+    """Cells that repeat over the tile: which cell each texel is in, how far to its middle and to its edge."""
+    from scipy.spatial import cKDTree
+
+    pts = rng.random((cells, 2)) * size
+    y, x = np.mgrid[0:size, 0:size].astype(np.float32)
+    # bend the straight borders so that nothing looks cut with a ruler
+    wx = x + 9 * cloud(rng, 24, size) + 3 * cloud(rng, 96, size)
+    wy = y + 9 * cloud(rng, 24, size) + 3 * cloud(rng, 96, size)
+    d, i = cKDTree(pts, boxsize=size).query(np.dstack([wx % size, wy % size]), 2)
+    mid = pts[i[..., 0]]
+    off = (np.dstack([wx % size, wy % size]) - mid + size / 2) % size - size / 2
+    return i[..., 0], off.astype(np.float32), (d[..., 1] - d[..., 0]).astype(np.float32)
+
+
+def cloud(rng, n, size=SIZE):
+    """Smooth noise from -1 to 1, n bumps a side, repeating."""
+    g = rng.random((n, n)).astype(np.float32) * 2 - 1
+    g = np.pad(g, 2, mode="wrap")
+    big = cv2.resize(g, None, fx=size / n, fy=size / n, interpolation=cv2.INTER_CUBIC)
+    a = 2 * size // n
+    return big[a : a + size, a : a + size]
+
+
+def bumps_of(h, depth):
+    """A normal map (green up) from heights in texels."""
+    dx = (np.roll(h, -1, 1) - np.roll(h, 1, 1)) * 0.5 * depth
+    dy = (np.roll(h, -1, 0) - np.roll(h, 1, 0)) * 0.5 * depth
+    n = np.dstack([-dx, dy, np.ones_like(h)])
+    n /= np.linalg.norm(n, axis=2, keepdims=True)
+    return (n * 127 + 128).clip(0, 255).astype(np.uint8)
+
+
+def byte(linear):
+    return (np.clip(linear, 0, 1) ** (1 / 2.2) * 255 + 0.5).astype(np.uint8)
+
+
+def leather(mean, keep):
+    """Old oiled harness leather: the grain of a Poly Haven hide (four times over), with creases, cracks that have
+    lost their dressing, and patches rubbed pale or black with grease."""
+    rng = np.random.default_rng(14)
+    half = SIZE // 2
+    small = lambda a: np.tile(cv2.resize(a, (half, half), interpolation=cv2.INTER_AREA), (2, 2, 1)[: a.ndim])
+    c = (small(graded("brown_leather", mean, keep)).astype(np.float32) / 255) ** 2.2
+    n = small(picture("brown_leather", "normal")).astype(np.float32) / 127.5 - 1
+    rough = small(one(picture("brown_leather", "rough"))).astype(np.float32) / 255
+    crease = np.zeros((SIZE, SIZE), np.float32)
+    for count, length, wide, deep in ((34, 760, 11, 0.9), (160, 230, 4, 0.7), (650, 55, 2, 0.55)):
+        layer = np.zeros((SIZE * 3, SIZE * 3), np.float32)
+        for _ in range(count):
+            p = rng.random(2) * SIZE + SIZE
+            turn = rng.normal(0.2, 0.28) + (np.pi / 2 if rng.random() < 0.08 else 0)
+            line = [p]
+            for _ in range(9):
+                turn += rng.normal(0, 0.14)
+                line.append(line[-1] + np.array((np.cos(turn), np.sin(turn))) * length / 9)
+            cv2.polylines(layer, [np.int32(line)], False, float(rng.uniform(0.3, 1.0)) * deep, wide, cv2.LINE_AA)
+        folded = sum(layer[j * SIZE : (j + 1) * SIZE, i * SIZE : (i + 1) * SIZE] for j in range(3) for i in range(3))
+        crease = np.maximum(crease, cv2.GaussianBlur(np.tile(folded, (3, 3)), (0, 0), wide * 0.6)[SIZE : 2 * SIZE, SIZE : 2 * SIZE])
+    crease = np.clip(crease * 1.2 * np.clip(0.8 + cloud(rng, 7), 0.15, 1), 0, 1)
+    worn = np.clip(cloud(rng, 5) + 0.6 * cloud(rng, 17) + 0.35 * cloud(rng, 61) - 0.25, 0, 1)
+    grease = np.clip(cloud(rng, 4) + 0.5 * cloud(rng, 23) - 0.2, 0, 1)
+    c *= (1 + 0.95 * worn)[..., None] * (1 - 0.5 * grease)[..., None] * (1 + 0.22 * cloud(rng, 9))[..., None]
+    # a crease is dark in the bottom and pale on the lip where it has cracked
+    lip = np.clip(np.roll(crease, 5, 0) - crease, 0, 1)
+    c *= (1 - 0.42 * crease)[..., None]
+    c += (lip * (0.2 + worn) * 0.05)[..., None] * np.float32((1.0, 0.68, 0.45))
+    bend = bumps_of(-crease * 5 + 1.2 * cloud(rng, 40) + 2.5 * cloud(rng, 11), 0.55).astype(np.float32) / 127.5 - 1
+    n = np.dstack([n[..., 0] * 1.2 + bend[..., 0], n[..., 1] * 1.2 + bend[..., 1], n[..., 2] * bend[..., 2]])
+    n /= np.linalg.norm(n, axis=2, keepdims=True)
+    rough = np.clip(rough * 0.35 + 0.42 + 0.25 * worn - 0.16 * grease + 0.2 * crease, 0.3, 0.95)
+    return byte(c), (rough * 255).astype(np.uint8), (n * 127.5 + 128).clip(0, 255).astype(np.uint8)
+
+
+def coal():
+    """Charcoal and cinders, painted here: broken lumps in three sizes lying on each other, split along the grain,
+    with grey-brown ash and dust in between."""
+    rng = np.random.default_rng(15)
+    h = 6 * cloud(rng, 64) + 3 * cloud(rng, 256)
+    dust = np.float32((0.040, 0.033, 0.026))
+    col = dust * (1 + 0.5 * cloud(rng, 200) + 0.35 * cloud(rng, 700))[..., None]
+    rough = np.full((SIZE, SIZE), 0.97, np.float32)
+    y, x = np.mgrid[0:SIZE, 0:SIZE].astype(np.float32)
+    for cells, keep, tall, base, gap in ((9000, 0.55, 9, 1, 3.0), (1300, 0.62, 30, 4, 6.0), (330, 0.5, 62, 12, 10.0)):
+        idx, off, edge = wrapped(rng, cells)
+        there = rng.random(cells) < keep
+        tilt = rng.normal(0, 0.30, (cells, 2)).astype(np.float32)
+        lift = rng.uniform(0.4, 1.0, cells).astype(np.float32)
+        turn = rng.uniform(0, np.pi, cells).astype(np.float32)
+        kind = rng.random(cells)
+        shade = rng.random(cells).astype(np.float32)
+        rim = np.clip((edge - gap) / (gap * 2.2), 0, 1) ** 0.6
+        along = off[..., 0] * np.cos(turn)[idx] + off[..., 1] * np.sin(turn)[idx]
+        across = -off[..., 0] * np.sin(turn)[idx] + off[..., 1] * np.cos(turn)[idx]
+        grain = np.sin(across * 0.42 + 2.5 * cloud(rng, 40) + shade[idx] * 9) + 0.6 * np.sin(across * 1.13 + along * 0.02)
+        check = (np.abs(((along + 6 * cloud(rng, 80) + shade[idx] * 50) % 46) - 23) < 1.6).astype(np.float32)
+        cinder = (kind > 0.82)[idx]
+        pit = np.clip(cloud(rng, 150) * 2.2 - 0.5, 0, 1)
+        face = lift[idx] * tall * (0.35 + 0.65 * rim) + (off * tilt[idx]).sum(2)
+        face = face + np.where(cinder, -5 * pit + 3 * cloud(rng, 90), 1.3 * grain - 2.5 * check)
+        top = base + face
+        on = there[idx] & (rim > 0.02) & (top > h)
+        black = np.float32((0.0065, 0.0062, 0.0062))
+        greyed = np.float32((0.030, 0.026, 0.022))
+        ashy = np.clip(cloud(rng, 14) + 0.6 * cloud(rng, 90) + shade[idx] * 1.3 - 0.85, 0, 1)[..., None]
+        lump = black * (1 - ashy) + greyed * ashy
+        lump = np.where(cinder[..., None], np.float32((0.022, 0.016, 0.012)) * (1.4 - pit)[..., None] + ashy * 0.012, lump)
+        lump = lump * (0.75 + 0.5 * shade[idx])[..., None] * (1 + 0.16 * grain - 0.45 * check + 0.25 * cloud(rng, 512))[..., None]
+        lump = lump + (np.clip(1 - rim * 1.7, 0, 1) * 0.022)[..., None] * np.float32((1.0, 0.92, 0.82))  # dusty broken edges
+        col = np.where(on[..., None], lump, col)
+        shiny = np.where(cinder, 0.62, 0.86 - 0.2 * (shade[idx] > 0.8)) + 0.12 * ashy[..., 0]
+        rough = np.where(on, shiny, rough)
+        h = np.where(on, top, h)
+    low = cv2.GaussianBlur(np.tile(h, (3, 3)), (0, 0), 14)[SIZE : 2 * SIZE, SIZE : 2 * SIZE]
+    col *= np.clip(1 + (h - low) / 28, 0.4, 1.25)[..., None]
+    n = bumps_of(cv2.GaussianBlur(np.tile(h, (3, 3)), (0, 0), 0.8)[SIZE : 2 * SIZE, SIZE : 2 * SIZE], 0.5)
+    return byte(col), (np.clip(rough, 0, 1) * 255).astype(np.uint8), n
+
+
+MADE = {"leather": leather, "coal": lambda mean, keep: coal()}
+
+
 def stack(rows, folder, out_color, out_normal, alpha, bumps):
     """Colour goes out at full size. The bumps are stored `bumps` pixels a side, which is as much as shows."""
     folder.mkdir(parents=True, exist_ok=True)
@@ -117,7 +241,9 @@ def stack(rows, folder, out_color, out_normal, alpha, bumps):
     normal = np.full((high * SIZE, wide * SIZE, 3), (128, 128, 255), np.uint8)
     thumbs = []
     for i, (name, asset, mean, keep, _) in enumerate(rows):
-        if asset:
+        if name in MADE:
+            c, a, n = MADE[name](mean, keep)
+        elif asset:
             c, a, n = graded(asset, mean, keep), one(picture(asset, alpha)), picture(asset, "normal")
             if name == "lime":
                 c = calm(c, 0.45)

@@ -133,10 +133,12 @@ class Rig:
         self.grips = {}          # side -> shaft radius, for gripping hands
         self._curl = {}
 
-    def curl(self, side, radius):
-        key = (side, radius)
+    def curl(self, side, radius, loose=1.0):
+        """loose scales how far a free hand's fingers curl: 0 is a flat hand."""
+        key = (side, radius, loose)
         if key not in self._curl:
-            self._curl[key] = self.hands[side].curls(self.rest, self.tail, radius)
+            self._curl[key] = self.hands[side].curls(self.rest, self.tail, radius,
+                                                     relax=tuple(a * loose for a in (14, 26, 18)))
         return self._curl[key]
 
     def solve(self, P):
@@ -177,6 +179,8 @@ class Rig:
             child(u)
             hand = self.hands[s]
             radius = self.grips.get(s) if ("grip_" + s in P or s == "r") else None
+            if P.get("open_" + s):
+                radius = None
             if "grip_" + s in P:          # (position of the shaft's centre, its direction, palm normal)
                 gp, gd, pn = P["grip_" + s]
                 c0, u0 = hand.grip(radius or 0.017)
@@ -204,7 +208,7 @@ class Rig:
             D[f] = D[f] @ rot(ax, tw * 0.6)
             pos[h] = wrist
             D[h] = Dh
-            curl = self.curl(s, radius)
+            curl = self.curl(s, radius, round(float(P.get("curl_" + s, 1.0)), 1))
             for name in ("index", "middle", "ring", "pinky", "thumb"):
                 for i in (1, 2, 3):
                     b = "%s_%02d_%s" % (name, i, s)
@@ -237,6 +241,13 @@ class Rig:
             D[ft] = Df
             child(ball)
             D[ball] = rot((0, 0, 1), np.radians(yaw - cur))
+        if "prop" in D:                                          # a loose thing: (where its middle is, its axis)
+            at, axis = P.get("prop", (R["prop"], (0, 0, 1)))
+            pos["prop"] = np.asarray(at, float)
+            rest_axis = n_(self.tail["prop"] - R["prop"])
+            a = np.cross(rest_axis, n_(axis))
+            s_ = np.linalg.norm(a)
+            D["prop"] = rot(a, np.arctan2(s_, np.dot(rest_axis, n_(axis)))) if s_ > 1e-6 else I3
         return D, pos["pelvis"] - R["pelvis"], pos
 
 
@@ -333,7 +344,7 @@ def bake_clips(arm, rig, clips):
             blink, gaze = face(tm, dur)
             P.setdefault("blink", blink)
             P.setdefault("gaze", gaze if loops(name) else (0.0, 0.0))
-            D, hip, _ = rig.solve(P)
+            D, hip, at = rig.solve(P)
             for b in rig.bones:
                 p = rig.parent[b]
                 Dp = D[p] if p else I3
@@ -344,8 +355,8 @@ def bake_clips(arm, rig, clips):
                 pb = arm.pose.bones[b]
                 pb.rotation_quaternion = q
                 pb.keyframe_insert("rotation_quaternion", frame=f, group=b)
-                if b == "pelvis":
-                    pb.location = tuple(Rr[b].T @ hip)
+                if b in ("pelvis", "prop"):
+                    pb.location = tuple(Rr[b].T @ (hip if b == "pelvis" else at[b] - rig.rest[b]))
                     pb.keyframe_insert("location", frame=f, group=b)
         arm.animation_data.action = None
     for pb in arm.pose.bones:
@@ -354,4 +365,4 @@ def bake_clips(arm, rig, clips):
 
 
 def loops(name):
-    return name in ("idle", "guard", "work", "walk")
+    return name in ("idle", "guard", "work", "walk", "wipe", "lean", "drink", "talk", "eat", "listen", "doze", "warm")

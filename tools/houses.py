@@ -974,7 +974,11 @@ def inn(b):
                 hu = a if hinge < 0 else c
                 for y in (o.y0 + 0.32, o.y0 + 1.1, o.y1 - 0.3):
                     b.beam(front.pt(hu, y, -0.12), front.pt(hu - hinge * (c - a) * 0.8, y, -0.12), 0.065, 0.015, out=front.n, mat="iron", chamfer=0.004)
-                ring(b, front.pt(du + hinge * 0.14, 1.15, -0.09), 0.075, front.n, 0.012)
+                # the ring of the leaf that opens is a thing of its own in the game (world/doors.gd)
+                b.beam(front.pt(du + hinge * 0.14, 1.27, -0.135), front.pt(du + hinge * 0.14, 1.19, -0.135), 0.05, 0.012, out=front.n, mat="iron", chamfer=0.004)
+                b.beam(front.pt(du + hinge * 0.14, 1.225, -0.13), front.pt(du + hinge * 0.14, 1.225, -0.085), 0.022, 0.012, out=(0, 1, 0), mat="iron", chamfer=0.003)
+                if hinge < 0:
+                    ring(b, front.pt(du + hinge * 0.14, 1.15, -0.09), 0.075, front.n, 0.012)
     for u, s in ((o.u0 - 0.15, 1), (o.u1 + 0.15, -1)):
         front.post(u, -0.05, o.y1, 0.3, d=0.075, mat="ashlar", chamfer=0.035)
     front.rail(o.y1 + 0.15, o.u0 - 0.34, o.u1 + 0.34, 0.32, d=0.095, mat="ashlar", chamfer=0.03, segs=1)

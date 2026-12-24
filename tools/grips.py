@@ -159,6 +159,17 @@ class Shape:
         return np.linalg.norm(np.maximum(a, 0), axis=1) + np.minimum(a.max(1), 0)
 
 
+class Loop(Shape):
+    """A ring to pull on. The middle of it lies along x, so the fingers go through."""
+
+    def __init__(self, big, thin):
+        super().__init__(thin, thin)
+        self.big = big
+
+    def dist(self, q):
+        return np.hypot(np.hypot(q[:, 0] - self.big, q[:, 1]) - self.big, q[:, 2]) - self.r[0]
+
+
 def close(hand, shape, F, only=FINGERS + ("thumb",), start=None, top=None, step=0.05, block=None):
     """Bend each finger until it touches. F takes points in the hand to the handle's own space."""
     bends = {k: 0.0 for k in hand.d["joints"]}
@@ -202,8 +213,9 @@ def deepest(hand, shape, F, bends):
     return float(d.min()), float(shape.guard_dist(q).min()), worst
 
 
-def lay(hand, shape, ahead, tilt, lean, twist=0.0):
-    """The handle against the palm: `ahead` is how far from the finger roots towards the wrist it crosses."""
+def lay(hand, shape, ahead, tilt, lean, twist=0.0, along=0.0):
+    """The handle against the palm: `ahead` is how far from the finger roots towards the wrist it crosses, `along` how far up
+    it the hand sits."""
     y = about(hand.palm, tilt * (1 if hand.side == "right" else -1)) @ hand.up
     y = about(hand.reach, lean) @ y
     x = unit(hand.reach - y * (hand.reach @ y))
@@ -215,10 +227,10 @@ def lay(hand, shape, ahead, tilt, lean, twist=0.0):
     lo, hi = -0.02, 0.08
     for _ in range(26):
         mid = (lo + hi) / 2
-        c = hand.root - hand.reach * ahead + hand.palm * mid
+        c = hand.root - hand.reach * ahead + hand.palm * mid - y * along
         near = shape.dist((skin - c) @ basis).min()
         lo, hi = (mid, hi) if near < -SKIN else (lo, mid)
-    return basis, hand.root - hand.reach * ahead + hand.palm * hi
+    return basis, hand.root - hand.reach * ahead + hand.palm * hi - y * along
 
 
 def clear_of(hand, bends, fingers=("index", "middle", "ring")):
@@ -247,8 +259,23 @@ def snug(gaps, bends):
 
 
 def wrap(hand, shape, top):
-    """Round a handle. `top` is where the thumb's side of the hand comes to along it."""
+    """Round a handle. `top` is where the thumb's side of the hand comes to along it. Where along a ring the hand sits is
+    part of the search, as it is not the same all along."""
     best = None
+    if top is None:
+        for ahead in (-0.012, -0.004, 0.004):
+            for tilt in (-0.12, 0.0, 0.12):
+                for lean in (-0.1, 0.0, 0.1):
+                    for along in np.arange(-0.03, 0.031, 0.01):
+                        F = lay(hand, shape, ahead, tilt, lean, along=along)
+                        bends, gaps = close(hand, shape, F, FINGERS)
+                        bends, more = close(hand, shape, F, ("thumb",), bends, block=clear_of(hand, bends))
+                        gaps.update(more)
+                        s = snug(gaps, bends) + 0.004 * (abs(tilt) + abs(lean)) + 3 * max(0.0, -deepest(hand, shape, F, bends)[0] - 0.0015)
+                        if best is None or s < best[0]:
+                            best = (s, F, bends, gaps, (round(float(ahead), 3), tilt, lean, round(float(along), 3)))
+        s, F, bends, gaps, how = best
+        return F, bends, gaps, how, s
     for ahead in np.arange(-0.012, 0.021, 0.004):
         for tilt in (-0.24, -0.12, 0.0, 0.12, 0.24):
             for lean in (-0.2, -0.1, 0.0, 0.1, 0.2):
@@ -375,6 +402,7 @@ def main():
         for name, shape, top in (
             ("sword", Shape(0.0178, 0.0178, guard=(np.array([0, 0.064, 0]), np.array([0.108, 0.017, 0.016]))), 0.0455),
             ("bow", Shape(0.0165, 0.0142), 0.0495),
+            ("ring", Loop(0.075, 0.011), None),
         ):
             F, bends, gaps, how, s = wrap(hand, shape, top)
             deep, guard, where = deepest(hand, shape, F, bends)

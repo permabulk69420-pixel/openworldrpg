@@ -10,7 +10,7 @@ from PIL import Image, ImageDraw
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PEOPLE = os.path.join(ROOT, "people")
-SHOTS = "/home/claude/work/rpg/people"
+SHOTS = os.environ.get("PEOPLE_SHOTS", "/home/claude/work/rpg/folk")
 
 
 def setup(name):
@@ -45,12 +45,15 @@ def setup(name):
             nt.links.new(nimg.outputs["Color"], nm.inputs["Color"])
             nt.links.new(nm.outputs["Normal"], bsdf.inputs["Normal"])
         # cull back faces, as the game does
-        geo = nt.nodes.new("ShaderNodeNewGeometry")
+        geo = nt.nodes.new("ShaderNodeNewGeometry")     # (hair is drawn from both sides there)
         tr = nt.nodes.new("ShaderNodeBsdfTransparent")
         vis = nt.nodes.new("ShaderNodeMath")
         vis.operation = "SUBTRACT"
         vis.inputs[0].default_value = 1
-        nt.links.new(geo.outputs["Backfacing"], vis.inputs[1])
+        if not hair:
+            nt.links.new(geo.outputs["Backfacing"], vis.inputs[1])
+        else:
+            vis.inputs[1].default_value = 0
         fac = vis.outputs[0]
         if hair:
             mul = nt.nodes.new("ShaderNodeMath")
@@ -91,7 +94,7 @@ def setup(name):
     sc.cycles.samples = 14
     sc.cycles.use_denoising = True
     sc.cycles.max_bounces = 4
-    sc.cycles.transparent_max_bounces = 12
+    sc.cycles.transparent_max_bounces = 32
     sc.view_settings.view_transform = "Standard"
     for k in ("_LOD1",):
         if name + k in objs:
@@ -160,14 +163,27 @@ def main():
         first = [a.name for a in bpy.data.actions]
         clip = part[1] if len(part) > 1 else next((c for c in first if c.startswith("idle")), first[0])
         tiles = []
-        if clip == "work":                          # a stand-in anvil: face 0.82 high, 0.44 x 0.18, centre 0.55 ahead
-            am = bpy.data.meshes.new("anvil")
-            vs = [(x, y, z) for z in (0.0, 0.82) for y in (-0.64, -0.46) for x in (-0.22, 0.22)]
+        def block(x0, x1, y0, y1, z0, z1, colour=(0.09, 0.055, 0.03)):
+            am = bpy.data.meshes.new("block")
+            vs = [(x, y, z) for z in (z0, z1) for y in (y0, y1) for x in (x0, x1)]
             am.from_pydata(vs, [], [(0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5)])
-            m = bpy.data.materials.new("anvil")
-            m.diffuse_color = (0.04, 0.04, 0.045, 1)
+            m = bpy.data.materials.new("block")
+            m.use_nodes = True
+            m.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (*colour, 1)
             am.materials.append(m)
-            sc.collection.objects.link(bpy.data.objects.new("anvil", am))
+            sc.collection.objects.link(bpy.data.objects.new("block", am))
+        if not any(o.name.startswith("block") for o in sc.objects):
+            if clip == "work":                          # a stand-in anvil: face 0.82 high, centre 0.55 ahead
+                block(-0.22, 0.22, -0.64, -0.46, 0.0, 0.82, (0.04, 0.04, 0.045))
+            elif clip in ("wipe", "lean"):              # the counter: top 1.05, near edge 0.45 ahead
+                block(-0.7, 0.7, -0.85, -0.45, 0.975, 1.05)
+            elif clip in ("drink", "talk", "eat", "listen", "doze", "warm"):
+                block(-0.3, 0.3, -0.17, 0.17, 0.41, 0.46)                   # the seat
+                for x in (-0.26, 0.22):
+                    for y in (-0.14, 0.10):
+                        block(x, x + 0.04, y, y + 0.04, 0.0, 0.41)
+                if clip not in ("doze", "warm"):        # the table: top 0.75, its edge 0.28 ahead of the origin
+                    block(-0.6, 0.6, -1.0, -0.28, 0.71, 0.75)
         if part[0] == "at":                          # named moments: at:clip:t1,t2,...
             for ang in (35, 90):
                 for t in part[2].split(","):
@@ -221,6 +237,15 @@ def main():
                 for off in ((0, -0.55, 0.3), (-0.5 if s == "r" else 0.5, -0.2, 0.25), (0.45 if s == "r" else -0.45, -0.35, 0.2)):
                     tiles.append((s, look(sc, cam, h + Vector(off), h, 110, 400, 400, tmp)))
             sheet(tiles, os.path.join(SHOTS, "%s_hands_%s.jpg" % (name, clip)), 3)
+        elif part[0] == "view":                      # view:clip:bone:dist:angles:tag -- round one bone
+            pose(sc, arm, clip, 0.02)
+            h = bone_at(arm, part[2])
+            d = float(part[3])
+            for ang in part[4].split(","):
+                e = Vector(orbit(d, float(ang), d * 0.25)) + Vector((h.x, h.y, h.z))
+                tiles.append((ang, look(sc, cam, e, h + Vector((0, 0, 0.04 if part[2] == "head" else 0)),
+                                        float(part[6]) if len(part) > 6 else 90, 600, 600, tmp)))
+            sheet(tiles, os.path.join(SHOTS, "%s_%s.jpg" % (name, part[5])), len(tiles))
         elif part[0] == "lod":
             pose(sc, arm, clip, 0.02)
             for k in ("_LOD0", "_LOD1"):
@@ -232,4 +257,5 @@ def main():
     os.remove(tmp)
 
 
-main()
+if __name__ == "__main__":
+    main()

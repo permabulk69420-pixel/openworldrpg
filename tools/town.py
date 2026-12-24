@@ -60,7 +60,7 @@ THINGS = [
     ("haystack", -128, 501, 0), ("haystack", -120, 526, 1.0), ("haystack", 118, 402, 0), ("haystack", 126, 407, 2.0), ("haystack", -216, 462, 0.4), ("haystack", 150, 470, 1.4), ("haystack", 172, 482, 0.2), ("haystack", -170, 470, 1.9),
     ("hayrack", 78, 352, 0.3), ("hayrack", -130, 292, 1.2), ("hayrack", 96, 480, 0.6), ("trough", 60, 387, 0.0), ("trough", 88, 346, 0.8), ("trough", -112, 300, 0.2), ("trough", 84, 474, 1.3), ("trough", -79, 384.6, 0.2),
     ("beehives", -152, 352, S), ("beehives", -20, 476, W), ("plough", -122, 474, 0.6), ("plough", -205, 402, 1.8), ("midden", -101, 477, 0), ("midden", 76, 389.5, 0), ("midden", -198, 392, 0), ("midden", -44, 284, 0),
-    ("scarecrow", -170, 520, 0.4), ("scarecrow", 128, 292, 2.4), ("scarecrow", -184, 368, 1.0), ("grindstone", -36.5, 392, 0.6), ("ladder", 91.4, 439, N + 0.22),
+    ("scarecrow", -170, 520, 0.4), ("scarecrow", 128, 292, 2.4), ("scarecrow", -184, 368, 1.0), ("ladder", 91.4, 439, N + 0.22),
     ("crystal", -124, 333, 0.4), ("crystal", -146, 334, 2.0), ("crystal", -141, 322, 4.0), ("crystal", 6, 250, 1.0), ("wardpost", -46.6, 250.5, 1.2), ("wardpost", -39.6, 253, 4.4), ("wardpost", -140, 356, 0.5), ("wardpost", -131.5, 353.5, 0.3), ("wardpost", -58, 604, N), ("wardpost", -40, 603, N),
     # the practice yard by the smithy
     ("dummy", -15.6, 419.8, N), ("dummy", -11.6, 421.6, N + 0.4), ("dummy", -14.6, 424.0, N - 0.3), ("rack", -28.6, 418.3, 2.5), ("target", -9.5, 430.5, W + 0.35), ("target", -9.2, 427, W + 0.1), ("bench", -30.75, 425.6, E), ("barrel", -31.2, 418.6, 0),

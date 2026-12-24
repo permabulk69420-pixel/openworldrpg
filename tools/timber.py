@@ -26,7 +26,7 @@ V = Vector
 UP = V((0, 1, 0))
 TILE = {
     "lime": 2.5, "daub": 2.5, "beam": 1.5, "boards": 2.0, "rubble": 2.2, "ashlar": 2.5, "thatch": 2.2,
-    "shingle": 2.0, "tile": 2.0, "straw": 1.5, "plank": 1.6, "iron": 1.0, "linen": 0.8, "painted": 1.0,
+    "shingle": 2.0, "tile": 2.0, "straw": 1.5, "plank": 1.6, "iron": 1.0, "linen": 0.8, "painted": 1.0, "leather": 1.0, "coal": 1.0,
 }
 
 

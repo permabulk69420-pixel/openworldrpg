@@ -67,3 +67,34 @@ def texels(uv, pos, normal, w, h):
     at, up, off = np.zeros((h, w, 3), np.float32), np.zeros((h, w, 3), np.float32), np.zeros((h, w), np.float32)
     lib.texels(len(u), _p(u), _p(p), _p(n), w, h, _p(at), _p(up), _p(off))
     return off < 1e8, at, up
+
+
+class Room:
+    """What fire, candles and windows do to the surfaces round them, straight and off each other."""
+
+    def __init__(self, corners, paint):
+        c, a = _f(corners).reshape(-1, 9), _f(paint).reshape(-1, 3)
+        lib.room_begin(len(c), _p(c), _p(a))
+
+    def light(self, points, normals, lamps, samples=128, bounces=3, seed=1):
+        p, n, l = _f(points).reshape(-1, 3), _f(normals).reshape(-1, 3), _f(lamps).reshape(-1, 16)
+        out = np.zeros((len(p), 3), np.float32)
+        lib.room_light(len(p), _p(p), _p(n), len(l), _p(l), samples, bounces, seed, _p(out))
+        return out
+
+
+def flame(at, size, light):
+    """A ball of fire for Room: where, how wide, and how strong in red, green and blue."""
+    return [0, *at, size, 0, 0, 0, 0, 0, *light, 0, 0, 0]
+
+
+def pane(middle, a, b, light):
+    """A window for Room: its middle, half its width and half its height as vectors. It shines along a x b."""
+    return [1, *middle, *a, *b, *light, 0, 0, 0]
+
+
+def calm(field, used, at, up, reach, wide=3):
+    m = _f(field).copy()
+    h, w = m.shape[:2]
+    lib.calm(w, h, m.shape[2] if m.ndim == 3 else 1, _p(np.ascontiguousarray(used, np.uint8)), _p(_f(at)), _p(_f(up)), C.c_float(reach), wide, _p(m))
+    return m

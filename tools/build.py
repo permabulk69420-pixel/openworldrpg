@@ -17,7 +17,7 @@ import land as L
 import merge as M
 import place
 import town
-from native import Light
+from native import Light, Room, flame
 
 DRAFT = "--draft" in sys.argv
 PART = [int(v) for v in sys.argv[sys.argv.index("--part") + 1 :][:4]] if "--part" in sys.argv else None
@@ -29,6 +29,7 @@ SUN /= np.linalg.norm(SUN)
 SIDE = SUN[[0, 2]] / np.hypot(SUN[0], SUN[2])
 LIT = 128 if DRAFT else 512  # light texels along a chunk
 WALL = (6, 3, 1.5) if DRAFT else (11, 4, 1.5)  # and to a metre of wall, at each level of detail
+FINE = {} if DRAFT else {("smithy", 0): 24}  # more for what is full of small things
 C = L.CHUNK
 CHUNKS = [(x, z) for z in range(*L.CZ) for x in range(*L.CX)]
 DOING = [(x, z) for x, z in CHUNKS if PART is None or (PART[0] <= x <= PART[2] and PART[1] <= z <= PART[3])]
@@ -48,6 +49,7 @@ def bars(half, rails, posts, tall):
     return [((0, y, 0), (2 * half, 2 * r, 2 * r)) for y, r in rails] + [((x, tall / 2, 0), (0.17, tall, 0.17)) for x in posts]
 
 
+FORGE = (-2.55, 0.86, -0.35)  # the middle of the coals, seen from the smithy
 OPEN = {
     "fence_rail": bars(1.5, ((0.30, 0.062), (0.70, 0.066), (1.10, 0.070)), (-1.5, 0.0), 1.25),
     "fence_rail_b": bars(1.5, ((0.30, 0.062), (1.10, 0.070)), (-1.5, 0.0), 1.25),
@@ -143,6 +145,11 @@ def alpha(material):
     return alphas[material]
 
 
+# The stone of the smith's grindstone is a kit of its own, so that it can be turned one day. It hangs in its frame.
+wheel = where["smithy"][:1].copy()
+wheel[0, :3] = houses("smithy", where["smithy"])[0][0] @ np.float32([2.95, 0.72, 2.60, 1])
+where["grindwheel"] = wheel
+JOINED += ("grindwheel",)
 for name, r in where.items():
     if name in SHADELESS:
         continue
@@ -309,6 +316,42 @@ def inside(b, x0, z0, size=C):
 STAND = {k: houses(k, r) for k, r in where.items() if k in JOINED}
 
 
+# Fires that light what is round them: where, how wide and how strong. They are baked for the squares near them, into
+# the blue of the light maps as the root of a quarter of the light.
+pit = STAND["smithy"][0][0] @ np.float32([*FORGE, 1])
+FIRES = [(pit[:3] + np.float32([0, 0.10, 0]), 0.22, 0.8)]
+rooms = {}
+
+
+def glow_near(x0, z0, size):
+    """A function that says how much firelight falls on spots in a square, or None if no fire is near it."""
+    for i, (at, wide, strong) in enumerate(FIRES):
+        if not (x0 - 7 < at[0] < x0 + size + 7 and z0 - 7 < at[2] < z0 + size + 7):
+            continue
+        if i not in rooms:
+            tris = []
+            for name, (m, *_) in STAND.items():
+                for j in np.flatnonzero(np.hypot(m[:, 0, 3] - at[0], m[:, 2, 3] - at[2]) < 14):
+                    tris += [(p["pos"][p["index"]].reshape(-1, 3) @ m[j][:, :3].T + m[j][:, 3]).reshape(-1, 3, 3) for p in kits[name]["LOD0"]]
+            g = np.arange(-14, 14.1, 1.0)
+            X, Z = np.meshgrid(at[0] + g, at[2] + g)
+            P = np.dstack([X, L.ground(X, Z), Z])
+            a, b, c, d = P[:-1, :-1].reshape(-1, 3), P[:-1, 1:].reshape(-1, 3), P[1:, :-1].reshape(-1, 3), P[1:, 1:].reshape(-1, 3)
+            tris += [np.stack([a, c, b], 1), np.stack([b, c, d], 1)]
+            rooms[i] = np.concatenate(tris).astype(np.float32)
+        room = Room(rooms[i], np.full((len(rooms[i]), 3), 0.28))
+
+        def glow(p, n, at=at, wide=wide, strong=strong):
+            out = np.zeros(len(p), np.float32)
+            k = np.linalg.norm(p - at, axis=1) < 13
+            if k.any():
+                out[k] = room.light(p[k], n[k], [flame(at, wide, (strong,) * 3)], 24 if DRAFT else 128, 2)[:, 0]
+            return np.sqrt(out / 4).clip(0, 1)
+
+        return glow
+    return None
+
+
 def built(x0, z0, size, level):
     """The town's things in a square, joined and lit, or None."""
     items = []
@@ -317,12 +360,12 @@ def built(x0, z0, size, level):
         parts = kits[name].get(f"LOD{level}") or (kits[name].get("LOD0") if level == 1 else None)
         if not k.any() or not parts:
             continue
-        model, sheet = M.unwrap(name, f"LOD{level}", parts, WALL[level])
+        model, sheet = M.unwrap(name, f"LOD{level}", parts, FINE.get((name, level), WALL[level]))
         items += [(model, sheet, m[i], tone[i], swap[i]) for i in np.flatnonzero(k)]
     if not items:
         return None
     mesh, sheet = M.join(items)
-    lit = M.bake(light, mesh, sheet, SUN, ((4, 12) if DRAFT else (8, 48)) if level < 2 else (4, 16), (0.02, 0.12, 0.35)[level])
+    lit = M.bake(light, mesh, sheet, SUN, ((4, 12) if DRAFT else (8, 48)) if level < 2 else (4, 16), (0.02, 0.12, 0.35)[level], glow_near(x0, z0, size) if level == 0 else None)
     return mesh, sheet, lit
 
 
@@ -371,7 +414,14 @@ for cx, cz in DOING:
     around = cv2.copyMakeBorder(sky, 1, 1, 1, 1, cv2.BORDER_REPLICATE)[i : i + C + 2, j : j + C + 2]
     k = LIT // C
     fine_sky = cv2.resize(around, None, fx=k, fy=k, interpolation=cv2.INTER_CUBIC)[k:-k, k:-k].clip(0, 1)
-    f.add("light", np.dstack([sun_on(cx, cz) * 255 + 0.5, (fine_sky * 63 + 0.5).astype(int) * 4]).clip(0, 255).astype(np.uint8))
+    shades = [sun_on(cx, cz) * 255 + 0.5, (fine_sky * 63 + 0.5).astype(int) * 4]
+    glow = glow_near(x0, z0, C)
+    if glow:
+        a = (np.arange(LIT) + 0.5) * C / LIT
+        x, z = np.meshgrid(x0 + a, z0 + a)
+        p = np.dstack([x, L.ground(x, z) + 0.01, z]).reshape(-1, 3).astype(np.float32)
+        shades.append(glow(p, np.tile(np.float32([0, 1, 0]), (len(p), 1))).reshape(LIT, LIT) * 255 + 0.5)
+    f.add("light", np.dstack(shades).clip(0, 255).astype(np.uint8))
     w = weights[i * 2 : i * 2 + 128, j * 2 : j * 2 + 128]
     across = 128
     if (town.at("street", *np.meshgrid(x0 + np.arange(0, C + 1, 2.0), z0 + np.arange(0, C + 1, 2.0))) < 1).any():
@@ -618,9 +668,12 @@ voices = [[v[0], v[1], float(L.ground(v[1], v[-1])) + 1.0, v[-1]] for v in voice
 spot = lambda kit, i, a, b: (STAND[kit][0][i] @ np.float32([a, 0, b, 1]))[[0, 2]].tolist()
 people = {
     "smith": [*spot("smithy", 0, -0.2, 0.80), 0.0, 0.0], "swordmaster": [town.RING[0], town.RING[1] + 0.9, np.pi, 0.0],
-    "innkeeper": [*spot("inn", 0, -2.1, 6.3), 0.15, 0.0], "farmer": [-100.6, 470.4, 1.1, 0.0], "maid": [-74.2, 390.6, 0.6, 0.0],
+    "farmer": [-100.6, 470.4, 1.1, 0.0], "maid": [-74.2, 390.6, 0.6, 0.0],
 }
 maid = [(-74.2, 390.6), (-73.5, 385.5), (-68.0, 383.5), (-59.0, 387.5), (-50.5, 393.0), (-49.5, 402.0), (-57.0, 412.0), (-66.5, 418.0), (-70.5, 436.0), (-71.5, 449.0)]
+# Doors that lead somewhere: the ring on them, which way they face, and where one stands who comes out.
+DOORS = {"inn": ("inn", (-1.96, 1.15, 4.36), (0, 0, 1), (-1.96, 0.18, 5.15))}
+doors = [dict(room=room, ring=(STAND[kit][0][0] @ np.float32([*ring_, 1]))[:3].tolist(), out=(STAND[kit][0][0][:3, :3] @ np.float32(out)).tolist(), stand=(STAND[kit][0][0] @ np.float32([*at_, 1]))[:3].tolist()) for room, (kit, ring_, out, at_) in DOORS.items()]
 stone = where["runestone"][0]
 tower = STAND["church"][0][0] @ np.float32([-9.0, 24.0, 0, 1])
 # The sword that can be taken stands in the empty place in the rack, point down.
@@ -634,7 +687,7 @@ lean = np.float32([[1, 0, 0, -0.38], [0, np.cos(-0.05), -np.sin(-0.05), 0.83], [
 hang = np.float32([[1, 0, 0, -0.10], [0, 1, 0, 0.90], [0, 0, 1, 0.09], [0, 0, 0, 1]])
 f.save(
     bow=(stand @ lean).tolist(), quiver=(stand @ hang).tolist(), targets=[m[:3].tolist() for m in STAND["target"][0]],
-    sword=slot.tolist(), ring=ring, dummies=[[t[1], float(L.ground(t[1], t[2])), t[2]] for t in town.THINGS if t[0] == "dummy"],
+    doors=doors, forge=(STAND["smithy"][0][0] @ np.float32([[1, 0, 0, FORGE[0]], [0, 1, 0, FORGE[1]], [0, 0, 1, FORGE[2]], [0, 0, 0, 1]])).tolist(), sword=slot.tolist(), ring=ring, dummies=[[t[1], float(L.ground(t[1], t[2])), t[2]] for t in town.THINGS if t[0] == "dummy"],
     smoke=smoke, motes=motes, voices=voices, people=people, maid=maid, runestone=stone[:3].tolist(), tower=tower.tolist(), cx=L.CX, cz=L.CZ, chunk=C, wheel=[town.MILL_WHEEL[0], float(L.water(town.MILL_WHEEL[1])) + 1.15 + 0.9, town.MILL_WHEEL[1]], start=[L.START[0], float(L.ground(*L.START)), L.START[1]], sun=SUN.tolist(),
     small=SMALL, tall=TALL, big=BIG, broad=BROAD, mean=np.array(mean).tolist(), doing=DOING,
 )

@@ -1,7 +1,8 @@
-"""The town's voices: hens, a cock, sheep, a dog, jackdaws, an anvil and the mill's creak, cut from CC0 and public domain
+"""The town's voices: hens, a cock, sheep, a dog, jackdaws, an anvil, the mill's creak, a fire and a door, cut from CC0 and public domain
 recordings, and a church bell built from its partials. Short sounds are WAV, which starts without decoding."""
 
 import subprocess
+import zipfile
 from pathlib import Path
 
 import numpy as np
@@ -13,14 +14,20 @@ OGA, WIKI = "https://opengameart.org/sites/default/files/", "https://upload.wiki
 FROM = {
     "forger.ogg": OGA + "forger_0.ogg", "sheep.flac": OGA + "sheep_baa.flac", "dog.wav": OGA + "dog_barking_mono.wav", "crows.ogg": OGA + "Crows.ogg", "creak.flac": OGA + "tree_creak.flac",
     "hen_egg.ogg": WIKI + "4/44/Hen_announcing_shes_lain_an_egg.ogg", "hen.ogg": WIKI + "5/57/Hen_cluck.ogg", "hens.ogg": WIKI + "0/00/Hens_leaving_coop.ogg", "rooster.ogg": WIKI + "0/0d/Medium_rooster_crowing.ogg",
+    "fire.wav": OGA + "fire.wav", "wood_metal.zip": OGA + "100-CC0-wood-metal-SFX.zip",
 }
 
 
-def read(name):
+def fetch(name):
     f = DL / name
     if not f.exists():
         DL.mkdir(parents=True, exist_ok=True)
         subprocess.run(["curl", "-sfL", "-A", "openworldrpg-build/1.0", FROM[name], "-o", str(f)], check=True)
+    return f
+
+
+def read(name):
+    f = fetch(name)
     raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(f), "-ar", str(SR), "-ac", "1", "-f", "f32le", "-"], capture_output=True, check=True).stdout
     return np.frombuffer(raw, np.float32).astype(float)
 
@@ -50,6 +57,26 @@ if __name__ == "__main__":
         x = clean(read(file), low)
         for name, t0, t1 in cuts:
             write(name, x[int(t0 * SR) : int(t1 * SR)].copy(), soft=0.25 if name.startswith("daw") else 0.006)
+    # A fire that goes round without a seam: its end is laid over its beginning.
+    x = clean(read("fire.wav"), 130)
+    n = int(1.5 * SR)
+    fade = np.sin(np.linspace(0, np.pi / 2, n))
+    x[:n] = x[:n] * fade + x[-n:] * fade[::-1]
+    x = np.tanh(x[:-n] / np.abs(x).std() * 0.10) * 0.9
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(SR), "-ac", "1", "-i", "-", "-c:a", "libvorbis", "-q:a", "4", str(OUT / "fire.ogg")], input=x.astype(np.float32).tobytes(), check=True)
+    # An iron ring turned, and a heavy door that groans open and falls to.
+    with zipfile.ZipFile(fetch("wood_metal.zip")) as z:
+        for name in ("metal_open_01", "wood_squeak_01", "wood_squeak_02", "wood_close_01"):
+            (DL / f"{name}.ogg").write_bytes(z.read(f"{name}.ogg"))
+    lower = lambda x, by: np.interp(np.arange(0, len(x) - 1, by), np.arange(len(x)), x)
+    write("latch", clean(lower(read("metal_open_01.ogg"), 0.82), 110)[int(0.074 * SR) : int(0.7 * SR)], 0.7, 0.001)
+    y = np.zeros(int(1.5 * SR))
+    for name, at, by, loud in (("wood_squeak_01", 0.0, 0.42, 0.34), ("wood_squeak_02", 0.42, 0.50, 0.24), ("wood_close_01", 0.86, 0.62, 0.9), ("metal_open_01", 0.93, 0.70, 0.16)):
+        x = lower(read(f"{name}.ogg"), by)
+        i = int(at * SR)
+        k = min(len(x), len(y) - i)
+        y[i : i + k] += x[:k] / np.abs(x).max() * loud
+    write("door", clean(y, 45), 0.8, 0.004)
     # A bell of about half a tonne, struck once: hum, prime, tierce, quint, nominal and what is above them.
     t = np.arange(int(9 * SR)) / SR
     rng = np.random.default_rng(3)

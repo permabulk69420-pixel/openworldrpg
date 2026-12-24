@@ -51,9 +51,9 @@ void fragment() {
     vec3 n = normalize(normalize(along) * b.x + normalize(across) * b.y + normalize(up) * sqrt(max(.05, 1. - dot(b, b))));
 #endif
 #ifdef MANY
-    vec2 s = vec2(shade.x, v.r);
+    vec3 s = vec3(shade.x, v.r, 0.);
 #else
-    vec2 s = texture(light, UV2).rg;
+    vec3 s = texture(light, UV2).rgb;
 #endif
     float grey = dot(t.rgb, vec3(.3, .55, .15));
     // Moss takes the light parts last.
@@ -65,7 +65,7 @@ void fragment() {
     c = mix(c, vec3(.115, .135, .035) * (.45 + 2.2 * grey), moss);
     // Dirt is brown before it is black.
     c *= mix(vec3(.40, .33, .26), vec3(1.), v.r);
-    c *= lit(n, s.x, s.y, 0.);
+    c *= lit(n, s.x, s.y, 0.) + FIRE * s.b * s.b * fire_now;
 #ifndef FLAT
     // A little sky on what is smooth: glass, iron, wet wood.
     vec3 look = normalize(at - eye);
@@ -78,7 +78,7 @@ void fragment() {
     v.a *= t.b > t.r ? .62 + .38 * sin(TIME * .9 + UV.y * 9.) : 1.;
     vec3 shine = t.rgb * (.6 + 2.4 * t.a);
     // Anything else that glows is hot.
-    if (layer < 12.5) shine = mix(vec3(.9, .10, .01), vec3(3.2, 1.0, .16), smoothstep(.25, .8, grey + .22 * sin(TIME * 2.3 + UV.x * 31.) * sin(TIME * 1.7 + UV.y * 23.)));
+    if (layer < 12.5 || layer > 13.5) shine = mix(vec3(.9, .10, .01), vec3(3.2, 1.0, .16), smoothstep(.25, .8, grey + .22 * sin(TIME * 2.3 + UV.x * 31.) * sin(TIME * 1.7 + UV.y * 23.)));
     c = mix(c, shine, v.a);
     ALBEDO = seen(mix(c, mist.rgb, mist.a));
 }

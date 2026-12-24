@@ -28,6 +28,7 @@ var waiting := {} # path -> [chunk, is it near]
 var here := Vector2(1., 1.)
 var stream: PackedVector3Array
 var sun_way := Vector3.UP
+var indoors: Node3D # the room the player is in, if he is in one
 @onready var brook: AudioStreamPlayer3D = $Brook
 
 func _ready() -> void:
@@ -38,6 +39,10 @@ func _ready() -> void:
     stream = far.get_meta("stream")
     sun_way = far.get_meta("sun")
     $Voices.start(far.get_meta("voices"))
+    if far.has_meta("forge"):
+        var forge := preload("fire.gd").new()
+        forge.transform = far.get_meta("forge")
+        add_child(forge)
     var region: Rect2i = far.get_meta("region")
     for z in range(region.position.y, region.end.y):
         for x in range(region.position.x, region.end.x):
@@ -170,6 +175,8 @@ func _shade(delta: float) -> void:
 
 ## How much sun and sky reaches the ground at a place, or `otherwise` if it is not loaded.
 func light_at(p: Vector3, otherwise := Vector2.ONE) -> Vector2:
+    if indoors:
+        return indoors.light_at(p, otherwise)
     var c: Chunk = chunks.get(Vector2i(floori(p.x / size), floori(p.z / size)))
     if not c or not c.near:
         return otherwise
@@ -180,6 +187,8 @@ func light_at(p: Vector3, otherwise := Vector2.ONE) -> Vector2:
 
 ## The height of the land at a place, or NAN if it is not loaded.
 func height_at(x: float, z: float) -> float:
+    if indoors:
+        return indoors.height_at(x, z)
     var c: Chunk = chunks.get(Vector2i(floori(x / size), floori(z / size)))
     if not c or not c.near:
         return NAN

@@ -58,6 +58,10 @@ haze={
 "type": "vec4",
 "value": Vector4(0.4, 0.47, 0.54, 0.0011)
 }
+fire_now={
+"type": "float",
+"value": 1.0
+}
 shade_here={
 "type": "vec2",
 "value": Vector2(1, 1)

@@ -6,7 +6,7 @@ extends SceneTree
 const PACK := "res://tools/cache/pack/"
 const PLANTS := ["fern_a", "fern_b", "bush_a", "grass_a", "grass_b", "turf", "clover", "meadow", "flowers_a", "flowers_b", "wheat", "nettles", "reeds", "cabbage", "herbs"]
 const LEAFY := ["needles", "plants", "leaves"]
-const TOWN := ["lime", "daub", "beam", "boards", "rubble", "ashlar", "thatch", "shingle", "tile", "straw", "plank", "iron", "linen", "painted"]
+const TOWN := ["lime", "daub", "beam", "boards", "rubble", "ashlar", "thatch", "shingle", "tile", "straw", "plank", "iron", "linen", "painted", "leather", "coal"]
 ## How far away each level takes over from the one before, and where small things stop.
 const LARGE := [28., 78., 165.]
 const SMALL := [13., 32., 62.]
@@ -305,6 +305,9 @@ func built(parent: Node, label: String, key: String, box: AABB, flat: bool) -> M
     return node
 
 func picture(key: String, format: Image.Format) -> ImageTexture:
+    # Where a fire is near, its light is in the blue.
+    if format == Image.FORMAT_RG8 and arrays[key].size() > 4 and int(arrays[key][4]) == 3:
+        format = Image.FORMAT_RGB8
     return ImageTexture.create_from_image(Image.create_from_data(int(arrays[key][3]), int(arrays[key][2]), false, format, bytes(key)))
 
 ## Things in 16 m squares, merged into bigger squares for the levels seen from further off.
@@ -475,6 +478,10 @@ func alive(root: Node) -> void:
     root.set_meta("people", who)
     var stands := func(m: Array) -> Transform3D:
         return Transform3D(Vector3(m[0][0], m[1][0], m[2][0]), Vector3(m[0][1], m[1][1], m[2][1]), Vector3(m[0][2], m[1][2], m[2][2]), Vector3(m[0][3], m[1][3], m[2][3]))
+    root.set_meta("doors", info.doors.map(func(d: Dictionary) -> Dictionary:
+        var v := func(a: Array) -> Vector3: return Vector3(a[0], a[1], a[2])
+        return {"room": d.room, "ring": v.call(d.ring), "out": v.call(d.out), "stand": v.call(d.stand)}))
+    root.set_meta("forge", stands.call(info.forge))
     root.set_meta("sword", stands.call(info.sword))
     root.set_meta("bow", stands.call(info.bow))
     root.set_meta("quiver", stands.call(info.quiver))

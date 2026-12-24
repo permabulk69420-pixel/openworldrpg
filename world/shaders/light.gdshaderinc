@@ -8,6 +8,8 @@ global uniform vec3 sky_light;
 global uniform vec3 side_light;
 global uniform vec3 ground_light;
 global uniform vec4 haze; // colour, and how thick it is per metre
+global uniform float fire_now; // fires never burn quite evenly
+const vec3 FIRE = vec3(13., 5.2, 1.5); // where a light map's blue is full
 
 // `sun` and `sky` are how much of each gets here, `thin` how much sun shines through from behind.
 vec3 lit_by(vec3 n, float sun, float sky, float thin, vec3 way, vec3 sunny, vec3 over, vec3 beside, vec3 under) {

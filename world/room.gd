@@ -1,0 +1,117 @@
+extends Node3D
+## The inside of a house. While the player is in it, it stands in for the world: it says how light it is and how high the
+## floor lies, and lights hands, weapons and people by its hearth.
+
+const Fire := preload("fire.gd")
+const Person := preload("res://people/person.gd")
+
+var sun_way := Vector3(.01, 1., 0.) # the fire takes the sun's place
+var far: Node3D = self
+var places: Dictionary
+var air: PackedFloat32Array
+var size: Vector3i
+var corner: Vector2
+var step: float
+var heights: PackedFloat32Array
+var fire: Vector3
+var player: Node3D
+var was := {}
+
+func _ready() -> void:
+    # See `_wake` in world.gd.
+    var flames: MultiMesh = $Flames.multimesh
+    flames.set_instance_custom_data(0, Color.WHITE)
+    places = get_meta("places")
+    air = get_meta("air")
+    size = get_meta("air_size")
+    corner = get_meta("air_at")
+    step = get_meta("air_step")
+    heights = get_meta("air_heights")
+    fire = to_global(spot(places.fire) + Vector3.UP * .2)
+    var hearth := Fire.new()
+    hearth.wide = Vector2(.30, .16)
+    hearth.tall = .46
+    hearth.tongues = 13
+    hearth.sparks = 10
+    hearth.position = spot(places.fire)
+    if places.has("fire_turn"):
+        hearth.rotation.y = places.fire_turn
+    add_child(hearth)
+
+static func spot(p: Array) -> Vector3:
+    return Vector3(p[0], p[1], p[2])
+
+## Somebody new in the room. `clip` is what they do.
+func seat(kind: String, where: Vector3, facing: float, clip: String, head: Node3D) -> Node3D:
+    if not ResourceLoader.exists("res://people/%s.glb" % kind):
+        return null
+    var p: Node3D = preload("guest.gd").new()
+    p.habit = clip
+    add_child(p)
+    p.position = where
+    p.rotation.y = facing
+    p.setup(kind, self, head)
+    var at := p.global_position + Vector3.UP * 1.1
+    var warm := _air(at)
+    var to := (fire - at).normalized() * minf(warm.w * 1.7, 1.6)
+    for m in p.paints:
+        m.set_shader_parameter("fire", to)
+        m.set_shader_parameter("shade", Vector2(0., clampf(_grey(warm) * 2.1, .14, 1.4)))
+    return p
+
+static func _grey(c: Vector4) -> float:
+    return c.x * .3 + c.y * .55 + c.z * .15
+
+## The light in the air at a place: three colours of steady light, and the fire's.
+func _air(p: Vector3) -> Vector4:
+    p = to_local(p)
+    var best := 0
+    for i in heights.size():
+        if absf(heights[i] - p.y) < absf(heights[best] - p.y):
+            best = i
+    var u := clampf((p.x - corner.x) / step, 0., size.x - 1.001)
+    var v := clampf((p.z - corner.y) / step, 0., size.z - 1.001)
+    var i := int(u)
+    var j := int(v)
+    var get_ := func(a: int, b: int) -> Vector4:
+        var k := ((best * size.z + b) * size.x + a) * 4
+        return Vector4(air[k], air[k + 1], air[k + 2], air[k + 3])
+    var a: Vector4 = get_.call(i, j)
+    var b: Vector4 = get_.call(i + 1, j)
+    var c: Vector4 = get_.call(i, j + 1)
+    var d: Vector4 = get_.call(i + 1, j + 1)
+    return a.lerp(b, u - i).lerp(c.lerp(d, u - i), v - j)
+
+func light_at(p: Vector3, _otherwise := Vector2.ONE) -> Vector2:
+    var l := _air(p)
+    return Vector2(clampf(l.w * .8, 0., 1.6), clampf(_grey(l) * 1.3, .04, 1.4))
+
+func height_at(_x: float, _z: float) -> float:
+    return global_position.y + places.get("floor", 0.)
+
+## Set the lights of the whole game to this room's, and put them back.
+func enter(head: Node3D) -> void:
+    player = head
+    for key: StringName in [&"sun_way", &"sun_light", &"sky_light", &"side_light", &"ground_light", &"haze", &"shade_here"]:
+        was[key] = ProjectSettings.get_setting("shader_globals/" + key).value
+    RenderingServer.global_shader_parameter_set(&"sky_light", Vector3(1.05, .92, .80))
+    RenderingServer.global_shader_parameter_set(&"side_light", Vector3(1.0, .82, .62))
+    RenderingServer.global_shader_parameter_set(&"ground_light", Vector3(.50, .36, .22))
+    RenderingServer.global_shader_parameter_set(&"haze", Vector4(0, 0, 0, 0))
+    _warm()
+
+func leave() -> void:
+    for key: StringName in was:
+        RenderingServer.global_shader_parameter_set(key, was[key])
+    was.clear()
+    player = null
+
+func _process(_delta: float) -> void:
+    if player:
+        _warm()
+
+func _warm() -> void:
+    var at := player.global_position + Vector3.DOWN * .35 - player.global_basis.z * .3
+    RenderingServer.global_shader_parameter_set(&"sun_way", (fire - at).normalized())
+    RenderingServer.global_shader_parameter_set(&"sun_light", Vector3(3.4, 1.35, .40) * Fire.now)
+    RenderingServer.global_shader_parameter_set(&"shade_here", light_at(at))

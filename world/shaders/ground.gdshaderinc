@@ -98,9 +98,9 @@ void fragment() {
         bump = bump * 2. - 1.;
         n = normalize(n + vec3(bump.x, 0., -bump.y) * 1.1 * fine);
     }
-    vec2 s = texture(light, UV).rg;
+    vec3 s = texture(light, UV).rgb;
     color *= mix(FEET[ka], FEET[kb], k);
-    vec3 c = color * lit(n, s.r, s.g, 0.);
+    vec3 c = color * (lit(n, s.r, s.g, 0.) + FIRE * s.b * s.b * fire_now);
 #ifdef MORE
     // Rain stands in the lowest parts of the mud, and the sky stands in the rain.
     float mud = ka == 7 ? 1. - k : (kb == 7 ? k : 0.);

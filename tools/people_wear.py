@@ -768,14 +768,19 @@ def roll(p, name, high, centre, axis, shader, W_src, n=12, length=0.05, swell=0.
 
 
 def panel(p, name, over, rows, shader, W_src, nx=13, gap=0.012, thick=0.004, fold=0.006, pleats=9, seed=0,
-          wrap=0.0, density=0.9):
-    """An apron: rows of (height, half width) hung in front of a high mesh `over`."""
+          wrap=0.0, density=0.9, split=None):
+    """An apron: rows of (height, half width) hung in front of a high mesh `over`.
+    Below the height `split` it is cut up the middle into two flaps."""
     zs = np.array([r[0] for r in rows])
     hw = np.array([r[1] for r in rows])
     nz = 26
     Z = np.linspace(zs[0], zs[-1], nz)
     W_ = np.interp(-Z, -zs, hw)
-    U = np.linspace(-1, 1, nx)
+    if split is None:
+        U = np.linspace(-1, 1, nx)
+    else:
+        nx = nx // 2 * 2
+        U = np.concatenate([np.linspace(-1, -0.006, nx // 2), np.linspace(0.006, 1, nx // 2)])
     Y = np.zeros((nz, nx))
     for i, z in enumerate(Z):
         for j, u in enumerate(U):
@@ -803,11 +808,14 @@ def panel(p, name, over, rows, shader, W_src, nx=13, gap=0.012, thick=0.004, fol
         down = (zs[0] - z) / (zs[0] - zs[-1])
         for j, u in enumerate(U):
             f = fold * down * np.sin(u * pleats + down * 2 + seed) + fold * 0.4 * np.sin(z * 40 + u * 4 + seed)
-            V.append((u * W_[i], Y[i, j] - gap - f + wrap * u * u * (1 - 0.3 * down), z + 0.006 * np.sin(u * 7 + seed) * (i == nz - 1)))
+            part = 0 if split is None else np.sign(u) * 0.02 * sstep(split, split - 0.28, z) * (1 - abs(u)) ** 2
+            V.append((u * W_[i] + part, Y[i, j] - gap - f + wrap * u * u * (1 - 0.3 * down), z + 0.006 * np.sin(u * 7 + seed) * (i == nz - 1)))
     V = np.array(V)
     F = []
     for i in range(nz - 1):
         for j in range(nx - 1):
+            if split is not None and j == nx // 2 - 1 and Z[i + 1] < split:
+                continue
             a = i * nx + j
             F.append([a, a + nx, a + nx + 1, a + 1])
     # front faces look toward -Y

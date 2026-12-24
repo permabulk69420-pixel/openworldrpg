@@ -15,6 +15,7 @@
 [ext_resource type="Script" path="res://combat/combat.gd" id="11"]
 [ext_resource type="Script" path="res://combat/carry.gd" id="12"]
 [ext_resource type="Script" path="res://combat/archery.gd" id="13"]
+[ext_resource type="Script" path="res://world/doors.gd" id="14"]
 
 [sub_resource type="ShaderMaterial" id="SkyPaint"]
 shader = ExtResource("5")
@@ -118,3 +119,14 @@ hands = NodePath("../Player/Origin/Hands")
 head = NodePath("../Player/Origin/Head")
 carry = NodePath("../Carry")
 combat = NodePath("../Combat")
+
+[node name="Doors" type="Node3D" parent="." node_paths=PackedStringArray("world", "people", "player", "head", "hands", "carry", "combat", "forest")]
+script = ExtResource("14")
+world = NodePath("../World")
+people = NodePath("../People")
+player = NodePath("../Player")
+head = NodePath("../Player/Origin/Head")
+hands = NodePath("../Player/Origin/Hands")
+carry = NodePath("../Carry")
+combat = NodePath("../Combat")
+forest = NodePath("../Forest")

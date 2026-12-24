@@ -15,6 +15,8 @@ import people_bake as B
 import people_anim as A
 from people_wear import Person
 import people_cast
+import people_folk
+import people_sit
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "people")
@@ -29,12 +31,13 @@ def finish(p, quick=False):
     os.makedirs(stage, exist_ok=True)
     arm_body = p.body
     main = [x for x in p.parts if x.mat == 0]
-    hair = [x for x in p.parts if x.mat == 1]
+    hair = [x for x in p.parts if x.mat == 1 and not getattr(x, "cards", False)]
+    cards = [x for x in p.parts if getattr(x, "cards", False)]     # alpha cards: own UVs on a painted atlas
     size = p.size if not quick else 1024
     B.unwrap(main, size)
     if hair:
         B.unwrap(hair, 512, 4)
-    highs = list({id(x.high): x.high for x in p.parts}.values())
+    highs = list({id(x.high): x.high for x in p.parts if x.high}.values())
     occ_parts = [(x.V, x.F) for x in main]
     B.occlusion(highs, G.join(*occ_parts), rays=16 if quick else 32)
     for part in p.parts:                                 # pale linen: folds must not read as holes
@@ -43,21 +46,32 @@ def finish(p, quick=False):
     print("occlusion", round(time.time() - t0, 1))
     used = B.bake(main, size, os.path.join(stage, name + "_albedo.jpg"), os.path.join(stage, name + "_normal.jpg"))
     print("bake", round(time.time() - t0, 1), "atlas used %.0f%%" % (used * 100))
+    for x in p.parts:                             # parts modelled as they sit: baked so, then unposed to rest
+        if getattr(x, "rest", None) is not None:
+            x.ao = x.high.lookup(x.V)[2]
+            x.V = x.rest
     if hair:
         B.bake_alpha(hair, 512, os.path.join(stage, name + "_hair.png"))
+    if cards:
+        p.hair_atlas(os.path.join(stage, name + "_hair.png"))
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
     rig = A.Rig(arm_body)
     rig.grips = p.grips
     arm = A.make_armature(arm_body, name)
     mats = []
-    for mname in [name] + ([name + "_hair"] if hair else []):
+    for mname in [name] + ([name + "_hair"] if hair or cards else []):
         m = bpy.data.materials.new(mname)
         m.use_backface_culling = True
         mats.append(m)
     lod0 = assemble(p, name + "_LOD0", p.parts, mats, arm)
     ntri = sum(len(f.vertices) - 2 for f in lod0.data.polygons)
-    lod1 = lod_down(lod0, name + "_LOD1", p, mats, arm)
+    if cards:                                  # far off, the painted shells under the cards are enough
+        solid = assemble(p, name + "_solid", [x for x in p.parts if not getattr(x, "cards", False)], mats, arm)
+        lod1 = lod_down(solid, name + "_LOD1", p, mats, arm, getattr(p, "lod1", 2600))
+        bpy.data.objects.remove(solid)
+    else:
+        lod1 = lod_down(lod0, name + "_LOD1", p, mats, arm, getattr(p, "lod1", 2600))
     print("tris", ntri, sum(len(f.vertices) - 2 for f in lod1.data.polygons), "bones", len(arm.data.bones))
     A.bake_clips(arm, rig, p.clips)
     bpy.context.scene.render.fps = A.FPS
@@ -72,17 +86,23 @@ def finish(p, quick=False):
     for fn in sorted(os.listdir(stage), key=lambda f: f.endswith(".glb")):
         os.replace(os.path.join(stage, fn), os.path.join(OUT, fn))
     os.rmdir(stage)
-    if not hair and os.path.exists(os.path.join(OUT, name + "_hair.png")):
+    if not hair and not cards and os.path.exists(os.path.join(OUT, name + "_hair.png")):
         os.remove(os.path.join(OUT, name + "_hair.png"))
     print("exported", name, round(time.time() - t0, 1), "s")
 
 
 def assemble(p, oname, parts, mats, arm, simple=False):
     V, F, UV, W, AO, MI = [], [], [], [], [], []
+    custom = {}
     o = 0
     for x in parts:
         V.append(x.V)
-        _, _, ao, _ = x.high.lookup(x.V)
+        if getattr(x, "N", None) is not None:
+            custom.update({o + i: n for i, n in enumerate(x.N)})
+        if getattr(x, "ao", None) is not None:
+            ao = x.ao
+        else:
+            _, _, ao, _ = x.high.lookup(x.V)
         AO.append(ao)
         W.append(x.W)
         for f, uv in zip(x.F, x.UV):
@@ -106,6 +126,10 @@ def assemble(p, oname, parts, mats, arm, simple=False):
     for poly, mi in zip(me.polygons, MI):
         poly.material_index = mi
         poly.use_smooth = True
+    if custom:                                 # cards are lit like the head they grow on
+        me.update()
+        N = [tuple(custom[i]) if i in custom else tuple(v.vector) for i, v in enumerate(me.vertex_normals)]
+        me.normals_split_custom_set_from_vertices(N)
     ob = bpy.data.objects.new(oname, me)
     bpy.context.scene.collection.objects.link(ob)
     # four weights a vertex
@@ -161,6 +185,7 @@ if __name__ == "__main__":
         bpy.ops.wm.read_factory_settings(use_empty=True)
         t = time.time()
         base = MH.Base()
-        person = getattr(people_cast, who)(base)
+        module = next(m for m in (people_folk, people_sit, people_cast) if hasattr(m, who))
+        person = getattr(module, who)(base)
         print("built", who, round(time.time() - t, 1), {x.name: len(G.tris_of(x.F)) for x in person.parts})
         finish(person, quick)

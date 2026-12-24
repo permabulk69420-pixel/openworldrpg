@@ -248,4 +248,153 @@ void texels(int tris, const float *uv, const float *pos, const float *nor, int w
             }
     }
 }
+
+// --- fire, candles and windows ------------------------------------------------------------
+
+struct Room {
+    RTCScene scene = nullptr;
+    std::vector<float> paint; // the colour of each triangle, for what light does after it has struck it
+} room;
+
+void room_begin(int tris, const float *corners, const float *paint) {
+    if (!world.device) world.device = rtcNewDevice("threads=2");
+    if (room.scene) rtcReleaseScene(room.scene);
+    room.scene = rtcNewScene(world.device);
+    geometry(room.scene, tris, corners, nullptr, 0, 0, nullptr);
+    room.paint.assign(paint, paint + size_t(tris) * 3);
+    rtcCommitScene(room.scene);
+}
+
+struct Lamp { // a flame: a ball of radius a[0]. A window: a sheet from its middle by a and b, shining along `way`
+    float kind, at[3], a[3], b[3], light[3], pad[3];
+};
+struct Dice {
+    uint32_t k;
+    float operator()() { return ((k = mix(k + 0x9e3779b9U)) >> 8) * (1.f / 16777216.f); }
+};
+
+static inline float dot3(const float *a, const float *b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+
+// The light that one lamp, picked by how much it can matter here, sends to a spot.
+static void from_lamps(const float *p, const float *m, int count, const Lamp *lamps, const float *way, const float *wide, Dice &dice, float *add, const float *through) {
+    float sum = 0, part[256];
+    count = std::min(count, 256);
+    for (int i = 0; i < count; i++) {
+        const Lamp &l = lamps[i];
+        float d[3] = {l.at[0] - p[0], l.at[1] - p[1], l.at[2] - p[2]}, far = std::max(.02f, dot3(d, d)), root = std::sqrt(far);
+        float face = dot3(d, m) / root, reach = l.kind > .5f ? std::sqrt(wide[i]) * .5f / root : l.a[0] / root;
+        float back = l.kind > .5f ? -dot3(d, way + i * 3) / root : 1;
+        float much = (l.light[0] + l.light[1] + l.light[2]) * (l.kind > .5f ? wide[i] * std::max(0.f, back + reach) : 1.f) * std::max(0.f, face + reach) / far;
+        part[i] = much, sum += much;
+    }
+    if (sum <= 0) return;
+    float pick = dice() * sum;
+    int i = 0;
+    while (i < count - 1 && (pick -= part[i]) > 0) i++;
+    if (part[i] <= 0) return;
+    const Lamp &l = lamps[i];
+    float q[3];
+    if (l.kind > .5f) {
+        float u = dice() * 2 - 1, v = dice() * 2 - 1;
+        for (int k = 0; k < 3; k++) q[k] = l.at[k] + l.a[k] * u + l.b[k] * v;
+    } else {
+        do q[0] = dice() * 2 - 1, q[1] = dice() * 2 - 1, q[2] = dice() * 2 - 1;
+        while (dot3(q, q) > 1);
+        for (int k = 0; k < 3; k++) q[k] = l.at[k] + q[k] * l.a[0];
+    }
+    float d[3] = {q[0] - p[0], q[1] - p[1], q[2] - p[2]}, far = dot3(d, d), root = std::sqrt(far);
+    if (root < 1e-4f) return;
+    d[0] /= root, d[1] /= root, d[2] /= root;
+    float face = dot3(d, m);
+    if (face <= 0) return;
+    float much = face / std::max(far, .003f) * sum / part[i];
+    if (l.kind > .5f) {
+        float back = -dot3(d, way + i * 3);
+        if (back <= 0) return;
+        much *= back * wide[i];
+    }
+    RTCOccludedArguments args;
+    rtcInitOccludedArguments(&args);
+    RTCRay ray;
+    ray.org_x = p[0], ray.org_y = p[1], ray.org_z = p[2], ray.dir_x = d[0], ray.dir_y = d[1], ray.dir_z = d[2];
+    ray.tnear = .003f, ray.tfar = root - .012f, ray.time = 0, ray.mask = -1, ray.id = 0, ray.flags = 0;
+    if (ray.tfar > ray.tnear) {
+        rtcOccluded1(room.scene, &ray, &args);
+        if (ray.tfar < 0) return;
+    }
+    for (int k = 0; k < 3; k++) add[k] += through[k] * l.light[k] * much;
+}
+
+// How much light of each colour reaches each spot from the lamps, straight and off the walls.
+void room_light(int n, const float *points, const float *normals, int count, const float *lamps_, int samples, int bounces, unsigned seed, float *out) {
+    const Lamp *lamps = (const Lamp *)lamps_;
+    std::vector<float> way(count * 3), wide(count);
+    for (int i = 0; i < count; i++) {
+        const float *a = lamps[i].a, *b = lamps[i].b;
+        float c[3] = {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]}, l = std::sqrt(dot3(c, c));
+        wide[i] = 4 * l;
+        for (int k = 0; k < 3; k++) way[i * 3 + k] = l > 0 ? c[k] / l : 0;
+    }
+#pragma omp parallel for schedule(dynamic, 256)
+    for (int i = 0; i < n; i++) {
+        float sum[3] = {0, 0, 0};
+        Dice dice{mix(i * 2654435761u + seed)};
+        for (int j = 0; j < samples; j++) {
+            float p[3] = {points[i * 3], points[i * 3 + 1], points[i * 3 + 2]}, m[3] = {normals[i * 3], normals[i * 3 + 1], normals[i * 3 + 2]}, through[3] = {1, 1, 1};
+            for (int k = 0;; k++) {
+                from_lamps(p, m, count, lamps, way.data(), wide.data(), dice, sum, through);
+                if (k == bounces) break;
+                float a[3], b[3], l;
+                if (std::fabs(m[1]) < .9f) a[0] = m[2], a[1] = 0, a[2] = -m[0];
+                else a[0] = 0, a[1] = -m[2], a[2] = m[1];
+                l = std::sqrt(dot3(a, a));
+                a[0] /= l, a[1] /= l, a[2] /= l;
+                b[0] = m[1] * a[2] - m[2] * a[1], b[1] = m[2] * a[0] - m[0] * a[2], b[2] = m[0] * a[1] - m[1] * a[0];
+                float r = std::sqrt(k == 0 ? (j + dice()) / samples : dice()), t = 6.2831853f * dice(), u = r * std::cos(t), v = r * std::sin(t), w = std::sqrt(std::max(0.f, 1 - r * r));
+                RTCIntersectArguments args;
+                rtcInitIntersectArguments(&args);
+                RTCRayHit h;
+                h.ray.org_x = p[0], h.ray.org_y = p[1], h.ray.org_z = p[2];
+                h.ray.dir_x = m[0] * w + a[0] * u + b[0] * v, h.ray.dir_y = m[1] * w + a[1] * u + b[1] * v, h.ray.dir_z = m[2] * w + a[2] * u + b[2] * v;
+                h.ray.tnear = .003f, h.ray.tfar = 60, h.ray.time = 0, h.ray.mask = -1, h.ray.id = 0, h.ray.flags = 0;
+                h.hit.geomID = RTC_INVALID_GEOMETRY_ID, h.hit.instID[0] = RTC_INVALID_GEOMETRY_ID;
+                rtcIntersect1(room.scene, &h, &args);
+                if (h.hit.geomID == RTC_INVALID_GEOMETRY_ID) break;
+                float g[3] = {h.hit.Ng_x, h.hit.Ng_y, h.hit.Ng_z};
+                l = std::sqrt(dot3(g, g));
+                if (l < 1e-12f) break;
+                float turn = g[0] * h.ray.dir_x + g[1] * h.ray.dir_y + g[2] * h.ray.dir_z > 0 ? -1 / l : 1 / l;
+                for (int c = 0; c < 3; c++) m[c] = g[c] * turn, through[c] *= room.paint[h.hit.primID * 3 + c];
+                p[0] += h.ray.dir_x * h.ray.tfar + m[0] * .002f, p[1] += h.ray.dir_y * h.ray.tfar + m[1] * .002f, p[2] += h.ray.dir_z * h.ray.tfar + m[2] * .002f;
+            }
+        }
+        for (int c = 0; c < 3; c++) out[i * 3 + c] = sum[c] / samples;
+    }
+}
+
+// Calm the grain of a baked map: each texel becomes the mean of its neighbours on the same piece of surface.
+void calm(int w, int h, int deep, const uint8_t *used, const float *at, const float *up, float reach, int wide, float *map) {
+    std::vector<float> was(map, map + size_t(w) * h * deep);
+#pragma omp parallel for schedule(dynamic, 16)
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            int k = y * w + x;
+            if (!used[k]) continue;
+            float sum[8] = {0}, all = 0;
+            for (int v = std::max(0, y - wide); v <= std::min(h - 1, y + wide); v++)
+                for (int u = std::max(0, x - wide); u <= std::min(w - 1, x + wide); u++) {
+                    int l = v * w + u;
+                    if (!used[l]) continue;
+                    float d[3] = {at[l * 3] - at[k * 3], at[l * 3 + 1] - at[k * 3 + 1], at[l * 3 + 2] - at[k * 3 + 2]};
+                    float far = dot3(d, d) / (reach * reach), same = dot3(up + l * 3, up + k * 3);
+                    if (far > 4 || same < .8f) continue;
+                    float off = std::fabs(dot3(d, up + k * 3)) / reach;
+                    float much = std::exp(-far * 1.5f - off * off * 30) * (same - .8f) * 5;
+                    for (int c = 0; c < deep; c++) sum[c] += was[l * deep + c] * much;
+                    all += much;
+                }
+            if (all > 0)
+                for (int c = 0; c < deep; c++) map[k * deep + c] = sum[c] / all;
+        }
+}
 }
