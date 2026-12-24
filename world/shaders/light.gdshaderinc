@@ -38,6 +38,6 @@ vec4 air_by(vec3 at, vec3 eye, vec3 way, vec4 mist_) {
 
 // Bright light rolls off instead of clipping.
 vec3 seen(vec3 c) {
-    c *= 1.12;
-    return c * (1. + c * .16) / (1. + c * .62);
+    c *= 1.17;
+    return c * (1. + c * .20) / (1. + c * .66 + c * c * .215);
 }

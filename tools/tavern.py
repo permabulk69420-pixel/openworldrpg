@@ -20,7 +20,7 @@ sys.path.insert(0, "tools")
 import timber  # noqa: E402
 from timber import UP, Builder, V, clear_scene, make_object, triangles  # noqa: E402
 
-PLACES = Path("/home/claude/work/rpg/tavern/places.json")
+PLACES = Path("source/inn_places.json")
 TAU = math.tau
 # metres a tile of each of the new materials covers
 timber.TILE.update(floor=1.8, smoke=2.4, wool=0.45, pot=0.55, pewter=0.45, food=1.0, wax=0.25, flag=1.5,

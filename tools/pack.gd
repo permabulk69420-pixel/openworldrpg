@@ -6,7 +6,8 @@ extends SceneTree
 const PACK := "res://tools/cache/pack/"
 const PLANTS := ["fern_a", "fern_b", "bush_a", "grass_a", "grass_b", "turf", "clover", "meadow", "flowers_a", "flowers_b", "wheat", "nettles", "reeds", "cabbage", "herbs"]
 const LEAFY := ["needles", "plants", "leaves"]
-const TOWN := ["lime", "daub", "beam", "boards", "rubble", "ashlar", "thatch", "shingle", "tile", "straw", "plank", "iron", "linen", "painted", "leather", "coal"]
+const TOWN := ["lime", "daub", "beam", "boards", "rubble", "ashlar", "thatch", "shingle", "tile", "straw", "plank", "iron", "linen", "painted", "leather", "coal",
+    "floor", "smoke", "wool", "pot", "pewter", "food", "wax", "flag"]
 ## How far away each level takes over from the one before, and where small things stop.
 const LARGE := [28., 78., 165.]
 const SMALL := [13., 32., 62.]
@@ -567,7 +568,7 @@ func far() -> void:
             many(woods, "%s_%s" % [part[1], part[2]], card, b, box).material_override = far_paint()
     colors = PackedColorArray()
     for s in floats("water|deep"):
-        colors.append(Color(s * .5, 0, 0))
+        colors.append(Color(s * .4 + .2, 0, 0))
     paint = ShaderMaterial.new()
     paint.shader = shaders.water
     paint.set_shader_parameter("ripple", load("res://art/ripple.png"))
@@ -577,14 +578,10 @@ func far() -> void:
     show(root, "Stream", surface("water|", {Mesh.ARRAY_COLOR: colors}), paint)
     colors = PackedColorArray()
     for s in floats("pond|deep"):
-        colors.append(Color(s * .5, 1, 0))
+        colors.append(Color(s * .4 + .2, 1, 0))
     show(root, "Pond", surface("pond|", {Mesh.ARRAY_COLOR: colors}), paint)
     # The middle of the stream, for its sound.
-    var middle := PackedVector3Array()
-    var strip := vectors("water|pos")
-    for i in range(2, strip.size(), 20):
-        middle.append(strip[i])
-    root.set_meta("stream", middle)
+    root.set_meta("stream", vectors("water|middle"))
     var wheel: Node3D = add(root, Node3D.new(), "Wheel")
     wheel.position = Vector3(info.wheel[0], info.wheel[1], info.wheel[2])
     wheel.set_script(load("res://world/wheel.gd"))

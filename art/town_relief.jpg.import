@@ -2,7 +2,7 @@
 
 importer="2d_array_texture"
 type="CompressedTexture2DArray"
-uid="uid://8vhwdad7bh0q"
+uid="uid://effn2aeqynv8"
 path.s3tc="res://.godot/imported/town_relief.jpg-07f7b94fdea09756339721436919dca2.s3tc.ctexarray"
 path.etc2="res://.godot/imported/town_relief.jpg-07f7b94fdea09756339721436919dca2.etc2.ctexarray"
 metadata={
@@ -27,4 +27,4 @@ compress/channel_pack=0
 mipmaps/generate=true
 mipmaps/limit=-1
 slices/horizontal=4
-slices/vertical=4
+slices/vertical=6

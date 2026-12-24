@@ -28,7 +28,7 @@ SUN = np.array(L.SUN)
 SUN /= np.linalg.norm(SUN)
 SIDE = SUN[[0, 2]] / np.hypot(SUN[0], SUN[2])
 LIT = 128 if DRAFT else 512  # light texels along a chunk
-WALL = (6, 3, 1.5) if DRAFT else (11, 4, 1.5)  # and to a metre of wall, at each level of detail
+WALL = (6, 3, 1.5) if DRAFT else (14, 4, 1.5)  # and to a metre of wall, at each level of detail
 FINE = {} if DRAFT else {("smithy", 0): 24}  # more for what is full of small things
 C = L.CHUNK
 CHUNKS = [(x, z) for z in range(*L.CZ) for x in range(*L.CX)]
@@ -365,7 +365,7 @@ def built(x0, z0, size, level):
     if not items:
         return None
     mesh, sheet = M.join(items)
-    lit = M.bake(light, mesh, sheet, SUN, ((4, 12) if DRAFT else (8, 48)) if level < 2 else (4, 16), (0.02, 0.12, 0.35)[level], glow_near(x0, z0, size) if level == 0 else None)
+    lit = M.bake(light, mesh, sheet, SUN, ((4, 12) if DRAFT else (12, 56)) if level < 2 else (4, 16), (0.02, 0.12, 0.35)[level], glow_near(x0, z0, size) if level == 0 else None, 0.09 if level == 0 else 0)
     return mesh, sheet, lit
 
 
@@ -600,33 +600,33 @@ for i, j, c in cells(pictured(b, kind), -1024, -1024, 256, 8, 10):
     f.add(f"hilltrees|{i}|{j}", c)
 say("hill trees", len(p))
 
-# The stream, a strip five points wide that follows the water. Colour is how deep it is and how still.
-z = np.arange(L.Z0 - 60, L.Z1 + 60.1, 1.0)
-flow = np.r_[0, np.cumsum(np.hypot(np.diff(z), np.diff(L.stream(z))))]
-strip, uv = [], []
-for side in (-1, -0.55, 0, 0.55, 1):
-    reach = (L.width(z) + 0.95) * side
-    x = L.stream(z) + reach
-    strip.append(np.c_[x, L.water(z), z])
-    uv.append(np.c_[reach, flow])
-strip, uv = np.stack(strip, 1), np.stack(uv, 1)
-bed = L.ground(strip[..., 0], strip[..., 2].clip(L.Z0 - 7, L.Z1 + 7))
-deep = (strip[..., 1] - bed).clip(0, 2)
-i = (np.arange(len(z) - 1)[:, None] * 5 + np.arange(4)).ravel()
-f.add("water|pos", strip.reshape(-1, 3).astype(np.float32))
-f.add("water|uv", uv.reshape(-1, 2).astype(np.float32))
-f.add("water|deep", deep.reshape(-1).astype(np.float32))
-f.add("water|index", np.c_[i, i + 1, i + 5, i + 1, i + 6, i + 5].astype(np.int32).ravel())
-# The pond.
+# The stream and the pond: a net over the water with its real depth at every knot. Colour is how deep it is and how still.
+def pool(name, x, y, z, u, v):
+    """Keep what lies over water, and a step more so that the edge runs under the bank."""
+    deep = y - L.ground(x, z.clip(L.Z0 - 7, L.Z1 + 7))
+    n, m = x.shape
+    i = (np.arange(n - 1)[:, None] * m + np.arange(m - 1)).ravel()
+    quad = np.c_[i, i + 1, i + m, i + 1, i + m + 1, i + m]
+    quad = quad[(deep.ravel()[np.c_[i, i + 1, i + m, i + m + 1]] > 0).any(1)]
+    used, index = np.unique(quad, return_inverse=True)
+    pick = lambda *a: np.dstack(a).reshape(-1, len(a))[used].astype(np.float32)
+    f.add(f"{name}|pos", pick(x, y, z))
+    f.add(f"{name}|uv", pick(u, v))
+    f.add(f"{name}|deep", deep.clip(-0.5, 2).ravel()[used].astype(np.float32))
+    f.add(f"{name}|index", index.astype(np.int32).ravel())
+    say(name, len(quad) * 2, "triangles")
+
+
+line = np.arange(L.Z0 - 60, L.Z1 + 60.1, 0.8)
+flow = np.r_[0, np.cumsum(np.hypot(np.diff(line), np.diff(L.stream(line))))]
+f.add("water|middle", np.c_[L.stream(line), L.water(line), line][::5].astype(np.float32))
+part = np.array([-1, -0.86, -0.7, -0.45, 0, 0.45, 0.7, 0.86, 1])
+reach = (L.width(line) + 1.25)[:, None] * part
+wide = np.ones(len(part))
+pool("water", L.stream(line)[:, None] + reach, L.water(line)[:, None] * wide, line[:, None] * wide, reach, flow[:, None] * wide)
 cx, cz, rx, rz = town.POND
-x, z = np.meshgrid(np.arange(cx - rx - 2, cx + rx + 2.1, 1.0), np.arange(cz - rz - 2, cz + rz + 2.1, 1.0))
-y = np.full(x.shape, town.pond_level())
-n, m = x.shape
-i = (np.arange(n - 1)[:, None] * m + np.arange(m - 1)).ravel()
-f.add("pond|pos", np.dstack([x, y, z]).reshape(-1, 3).astype(np.float32))
-f.add("pond|uv", np.dstack([x, z]).reshape(-1, 2).astype(np.float32))
-f.add("pond|deep", (y - L.ground(x, z)).clip(0, 2).reshape(-1).astype(np.float32))
-f.add("pond|index", np.c_[i, i + 1, i + m, i + 1, i + m + 1, i + m].astype(np.int32).ravel())
+x, z = np.meshgrid(np.arange(cx - rx - 2, cx + rx + 2.1, 0.4), np.arange(cz - rz - 2, cz + rz + 2.1, 0.4))
+pool("pond", x, np.full(x.shape, town.pond_level()), z, x, z)
 
 # The land in one picture, for the distance: colour, and light.
 sheet = cv2.imread("art/ground_paint.webp", cv2.IMREAD_UNCHANGED)

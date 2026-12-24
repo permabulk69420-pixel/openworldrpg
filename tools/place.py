@@ -340,6 +340,12 @@ def farmland(out):
     corners = np.c_[x + np.cos(a) * wide / np.cos(np.pi / 12), z + np.sin(a) * wide / np.cos(np.pi / 12)]
     add(out, "ring_rail", lengths(line([tuple(corners[i % 12]) for i in range(12)], 2.0)))
     add(out, "fence_post", rows(corners[11][None], 0.8, 0.0, 0.0, yaw=np.zeros(1)))
+    # A length of rail has its posts at the start and in the middle, so whatever stops needs one more.
+    ends = [gap_in(town.YARD, 0, 0.36, 3.2)[0]] + [points for points, kind in town.fronts() if kind == "fence_rail"]
+    for points in ends:
+        l = line(points)[-1]
+        x, z = points[-1]
+        add(out, "fence_post", np.array([[x, L.ground(x, z), z, l[2], 1.0, 0.0, 0.0, 0.37, 1.0]]))
     for bx, bz, yaw in town.RING_BENCHES:
         add(out, "bench", rows(np.array([[bx, bz]]), 1.0, 0.0, 0.0, yaw=np.array([yaw])))
     for kit, bx, bz, yaw in town.BUTTS:

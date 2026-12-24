@@ -21,12 +21,10 @@ from native import Room, calm, flame, pane, texels
 DRAFT = "--draft" in sys.argv
 TONE = "--tone" in sys.argv
 ONLY = [a[7:] for a in sys.argv if a.startswith("--only=")]  # light just this kit again
-INSIDE = ("floor", "smoke", "wool", "pot", "pewter", "food", "wax", "flag")
-M.LAYERS = tuple(M.LAYERS) + INSIDE
 PACK = Path("tools/cache/pack")
 ROOMS = {
     "inn": dict(
-        kits=("inn_tap", "inn_up"), places="/home/claude/work/rpg/tavern/places.json", density=(18, 18) if DRAFT else (38, 36),
+        kits=("inn_tap", "inn_up"), places="source/inn_places.json", density=(18, 18) if DRAFT else (38, 36),
         day=(2.3, 2.75, 3.2), candle=(0.150, 0.074, 0.025), hearth=2.4, hearth_wide=0.24, gain=(4.6, 4.2), fill=(0.034, 0.028, 0.024), eye=(0.50, 0.94, 0.02),
         guests=(("innkeeper", None, "wipe,lean"), ("carter", "t1_back", "talk,drink"), ("widow", "t1_front", "listen,eat"), ("oldman", "fire_stool", "warm,doze")),
     ),
@@ -37,17 +35,9 @@ say = lambda *a: print("%5.0f s" % (time.time() - t0), *a, flush=True)
 
 def means():
     """The mean colour of each layer, as light sees it."""
-    out = []
-    for f, (across, down) in (("art/town_paint.webp", (4, 4)), ("art/inside_paint.webp", (4, 2))):
-        if not Path(f).exists():
-            out += [np.full(3, 0.3)] * across * down
-            continue
-        im = np.asarray(Image.open(f).convert("RGB").resize((across * 32, down * 32), Image.BOX)).astype(np.float32) / 255
-        im = np.where(im <= 0.04045, im / 12.92, ((im + 0.055) / 1.055) ** 2.4)
-        for y in range(down):
-            for x in range(across):
-                out.append(im[y * 32 : y * 32 + 32, x * 32 : x * 32 + 32].mean((0, 1)))
-    return np.array(out)
+    im = np.asarray(Image.open("art/town_paint.webp").convert("RGB").resize((4 * 32, 6 * 32), Image.BOX)).astype(np.float32) / 255
+    im = np.where(im <= 0.04045, im / 12.92, ((im + 0.055) / 1.055) ** 2.4)
+    return np.array([im[y * 32 : y * 32 + 32, x * 32 : x * 32 + 32].mean((0, 1)) for y in range(6) for x in range(4)])
 
 
 def eyes(steady, warm, R):

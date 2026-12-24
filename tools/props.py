@@ -19,7 +19,8 @@ TAU = math.tau
 OUT = Path(__file__).resolve().parent.parent / "kits"
 
 PER_TILE = dict(lime=2.5, daub=2.5, beam=1.5, boards=2.0, rubble=2.2, ashlar=2.5, thatch=2.2, shingle=2.0, tile=2.0,
-                straw=1.5, plank=1.6, iron=1.0, linen=0.8, painted=1.0, leather=1.0, coal=1.0)
+                straw=1.5, plank=1.6, iron=1.0, linen=0.8, painted=1.0, leather=1.0, coal=1.0,
+                floor=1.8, smoke=2.4, wool=0.45, pot=0.55, pewter=0.45, food=1.0, wax=0.25, flag=1.5)
 BOARD = 1 / 9  # one board of the "boards" layer, in tiles
 
 

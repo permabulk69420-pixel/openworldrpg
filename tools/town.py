@@ -314,8 +314,13 @@ def level(x, z, h):
     # Streets are worn down between the wheels.
     H -= 0.16 * (1 - L.smooth(-1.2, 0.8, street))
     pond = at("pond", X, Z)
-    dip = 1 - L.smooth(-2.6, 1.6, pond)
-    H = H * (1 - dip) + (pond_level() - 0.55) * dip
+    # A hollow dug for the cattle: shallow at the edge, deep enough to swim in the middle, with a low bank all round that
+    # keeps the water in on the side where the land falls away.
+    top = pond_level()
+    bowl = top + np.where(pond < 0, -0.95 * L.smooth(0.1, -3.0, pond), 0.15 * L.smooth(0.0, 0.9, pond))
+    dip = 1 - L.smooth(-0.2, 3.2, pond)
+    H = H * (1 - dip) + bowl * dip
+    H = np.where(pond > 0, np.maximum(H, top + 0.15 * L.smooth(0.0, 0.9, pond) - 0.075 * np.maximum(pond - 1.2, 0) ** 1.2), H)
     for kit, bx, bz, yaw in BUILDINGS:
         w, d = SIZES[kit]
         near = (np.abs(X - bx) < w + d + 8) & (np.abs(Z - bz) < w + d + 8)
@@ -351,7 +356,7 @@ def level(x, z, h):
 
 @lru_cache(None)
 def pond_level():
-    return float(L.height(np.array(POND[0]), np.array(POND[1]))) - 0.22
+    return float(L.height(np.array(POND[0]), np.array(POND[1]))) - 0.46
 
 
 def layers(x, z, w, out, n1, n2):

@@ -1,5 +1,5 @@
-"""The inn's own eight materials: art/inside_paint.webp (4 x 2 tiles of 2048, roughness in the alpha, like
-town_paint.webp) and art/inside_relief.jpg (4 x 2 tiles of 1024, normal maps). From the repo root:
+"""Eight more materials, made for the inside of the inn: the last two rows of art/town_paint.webp (tiles of 2048, roughness
+in the alpha) and of art/town_relief.jpg (tiles of 1024, normal maps). From the repo root:
 
     python3 tools/inside.py [--look]
 
@@ -388,8 +388,11 @@ def main():
         print(fn.__name__, "done", flush=True)
     cv2.imwrite(str(LOOK / "sheet.jpg"), np.vstack([np.hstack(thumbs[k:k + 4]) for k in (0, 4)])[..., ::-1])
     if "--look" not in sys.argv:
-        cv2.imwrite("art/inside_paint.webp", paint, [cv2.IMWRITE_WEBP_QUALITY, 88])
-        cv2.imwrite("art/inside_relief.jpg", relief, [cv2.IMWRITE_JPEG_QUALITY, 87, cv2.IMWRITE_JPEG_SAMPLING_FACTOR,
+        # Under what tools/surfaces.py painted.
+        paint = np.vstack([cv2.imread("art/town_paint.webp", cv2.IMREAD_UNCHANGED)[: 4 * N], paint])
+        relief = np.vstack([cv2.imread("art/town_relief.jpg")[: 4 * 1024], relief])
+        cv2.imwrite("art/town_paint.webp", paint, [cv2.IMWRITE_WEBP_QUALITY, 90])
+        cv2.imwrite("art/town_relief.jpg", relief, [cv2.IMWRITE_JPEG_QUALITY, 90, cv2.IMWRITE_JPEG_SAMPLING_FACTOR,
                                                       cv2.IMWRITE_JPEG_SAMPLING_FACTOR_444])
 
 

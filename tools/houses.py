@@ -7,7 +7,8 @@ import math
 import sys
 
 sys.path.insert(0, "tools")
-from timber import UP, Opening, V, build_kit, chimney, gable_roof, noise, ring, slope, spike, stone  # noqa: E402
+from bits import barrel, bench  # noqa: E402
+from timber import UP, Opening, V, block, build_kit, chimney, gable_roof, noise, ring, slope, spike, stone  # noqa: E402
 
 # ------------------------------------------------------------------ shared pieces
 
@@ -117,9 +118,10 @@ def rect(b, x0, x1, z0, z1):
             b.wall((x1, z0), (x0, z0)), b.wall((x0, z0), (x0, z1)))
 
 
-def footing(b, walls, y1, doors=((), (), (), ()), out=0.07):
-    for w, d in zip(walls, doors):
-        w.plinth(y1, out, -out * 0.6, w.L + out * 0.6, openings=openings([], d))
+def footing(b, walls, y1, doors=((), (), (), ()), out=0.07, quoins=None):
+    """quoins: per wall (start, stop), False where the wall runs on in line instead of turning a corner."""
+    for i, (w, d) in enumerate(zip(walls, doors)):
+        w.plinth(y1, out, -out * 0.6, w.L + out * 0.6, openings=openings([], d), quoins=quoins[i] if quoins else (True, True))
 
 
 def gable_timbers(b, w, roof, end, y0, win=None, infill="lime", posts=True, tone=None):
@@ -144,26 +146,6 @@ def gable_timbers(b, w, roof, end, y0, win=None, infill="lime", posts=True, tone
         w.brace((u0, roof.H + 0.02), (u1, top - 0.06), 0.14, major=True)
 
 
-def bench(b, x, z, length=1.5, turn=0.0):
-    if b.lod == 2:
-        return
-    with b.at(x, 0, z, turn):
-        b.beam((-length / 2, 0.45, -0.17), (length / 2, 0.45, -0.17), 0.07, 0.34, out=(0, 0, 1), mat="plank", back=True)
-        for s in (-1, 1):
-            b.cyl((s * (length / 2 - 0.18), -0.15, 0.0), (s * (length / 2 - 0.18), 0.42, 0.0), 0.12, 0.1, 6, "beam",
-                  caps=(False, False))
-
-
-def barrel(b, x, z, r=0.3, h=0.82):
-    if b.lod == 2:
-        return
-    b.cyl((x, -0.05, z), (x, h * 0.5, z), r * 0.85, r, 8, "boards", caps=(False, False), tone=0.45)
-    b.cyl((x, h * 0.5, z), (x, h, z), r, r * 0.85, 8, "boards", caps=(False, True), tone=0.45, cap_mat="plank")
-    if b.lod == 0:
-        for y, rr in ((h * 0.2, r * 0.91), (h * 0.8, r * 0.91)):
-            b.cyl((x, y - 0.025, z), (x, y + 0.025, z), rr + 0.004, rr + 0.004, 8, "iron", caps=(False, False), tone=0.4)
-
-
 def firewood(b, x0, x1, z0, z1, height, r=0.095, y0=0.02):
     """Split billets stacked with their ends towards +z and -z."""
     if b.lod:
@@ -176,24 +158,85 @@ def firewood(b, x0, x1, z0, z1, height, r=0.095, y0=0.02):
         while x < x1 - r * 0.6:
             rr = r * b.rng.uniform(0.75, 1.1)
             zj = b.rng.uniform(-0.05, 0.05)
-            b.cyl((x, y + b.rng.uniform(-0.01, 0.01), z0 + zj), (x, y, z1 + zj), rr, rr * 0.95, 5, "beam",
-                  side=(b.rng.uniform(-1, 1), 1, 0), cap_mat="plank", grime=0.8 if row < 2 else 1.0)
+            p0, p1 = (x, y + b.rng.uniform(-0.01, 0.01), z0 + zj), (x, y, z1 + zj)
+            side = (b.rng.uniform(-1, 1), 1, 0)
+            if b.hewn and b.rng.random() < 0.6:  # cleft: a few flat faces from the axe, the rest still in bark
+                billet(b, p0, p1, rr * 1.12, side, 0.8 if row < 2 else 1.0)
+            else:
+                b.cyl(p0, p1, rr, rr * 0.95, 9 if b.hewn else 5, "beam", side=side, cap_mat="plank",
+                      grime=0.8 if row < 2 else 1.0)
             x += r * 2.0
         y += r * 1.7
         row += 1
 
 
+def billet(b, p0, p1, r, side, grime):
+    """A split quarter or third of a log, end grain showing."""
+    p0, p1 = V(p0), V(p1)
+    axis = (p1 - p0).normalized()
+    a = V(side) - axis * axis.dot(V(side))
+    a.normalize()
+    c = axis.cross(a)
+    spread = b.rng.uniform(1.7, 2.5)  # radians of bark
+    sec = [(-r * 0.45, 0.0)] + [(math.cos(q) * r - r * 0.45, math.sin(q) * r)
+                                for q in (-spread / 2 + spread * i / 4 for i in range(5))]
+    lo = [p0 + a * x + c * y for x, y in sec]
+    hi = [p1 + a * x + c * y for x, y in sec]
+    tone = b.tone(0.2, 0.45)
+    mid = sum(lo, V((0, 0, 0))) / len(lo) + (p1 - p0) / 2
+    for i in range(len(sec)):
+        k = (i + 1) % len(sec)
+        q = [lo[i], lo[k], hi[k], hi[i]]
+        if (q[1] - q[0]).cross(q[2] - q[0]).dot(sum(q, V((0, 0, 0))) / 4 - mid) < 0:
+            q.reverse()
+        split = i == 0 or k == 0  # the cleft faces are pale
+        b.face(q, "plank" if split else "beam", tone=tone + (0.18 if split else -0.05), grime=grime, vaxis=axis)
+    for ring_, way in ((lo, -axis), (hi, axis)):
+        q = list(ring_)
+        if (q[1] - q[0]).cross(q[2] - q[0]).dot(way) < 0:
+            q.reverse()
+        b.face(q, "plank", tone=tone + 0.1, grime=grime * 0.9, vaxis=a)
+
+
 def wheel(b, c, r):
-    """A spare cart wheel leaning on a wall that runs along z."""
+    """A spare cart wheel leaning on a wall that runs along z: ash felloes, an iron tyre, oak spokes and nave."""
     c = V(c)
-    lean = V((0.16, 1.0, 0.0)).normalized()
-    pts = [c + lean * math.cos(q) * r + V((0, 0, 1)) * math.sin(q) * r for q in (math.tau * i / 12 for i in range(12))]
+    u = V((0.16, 1.0, 0.0)).normalized()  # up the leaning wheel
+    w = V((0, 0, 1))
+    ax = V((u.y, -u.x, 0))  # along the axle
+    n = 30
+
+    def pt(q, rr, d):
+        return c + u * math.cos(q) * rr + w * math.sin(q) * rr + ax * d
+
+    def turned_ring(profile, mat, tone, sides=n, grime=1.0):
+        for i in range(sides):
+            q0, q1 = math.tau * i / sides, math.tau * (i + 1) / sides
+            for (r0, d0), (r1, d1) in zip(profile, profile[1:] + profile[:1]):
+                pts = [pt(q0, r0, d0), pt(q0, r1, d1), pt(q1, r1, d1), pt(q1, r0, d0)]
+                # outward from the middle of the section
+                mr = sum(p[0] for p in profile) / len(profile)
+                md = sum(p[1] for p in profile) / len(profile)
+                q = (q0 + q1) / 2
+                way = pt(q, (r0 + r1) / 2, (d0 + d1) / 2) - pt(q, mr, md)
+                if (pts[1] - pts[0]).cross(pts[2] - pts[0]).dot(way) < 0:
+                    pts.reverse()
+                b.face(pts, mat, tone=tone, grime=grime, vaxis=pts[0] - pts[3] if (pts[0] - pts[3]).length > 0.02 else pts[1] - pts[0])
+
+    r1 = r + 0.028
+    turned_ring([(r - 0.04, -0.022), (r - 0.028, -0.034), (r1, -0.034), (r1, 0.034), (r - 0.028, 0.034), (r - 0.04, 0.022)],
+                "beam", 0.55)
+    turned_ring([(r1 + 0.002, -0.031), (r1 + 0.016, -0.027), (r1 + 0.016, 0.027), (r1 + 0.002, 0.031)], "iron", 0.5)
     for i in range(12):
-        b.cyl(pts[i], pts[(i + 1) % 12], 0.042, sides=5, mat="beam", tone=0.55)
-    for i in range(0, 12, 2):
-        b.cyl(c, pts[i], 0.024, sides=4, mat="plank", caps=(False, False), tone=0.3)
-    ax = V((lean.y, -lean.x, 0))
-    b.cyl(c - ax * 0.07, c + ax * 0.09, 0.09, 0.08, 8, "beam")
+        q = math.tau * (i + 0.5) / 12
+        b.cyl(pt(q, 0.07, 0.01), pt(q, r - 0.02, 0.0), 0.024, 0.018, sides=8, mat="plank", caps=(False, False), tone=0.3)
+    nave = [(-0.13, 0.062), (-0.11, 0.086), (-0.05, 0.102), (0.05, 0.102), (0.11, 0.088), (0.145, 0.064)]
+    for (d0, a), (d1, e) in zip(nave, nave[1:]):
+        b.cyl(c + ax * d0, c + ax * d1, a, e, sides=20, mat="beam", caps=(d0 == nave[0][0], d1 == nave[-1][0]), tone=0.42,
+              side=u, cap_mat="plank")
+    for d, a in ((-0.095, 0.096), (0.095, 0.098)):
+        b.cyl(c + ax * (d - 0.014), c + ax * (d + 0.014), a, a, sides=20, mat="iron", caps=(False, False), side=u, tone=0.45)
+    b.cyl(c + ax * 0.147, c + ax * 0.175, 0.04, 0.036, sides=12, mat="beam", cap_mat="plank", tone=0.2)
 
 
 def heap(b, cx, cz, rx, rz, h, y0=-0.05, mat="straw", square=2.6, grime=1.0, n=10, tone=0.5, wisps=None):
@@ -311,7 +354,7 @@ def cottage_a(b):
     firewood(b, 3.0, 4.3, -1.75, -0.9, 1.45)
     firewood(b, 3.0, 4.1, -0.75, 0.05, 0.75)
     if b.lod == 0:
-        b.cyl((3.75, -0.1, 1.45), (3.75, 0.45, 1.45), 0.24, 0.22, 9, "beam", cap_mat="plank")  # chopping block
+        b.cyl((3.75, -0.1, 1.45), (3.75, 0.45, 1.45), 0.24, 0.22, 22, "beam", cap_mat="plank")  # chopping block
         b.beam((3.72, 0.46, 1.45), (3.5, 0.98, 1.6), 0.045, 0.035, out=(0, 0, 1), mat="plank", back=True)
         b.box((3.66, 0.42, 1.38), (3.82, 0.52, 1.5), "iron", tone=0.6)
     barrel(b, x0 + 0.35, z1 + 0.42)
@@ -340,14 +383,14 @@ def log_wall(b, w, ys, holes, r=0.135, over=0.24, tone=0.45, under_roof=99.0):
             ov = 0.03  # or the log end would come up through the eaves
         for a, c in cut(-ov, w.L + ov, cuts):
             rr = r * b.rng.uniform(0.9, 1.1)
-            b.cyl(w.pt(a, y), w.pt(c, y + b.rng.uniform(-0.012, 0.012)), rr, rr * b.rng.uniform(0.92, 1.06), 10, "beam",
-                  caps=(True, True), segs=max(1, int((c - a) / 2.2)), wobble=0.014, side=w.n,
+            b.cyl(w.pt(a, y), w.pt(c, y + b.rng.uniform(-0.012, 0.012)), rr, rr * b.rng.uniform(0.92, 1.06), 20, "beam",
+                  caps=(True, True), segs=max(1, int((c - a) / (0.9 if b.hewn else 2.2))), wobble=0.014, side=w.n,
                   arc=(-112, 112), tone=(t := tone + b.rng.uniform(-0.15, 0.22)), cap_mat="plank",
                   grime=1.0 if k else 0.8)
             # where a log runs on past the corner it is seen from behind as well
             for s0, s1 in ((a, min(c, 0.34)), (max(a, w.L - 0.34), c)):
                 if s1 - s0 > 0.05 and (s0 < 0 or s1 > w.L):
-                    b.cyl(w.pt(s0, y), w.pt(s1, y), rr * 0.98, rr * 0.98, 10, "beam", caps=(s0 < 0, s1 > w.L), side=w.n,
+                    b.cyl(w.pt(s0, y), w.pt(s1, y), rr * 0.98, rr * 0.98, 20, "beam", caps=(s0 < 0, s1 > w.L), side=w.n,
                           arc=(108, 252), tone=t)
 
 
@@ -447,8 +490,9 @@ def cottage_c(b):
     dfront, bfront = b.wall((x0, z1), (xm, z1)), b.wall((xm, z1), (x1, z1))
     bback, dback = b.wall((x1, z0), (xm, z0)), b.wall((xm, z0), (x0, z0))
     fd = [Door(3.6, 1.0, 1.88)]
-    footing(b, (dfront, left, dback), 0.42, (fd, (), ()))
-    footing(b, (bfront, right, bback), 0.26, ((dict(u=2.3, w=1.35, h=1.9, y0=0.1),), (), ()))
+    footing(b, (dfront, left, dback), 0.42, (fd, (), ()), quoins=((True, False), (True, True), (False, True)))
+    footing(b, (bfront, right, bback), 0.26, ((dict(u=2.3, w=1.35, h=1.9, y0=0.1),), (), ()),
+            quoins=((False, True), (True, True), (True, False)))
     y0 = 0.38
     frame(b, dfront, y0, H, "daub", posts=(0.035, 1.95, 2.9, 4.3, dfront.L - 0.08), wins=[Win(1.05, 0.98), Win(5.2, 0.98)],
           doors=fd, braces=[((0.12, H - 0.17), (0.6, y0 + 0.15)), ((2.8, y0 + 0.15), (2.05, H - 0.17))], mid=0.93)
@@ -618,10 +662,7 @@ def cottage_d(b):
                 h = b.rng.uniform(0.24, 0.32)
                 a, c = (0.46, 0.26) if k % 2 else (0.26, 0.46)
                 sx, sz = (1 if x == x0 else -1), (1 if z == z0 else -1)
-                xa, xb = sorted((x - sx * 0.025, x + sx * a))
-                za, zb = sorted((z - sz * 0.025, z + sz * c))
-                b.box((xa, y, za), (xb, y + h - 0.02, zb), "ashlar", tone=b.tone(0.15, 0.45),
-                      skip=("-y", "+x" if sx > 0 else "-x", "+z" if sz > 0 else "-z"))
+                quoin(b, x, z, sx, sz, a, c, y, h - 0.02, 0.025, b.tone(0.15, 0.45))
                 y += h
                 k += 1
     jetty_joists(b, x0 - 0.04, x1 + 0.04, z1, z1 + j, F)
@@ -698,7 +739,8 @@ def farmhouse(b):
             w.plinth(0.36, 0.07, -0.04, w.L, stones=False)
             continue
         fittings(b, w, wins, doors)
-        w.plinth(0.36, 0.07, 0.0 if i == 6 else -0.04, w.L + 0.04, openings=openings([], doors), stones=i not in (1, 2))
+        w.plinth(0.36, 0.07, 0.0 if i == 6 else -0.04, w.L + 0.04, openings=openings([], doors), stones=i not in (1, 2),
+                 quoins=(i != 0, i != 7))
         w.rail(G + 0.08, -0.05, w.L + 0.05, 0.17, d=0.07, major=True, back=b.lod < 2)
     # upper floor of the long wing
     up = b.wall((bx1, az1), (ax1, az1))
@@ -842,6 +884,18 @@ def painted_band(b, w, u0, u1, y0, y1, n, every=0.9):
     f([p(u1, y0, n), p(u1, y0, 0), p(u1, y1, 0), p(u1, y1, n)], "beam")
 
 
+def quoin(b, x, z, sx, sz, a, c, y, h, proud, tone):
+    """A corner stone at (x, z); sx, sz point from the corner into the building."""
+    xa, xb = sorted((x - sx * proud, x + sx * a))
+    za, zb = sorted((z - sz * proud, z + sz * c))
+    if b.hewn:
+        w = b.wall((xa, zb), (xb, zb))
+        block(b, w, 0.0, xb - xa, y, y + h, za - zb, 0.0, tone)
+    else:
+        b.box((xa, y, za), (xb, y + h, zb), "ashlar", tone=tone,
+              skip=("-y", "+x" if sx > 0 else "-x", "+z" if sz > 0 else "-z"))
+
+
 def quoins(b, x, z, sx, sz, y0, y1):
     if b.lod:
         return
@@ -849,10 +903,7 @@ def quoins(b, x, z, sx, sz, y0, y1):
     while y < y1 - 0.2:
         h = min(b.rng.uniform(0.28, 0.36), y1 - y)
         a, c = (0.56, 0.3) if k % 2 else (0.3, 0.56)
-        xa, xb = sorted((x - sx * 0.03, x + sx * a))
-        za, zb = sorted((z - sz * 0.03, z + sz * c))
-        b.box((xa, y, za), (xb, y + h - 0.018, zb), "ashlar", tone=b.tone(0.14, 0.5),
-              skip=("-y", "+x" if sx > 0 else "-x", "+z" if sz > 0 else "-z"))
+        quoin(b, x, z, sx, sz, a, c, y, h - 0.018, 0.03, b.tone(0.14, 0.5))
         y += h
         k += 1
 
@@ -1421,6 +1472,14 @@ def coop(b):
 KITS = dict(cottage_a=cottage_a, cottage_b=cottage_b, cottage_c=cottage_c, cottage_d=cottage_d, farmhouse=farmhouse, inn=inn,
             barn_a=barn_a, barn_b=barn_b, stable=stable, shed=shed, coop=coop)
 
+def close_up(fn):
+    """These are stood next to: build the nearest level by hand."""
+    def build(b):
+        b.hewn = True
+        fn(b)
+    return build
+
+
 if __name__ == "__main__":
     for name in sys.argv[1:] or KITS:
-        build_kit(name, KITS[name])
+        build_kit(name, close_up(KITS[name]))

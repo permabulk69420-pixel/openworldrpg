@@ -88,7 +88,7 @@ slices/horizontal=4
 slices/vertical={high}
 """
 
-HIGH = {"ground_": 3, "town_": 4, "inside_": 2}  # stacks, four tiles wide and so many high
+HIGH = {"ground_": 3, "town_": 6}  # stacks, four tiles wide and so many high
 
 
 def settings():

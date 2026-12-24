@@ -60,8 +60,6 @@ func room(name_: String) -> void:
         m.shader = load("res://world/shaders/inside.gdshader")
         m.set_shader_parameter("paint", load("res://art/town_paint.webp"))
         m.set_shader_parameter("relief", load("res://art/town_relief.jpg"))
-        m.set_shader_parameter("paint2", load("res://art/inside_paint.webp"))
-        m.set_shader_parameter("relief2", load("res://art/inside_relief.jpg"))
         m.set_shader_parameter("light", picture(kit + "|light", Image.FORMAT_RGBA8))
         m.set_shader_parameter("lean", picture(kit + "|lean", Image.FORMAT_RGB8))
         m.set_shader_parameter("hearth", at(places.fire) + Vector3.UP * .16)

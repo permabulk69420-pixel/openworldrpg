@@ -63,6 +63,7 @@ void fragment() {
 #endif
     float moss = smoothstep(.10, .55, v.g * 1.5 - grey * .55) * .85;
     vec3 c = t.rgb * (.66 + .68 * v.b);
+    if (layer < .5) c *= .80; // limewash in the sun would be nothing but white
     c = mix(c, vec3(.115, .135, .035) * (.45 + 2.2 * grey), moss);
     // Dirt is brown before it is black.
     c *= mix(vec3(.40, .33, .26), vec3(1.), v.r);

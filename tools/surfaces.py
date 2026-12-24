@@ -270,9 +270,13 @@ def stack(rows, folder, out_color, out_normal, alpha, bumps):
         thumbs.append(np.zeros((320, 320, 3), np.uint8))
     cv2.imwrite(str(folder / "sheet.jpg"), np.vstack([np.hstack(thumbs[k : k + 6]) for k in range(0, len(thumbs), 6)])[..., ::-1])
     if "--look" not in sys.argv:
-        cv2.imwrite(out_color, cv2.cvtColor(color, cv2.COLOR_RGBA2BGRA), [cv2.IMWRITE_WEBP_QUALITY, 88])
-        normal = cv2.resize(normal, (wide * bumps, high * bumps), interpolation=cv2.INTER_AREA)
-        cv2.imwrite(out_normal, normal[..., ::-1], [cv2.IMWRITE_JPEG_QUALITY, 87, cv2.IMWRITE_JPEG_SAMPLING_FACTOR, cv2.IMWRITE_JPEG_SAMPLING_FACTOR_444])
+        color, normal = cv2.cvtColor(color, cv2.COLOR_RGBA2BGRA), cv2.resize(normal, (wide * bumps, high * bumps), interpolation=cv2.INTER_AREA)[..., ::-1]
+        if out_color == "art/town_paint.webp" and Path(out_color).exists():
+            # What tools/inside.py put under them stays.
+            color = np.vstack([color, cv2.imread(out_color, cv2.IMREAD_UNCHANGED)[high * SIZE :]])
+            normal = np.vstack([normal, cv2.imread(out_normal)[high * bumps :]])
+        cv2.imwrite(out_color, color, [cv2.IMWRITE_WEBP_QUALITY, 90])
+        cv2.imwrite(out_normal, normal, [cv2.IMWRITE_JPEG_QUALITY, 87, cv2.IMWRITE_JPEG_SAMPLING_FACTOR, cv2.IMWRITE_JPEG_SAMPLING_FACTOR_444])
 
 
 if __name__ == "__main__":

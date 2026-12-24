@@ -9,9 +9,10 @@ from pathlib import Path
 
 import numpy as np
 
-from native import texels
+from native import calm, texels
 
-LAYERS = ("lime", "daub", "beam", "boards", "rubble", "ashlar", "thatch", "shingle", "tile", "straw", "plank", "iron", "linen", "painted", "leather", "coal")
+LAYERS = ("lime", "daub", "beam", "boards", "rubble", "ashlar", "thatch", "shingle", "tile", "straw", "plank", "iron", "linen", "painted", "leather", "coal",
+          "floor", "smoke", "wool", "pot", "pewter", "food", "wax", "flag")
 CACHE = Path("tools/cache/unwrap")
 
 
@@ -93,8 +94,9 @@ def join(items):
     return dict(pos=p, normal=n, uv=uv, color=color, flat=flat, index=index), (w, h)
 
 
-def bake(light, mesh, size, sun, samples, off, glow=None):
-    """How much sun and sky reaches each texel of a joined mesh, measured `off` metres from its surface. `glow` adds firelight."""
+def bake(light, mesh, size, sun, samples, off, glow=None, soft=0):
+    """How much sun and sky reaches each texel of a joined mesh, measured `off` metres from its surface. `glow` adds firelight.
+    `soft` is how far the grain is smoothed out."""
     w, h = size
     i = mesh["index"].ravel()
     used, at, up = texels(mesh["flat"][i], mesh["pos"][i], mesh["normal"][i], w, h)
@@ -105,12 +107,16 @@ def bake(light, mesh, size, sun, samples, off, glow=None):
     lit = np.zeros(len(p), np.float32)
     k = toward > -0.12
     lit[k] = light.sun(q[k], sun, samples[0], 0.006, 0.0)
+    # Where the sun only grazes a wall, the wall's own bumps shade it.
+    lit *= np.clip((toward + 0.02) / 0.2, 0, 1)
     sky = light.facing(q, n, samples[1])
-    out = np.zeros((h, w, 2 if glow is None else 3), np.uint8)
-    out[used, :2] = np.c_[lit, 0.10 + 0.90 * sky] * 255 + 0.5
+    out = np.zeros((h, w, 2 if glow is None else 3), np.float32)
+    out[used, :2] = np.c_[lit, 0.10 + 0.90 * sky]
     if glow is not None:
-        out[used, 2] = glow(p + n * 0.004, n) * 255 + 0.5
-    return out
+        out[used, 2] = glow(p + n * 0.004, n)
+    if soft:
+        out = calm(out, used, at, up, soft, 2)
+    return (out.clip(0, 1) * 255 + 0.5).astype(np.uint8)
 
 
 def tangents(pos, normal, uv, index):

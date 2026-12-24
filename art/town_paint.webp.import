@@ -2,7 +2,7 @@
 
 importer="2d_array_texture"
 type="CompressedTexture2DArray"
-uid="uid://bggfrc48p67od"
+uid="uid://pr8wfrlgqpdi"
 path.s3tc="res://.godot/imported/town_paint.webp-5e0abcc0eb1375a313ed1c7b3e28c8fb.s3tc.ctexarray"
 path.etc2="res://.godot/imported/town_paint.webp-5e0abcc0eb1375a313ed1c7b3e28c8fb.etc2.ctexarray"
 metadata={
@@ -27,4 +27,4 @@ compress/channel_pack=0
 mipmaps/generate=true
 mipmaps/limit=-1
 slices/horizontal=4
-slices/vertical=4
+slices/vertical=6
