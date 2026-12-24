@@ -2,11 +2,12 @@ shader_type spatial;
 render_mode unshaded, fog_disabled;
 // Rooms, cut from the same stack of materials as the town. The light of
 // windows and candles is baked in colour, with the way most of it comes from in a second map. The hearth's is on its
-// own (alpha), because it flickers.
+// own (alpha), because it flickers. `dark` is the same with nothing but the night in the windows.
 #include "light.gdshaderinc"
 uniform sampler2DArray paint : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray relief : filter_linear_mipmap, repeat_enable;
 uniform sampler2D light : filter_linear, repeat_disable;
+uniform sampler2D dark : filter_linear, repeat_disable;
 uniform sampler2D lean : filter_linear, repeat_disable;
 uniform vec3 hearth = vec3(0.); // where the fire is
 uniform vec3 day = vec3(1.4, 1.65, 1.9); // what a window pane looks like
@@ -36,7 +37,7 @@ void fragment() {
     vec4 v = COLOR;
     vec3 face = normalize(up);
     vec3 n = normalize(normalize(along) * b.x + normalize(across) * b.y + face * sqrt(max(.05, 1. - dot(b, b))));
-    vec4 l = texture(light, UV2);
+    vec4 l = mix(texture(light, UV2), texture(dark, UV2), lamps_now);
     l *= l;
     vec3 way = texture(lean, UV2).xyz * 2. - 1.;
     vec3 c = t.rgb * (.66 + .68 * v.b);
@@ -59,6 +60,7 @@ void fragment() {
     vec3 shine = l.rgb * 4. * pow(max(0., dot(r, way / max(big, .05))), 18.) * big * 2.2 + fire * pow(max(0., dot(r, to)), 24.) * 1.6 + (l.rgb * 4. + fire) * .22;
     c += shine * f * smooth_ * 2.;
     // Window panes.
-    c = mix(c, day * (.55 + .55 * dot(t.rgb, vec3(.33))), step(.5, v.a));
+    vec3 pane = day * (.55 + .55 * dot(t.rgb, vec3(.33))) * (1. - lamps_now) + (vec3(.010, .015, .028) + c * .3) * lamps_now;
+    c = mix(c, pane, step(.5, v.a));
     ALBEDO = seen(c);
 }

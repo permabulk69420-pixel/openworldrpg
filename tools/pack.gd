@@ -166,9 +166,10 @@ func repeated() -> void:
         m.set_shader_parameter("paint", load("res://art/town_paint.webp"))
         if level == 0:
             m.set_shader_parameter("relief", load("res://art/town_relief.jpg"))
-        var even := Image.create(1, 1, false, Image.FORMAT_RG8)
-        even.fill(Color(.55, .62, 0))
-        m.set_shader_parameter("light", ImageTexture.create_from_image(even))
+        for map: Array in [["light", Color(.75, .75, .55, .62)], ["light2", Color(.5, .4, 0, 0)]]:
+            var even := Image.create(1, 1, false, Image.FORMAT_RGBA8)
+            even.fill(map[1])
+            m.set_shader_parameter(map[0], ImageTexture.create_from_image(even))
         mesh.surface_set_material(0, m)
         ResourceSaver.save(mesh, "res://world/kits/wheel_LOD%d.res" % level, ResourceSaver.FLAG_COMPRESS)
     for level in 2:
@@ -270,17 +271,17 @@ func box_of(x: float, z: float, size: float, buffer: PackedFloat32Array, mesh: M
         high = maxf(high, buffer[i] + top * Vector3(buffer[i - 6], buffer[i - 2], buffer[i + 2]).length())
     return AABB(Vector3(x, low - .4, z), Vector3(size, high - low + .8, size))
 
-func ground(light: Texture2D, kinds: Array) -> ShaderMaterial:
+func ground(kinds: Array) -> ShaderMaterial:
     var m := ShaderMaterial.new()
     var more := arrays.has("layers2")
     m.shader = shaders.ground_town if more else shaders.ground
     m.set_shader_parameter("paint", load("res://art/ground_paint.webp"))
     m.set_shader_parameter("relief", load("res://art/ground_relief.jpg"))
-    m.set_shader_parameter("light", light)
+    m.set_shader_parameter("light", lightmap("light"))
+    m.set_shader_parameter("light2", lightmap("light2"))
     m.set_shader_parameter("layers", picture("layers", Image.FORMAT_RGBA8))
     if more:
         m.set_shader_parameter("more", picture("layers2", Image.FORMAT_RGBA8))
-        m.set_shader_parameter("sky", load("res://world/far/sky.png"))
     var list := PackedInt32Array()
     for i in 9 if more else 5:
         list.append(int(kinds[i]) if i < kinds.size() else 0)
@@ -297,7 +298,8 @@ func built(parent: Node, label: String, key: String, box: AABB, flat: bool) -> M
     m.set_shader_parameter("paint", load("res://art/town_paint.webp"))
     if not flat:
         m.set_shader_parameter("relief", load("res://art/town_relief.jpg"))
-    m.set_shader_parameter("light", picture(key + "light", Image.FORMAT_RG8))
+    m.set_shader_parameter("light", lightmap(key + "light"))
+    m.set_shader_parameter("light2", lightmap(key + "light2"))
     var node := show(parent, label, surface(key), m)
     # The same middle at every level of detail, whatever sticks out.
     var real := node.mesh.get_aabb()
@@ -305,11 +307,17 @@ func built(parent: Node, label: String, key: String, box: AABB, flat: bool) -> M
         node.custom_aabb = AABB(Vector3(box.position.x - 8., real.position.y, box.position.z - 8.), Vector3(box.size.x + 16., real.size.y, box.size.z + 16.))
     return node
 
+func image(key: String, format: Image.Format) -> Image:
+    return Image.create_from_data(int(arrays[key][3]), int(arrays[key][2]), false, format, bytes(key))
+
 func picture(key: String, format: Image.Format) -> ImageTexture:
-    # Where a fire is near, its light is in the blue.
-    if format == Image.FORMAT_RG8 and arrays[key].size() > 4 and int(arrays[key][4]) == 3:
-        format = Image.FORMAT_RGB8
-    return ImageTexture.create_from_image(Image.create_from_data(int(arrays[key][3]), int(arrays[key][2]), false, format, bytes(key)))
+    return ImageTexture.create_from_image(image(key, format))
+
+## Four kinds of light in one map, packed the way the headset reads it: a quarter of the size.
+func lightmap(key: String) -> ImageTexture:
+    var map := image(key, Image.FORMAT_RGBA8)
+    map.compress(Image.COMPRESS_ASTC, Image.COMPRESS_SOURCE_GENERIC, Image.ASTC_FORMAT_4x4)
+    return ImageTexture.create_from_image(map)
 
 ## Things in 16 m squares, merged into bigger squares for the levels seen from further off.
 func levels(root: Node, group: String, kit: String, squares: Dictionary, steps: Array, top: int) -> void:
@@ -350,15 +358,22 @@ func near(x: int, z: int) -> void:
     var root := Node3D.new()
     root.name = "near_%d_%d" % [x, z]
     root.position = Vector3(x, 0, z) * info.chunk
-    var light := picture("light", Image.FORMAT_RG8)
-    show(root, "Land", surface(""), ground(light, d.kinds))
+    show(root, "Land", surface(""), ground(d.kinds))
     for i in 2:
         for j in 2:
             built(root, "Town_%d_%d" % [i, j], "town|%d|%d|" % [i, j], AABB(Vector3(i * 32., 0, j * 32.), Vector3(32, 1, 32)), false)
-    # What the player's own hands are lit by.
-    var small: Image = light.get_image().duplicate()
-    small.resize(64, 64, Image.INTERPOLATE_BILINEAR)
-    root.set_meta("light", small.get_data())
+    # What people, beasts and the player's own hands are lit by: both maps, eight bytes a spot.
+    var small: Array[PackedByteArray] = []
+    for key: String in ["light", "light2"]:
+        var map := image(key, Image.FORMAT_RGBA8)
+        while map.get_width() > 64:
+            map.shrink_x2()
+        small.append(map.get_data())
+    var spots := PackedByteArray()
+    for i in 64 * 64:
+        spots.append_array(small[0].slice(i * 4, i * 4 + 4))
+        spots.append_array(small[1].slice(i * 4, i * 4 + 4))
+    root.set_meta("light", spots)
     var body: StaticBody3D = add(root, StaticBody3D.new(), "Body")
     var hills := CollisionShape3D.new()
     var map := HeightMapShape3D.new()
@@ -411,6 +426,7 @@ func land_paint() -> ShaderMaterial:
         m.shader = shaders.land
         m.set_shader_parameter("picture", load("res://world/far/land.png"))
         m.set_shader_parameter("light", load("res://world/far/light.png"))
+        m.set_shader_parameter("light2", load("res://world/far/light2.png"))
         m.set_shader_parameter("region", region)
         m.set_shader_parameter("paint", load("res://art/ground_paint.webp"))
         ResourceSaver.save(m, path)
@@ -465,6 +481,8 @@ func swarm(root: Node, label: String, shader: String, mesh: Mesh, at: Array, cus
 func alive(root: Node) -> void:
     var tower := Vector3(info.tower[0], info.tower[1], info.tower[2])
     var heard := [["bell", tower], ["daw", tower + Vector3(6, 4, 9)], ["daw", tower + Vector3(-12, 3, -4)]]
+    for owl: Vector3 in [Vector3(-62, 9, 214), Vector3(-158, 6, 322), Vector3(118, 6, 246), Vector3(-14, 4, 588), Vector3(-10, 14, 20)]:
+        heard.append(["owl", owl])
     for v: Array in info.voices:
         heard.append([v[0], Vector3(v[1], v[2], v[3])])
     root.set_meta("voices", heard)
@@ -491,7 +509,7 @@ func alive(root: Node) -> void:
     root.set_meta("targets", info.targets.map(stands))
     root.set_meta("ring", Vector4(info.ring[0], info.ring[1], info.ring[2], info.ring[3]))
     root.set_meta("dummies", info.dummies.map(func(d: Array): return Vector3(d[0], d[1], d[2])))
-    root.set_meta("sun", Vector3(info.sun[0], info.sun[1], info.sun[2]))
+    root.set_meta("suns", PackedFloat32Array(info.suns))
     var luck := RandomNumberGenerator.new()
     luck.seed = 6
     var quad := QuadMesh.new()
@@ -554,12 +572,15 @@ func far() -> void:
                     box.size.y += 27.
                     many(tile, group.capitalize(), card, b, box).material_override = far_paint(group)
     var colors := PackedColorArray()
-    for s in floats("hills|sun"):
-        colors.append(Color(s, s, s))
+    var last := PackedVector2Array()
+    var lit := floats("hills|sun")
+    for i in range(0, lit.size(), 5):
+        colors.append(Color(lit[i], lit[i + 1], lit[i + 2], lit[i + 3]))
+        last.append(Vector2(lit[i + 4], 0.))
     var paint := ShaderMaterial.new()
     paint.shader = shaders.hills
     paint.set_shader_parameter("paint", load("res://art/ground_paint.webp"))
-    show(root, "Hills", surface("hills|", {Mesh.ARRAY_COLOR: colors}), paint)
+    show(root, "Hills", surface("hills|", {Mesh.ARRAY_COLOR: colors, Mesh.ARRAY_TEX_UV: last}), paint)
     var woods: Node3D = add(root, Node3D.new(), "Woods")
     for key: String in arrays:
         if key.begins_with("hilltrees|"):
@@ -575,7 +596,7 @@ func far() -> void:
     paint.shader = shaders.water
     paint.set_shader_parameter("ripple", load("res://art/ripple.png"))
     paint.set_shader_parameter("light", load("res://world/far/light.png"))
-    paint.set_shader_parameter("sky", load("res://world/far/sky.png"))
+    paint.set_shader_parameter("light2", load("res://world/far/light2.png"))
     paint.set_shader_parameter("region", region)
     show(root, "Stream", surface("water|", {Mesh.ARRAY_COLOR: colors}), paint)
     colors = PackedColorArray()

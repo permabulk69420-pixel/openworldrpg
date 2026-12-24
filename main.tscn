@@ -5,7 +5,7 @@
 [ext_resource type="Script" path="res://player/hands.gd" id="3"]
 [ext_resource type="Script" path="res://player/performance.gd" id="4"]
 [ext_resource type="Shader" path="res://world/shaders/sky.gdshader" id="5"]
-[ext_resource type="Texture2D" path="res://world/far/sky.png" id="6"]
+[ext_resource type="Texture2D" path="res://world/sky/moon.png" id="6"]
 
 [ext_resource type="AudioStream" path="res://world/sound/forest.ogg" id="7"]
 [ext_resource type="AudioStream" path="res://world/sound/brook.ogg" id="8"]
@@ -19,10 +19,12 @@
 [ext_resource type="Script" path="res://animals/wild.gd" id="15"]
 [ext_resource type="Script" path="res://things/things.gd" id="16"]
 [ext_resource type="Script" path="res://book/book.gd" id="17"]
+[ext_resource type="Script" path="res://world/day.gd" id="18"]
+[ext_resource type="AudioStream" path="res://world/sound/night.ogg" id="19"]
 
 [sub_resource type="ShaderMaterial" id="SkyPaint"]
 shader = ExtResource("5")
-shader_parameter/picture = ExtResource("6")
+shader_parameter/moon = ExtResource("6")
 
 [sub_resource type="Sky" id="Sky"]
 sky_material = SubResource("SkyPaint")
@@ -67,6 +69,19 @@ process_mode = 3
 stream = ExtResource("7")
 volume_db = -14.0
 autoplay = true
+
+[node name="Night" type="AudioStreamPlayer" parent="."]
+process_mode = 3
+stream = ExtResource("19")
+volume_db = -60.0
+autoplay = true
+
+[node name="Day" type="Node3D" parent="." node_paths=PackedStringArray("world", "head", "forest", "night")]
+script = ExtResource("18")
+world = NodePath("../World")
+head = NodePath("../Player/Origin/Head")
+forest = NodePath("../Forest")
+night = NodePath("../Night")
 
 [node name="Player" type="CharacterBody3D" parent="."]
 collision_layer = 2
@@ -138,7 +153,7 @@ head = NodePath("../Player/Origin/Head")
 carry = NodePath("../Carry")
 combat = NodePath("../Combat")
 
-[node name="Doors" type="Node3D" parent="." node_paths=PackedStringArray("world", "people", "player", "head", "hands", "carry", "combat", "forest")]
+[node name="Doors" type="Node3D" parent="." node_paths=PackedStringArray("world", "people", "player", "head", "hands", "carry", "combat")]
 script = ExtResource("14")
 world = NodePath("../World")
 people = NodePath("../People")
@@ -147,7 +162,6 @@ head = NodePath("../Player/Origin/Head")
 hands = NodePath("../Player/Origin/Hands")
 carry = NodePath("../Carry")
 combat = NodePath("../Combat")
-forest = NodePath("../Forest")
 
 [node name="Wild" type="Node3D" parent="World" node_paths=PackedStringArray("world", "head")]
 script = ExtResource("15")

@@ -17,7 +17,17 @@ CX, CZ = (-4, 4), (-4, 10)
 X0, X1, Z0, Z1 = CX[0] * CHUNK, CX[1] * CHUNK, CZ[0] * CHUNK, CZ[1] * CHUNK
 FAR = 3072
 GLADE = (-13.0, 38.0)  # a clearing by the stream, with a view north up the valley
-SUN = (-0.78, 0.60, -0.05)  # the way to it: low in the west, so that town and mountain are both lit from the side
+
+
+def sun_at(angle):
+    """The way to the sun (or the moon) on its path, in degrees: 0 rises in the east, 90 stands in the south, 180 sets in the west."""
+    c, s = np.cos(np.radians(angle)), np.sin(np.radians(angle))
+    way = np.array([c, 0.87 * s, 0.5 * s**4])
+    return way / np.linalg.norm(way)
+
+
+# Where on it the shadows are baked. The game slides from one to the next: world/day.gd
+SUNS = (42.0, 90.0, 138.0, 19.5, 160.5)
 START = (-47.0, 239.5)  # where the path leaves the forest, looking south over the town
 
 

@@ -2,21 +2,23 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dkxk4cam48jk8"
-path="res://.godot/imported/sky.png-c31618e899cb1eab7c2719b12664b3b6.ctex"
+uid="uid://by8s0liaw3ohy"
+path.bptc="res://.godot/imported/dawn.webp-fcce790c756bba0c54eadfefc8503305.bptc.ctex"
+path.astc="res://.godot/imported/dawn.webp-fcce790c756bba0c54eadfefc8503305.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
-source_file="res://world/far/sky.png"
-dest_files=["res://.godot/imported/sky.png-c31618e899cb1eab7c2719b12664b3b6.ctex"]
+source_file="res://world/sky/dawn.webp"
+dest_files=["res://.godot/imported/dawn.webp-fcce790c756bba0c54eadfefc8503305.bptc.ctex", "res://.godot/imported/dawn.webp-fcce790c756bba0c54eadfefc8503305.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
@@ -31,7 +33,7 @@ process/channel_remap/red=0
 process/channel_remap/green=1
 process/channel_remap/blue=2
 process/channel_remap/alpha=3
-process/fix_alpha_border=true
+process/fix_alpha_border=false
 process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false

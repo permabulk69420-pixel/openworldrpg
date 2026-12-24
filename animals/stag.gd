@@ -137,9 +137,9 @@ func _process(delta: float) -> void:
     next_light -= delta
     if next_light < 0.:
         next_light = .2
-        var light: Vector2 = world.light_at(global_position + Vector3.UP)
-        coat.set_shader_parameter("shade", Vector2(light.x, maxf(light.y, .40)))
-        (shadow.material_override as ShaderMaterial).set_shader_parameter("sun", light.x)
+        var light: Vector3 = world.light_at(global_position + Vector3.UP)
+        coat.set_shader_parameter("shade", Vector3(light.x, maxf(light.y, .40), light.z))
+        (shadow.material_override as ShaderMaterial).set_shader_parameter("sun", light.x * world.glare)
 
 func _mind(delta: float) -> void:
     left -= delta

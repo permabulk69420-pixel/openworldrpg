@@ -1,6 +1,6 @@
 // Houses, fences, carts: all cut from one stack of materials. U holds which layer: layer * 64 + u. Vertex colours are
 // how clean it is, moss, tone and glow. Joined meshes carry baked light in a map of their own. Instances (MANY) carry the sun at
-// their four corners and the sky in the first colour.
+// their four corners (and lamps) and the sky in the first colour.
 #include "light.gdshaderinc"
 uniform sampler2DArray paint : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 #ifndef FLAT
@@ -8,9 +8,10 @@ uniform sampler2DArray relief : filter_linear_mipmap, repeat_enable;
 #endif
 #ifdef MANY
 uniform vec2 span = vec2(1.);
-varying vec2 shade;
+varying vec3 shade;
 #else
 uniform sampler2D light : filter_linear, repeat_disable;
+uniform sampler2D light2 : filter_linear, repeat_disable;
 #endif
 varying flat float layer;
 varying vec3 up;
@@ -36,7 +37,9 @@ void vertex() {
 #endif
 #ifdef MANY
     vec2 k = clamp(VERTEX.xz / span * .5 + .5, 0., 1.);
-    shade = vec2(mix(mix(INSTANCE_CUSTOM.x, INSTANCE_CUSTOM.y, k.x), mix(INSTANCE_CUSTOM.z, INSTANCE_CUSTOM.w, k.x), k.y), 1.);
+    vec4 sun = suns_of(INSTANCE_CUSTOM);
+    vec4 glow = lamps_of(INSTANCE_CUSTOM);
+    shade = vec3(mix(mix(sun.x, sun.y, k.x), mix(sun.z, sun.w, k.x), k.y), 1., mix(mix(glow.x, glow.y, k.x), mix(glow.z, glow.w, k.x), k.y));
 #endif
     mist = air(p, MAIN_CAM_INV_VIEW_MATRIX[3].xyz);
 }
@@ -51,11 +54,16 @@ void fragment() {
     vec3 n = normalize(normalize(along) * b.x + normalize(across) * b.y + normalize(up) * sqrt(max(.05, 1. - dot(b, b))));
 #endif
 #ifdef MANY
-    vec3 s = vec3(shade.x, v.r, 0.);
+    vec4 s = vec4(shade.x, v.r, 0., shade.z); // sun, sky, fire, lamps
 #else
-    vec3 s = texture(light, UV2).rgb;
-    s.y = .055 + .945 * s.y; // some light comes off the ground and the walls opposite
+    vec4 s = texture(light, UV2);
+    vec4 z = texture(light2, UV2);
+    s = vec4(sun_in(s, z), .055 + .945 * s.a, z.ba); // some light comes off the ground and the walls opposite
 #endif
+    // A lit window is only that when it is dark out. By day it is like any other.
+    float pane = v.a * step(12.5, layer) * step(layer, 13.5) * step(fract(UV.y), .25);
+    t.rgb = mix(t.rgb, vec3(.20, .19, .13) * dot(t.rgb, vec3(.8)), pane * (1. - lamps_now));
+    v.a *= mix(1., lamps_now, step(.001, pane));
     float grey = dot(t.rgb, vec3(.3, .55, .15));
     // Moss takes the light parts last.
 #ifdef FLAT
@@ -67,7 +75,7 @@ void fragment() {
     c = mix(c, vec3(.115, .135, .035) * (.45 + 2.2 * grey), moss);
     // Dirt is brown before it is black.
     c *= mix(vec3(.40, .33, .26), vec3(1.), v.r);
-    c *= lit(n, s.x, s.y, 0.) + FIRE * s.b * s.b * fire_now;
+    c *= lit(n, s.x, s.y, 0.) + FIRE * s.z * s.z * fire_now + by_lamps(n, s.w);
 #ifndef FLAT
     // A little sky on what is smooth: glass, iron, wet wood.
     vec3 look = normalize(at - eye);

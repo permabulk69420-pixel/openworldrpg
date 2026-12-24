@@ -92,7 +92,7 @@ HIGH = {"ground_": 3, "town_": 6}  # stacks, four tiles wide and so many high
 
 
 def settings():
-    for f in [*Path("art").glob("*.png"), *Path("art").glob("*.jpg"), *Path("art").glob("*.webp"), *Path("people").glob("*.jpg"), *Path("people").glob("*.png"), *Path("animals").glob("*.*g"), *Path("world/far").glob("*.png"), *Path("things").glob("*.jpg"), *Path("book").glob("*.jpg"), *Path("book").glob("*.webp")]:
+    for f in [*Path("art").glob("*.png"), *Path("art").glob("*.jpg"), *Path("art").glob("*.webp"), *Path("people").glob("*.jpg"), *Path("people").glob("*.png"), *Path("animals").glob("*.*g"), *Path("world/far").glob("*.png"), *Path("world/sky").glob("*.*[gp]"), *Path("things").glob("*.jpg"), *Path("book").glob("*.jpg"), *Path("book").glob("*.webp")]:
         i = f.with_name(f.name + ".import")
         if f.stem == "painted":
             continue
@@ -100,8 +100,8 @@ def settings():
             want = STACK.format(path=f, high=HIGH[f.stem.split("_")[0] + "_"])
         else:
             raw = f.parent.name == "far" or f.stem == "ripple"
-            page = f.suffix == ".webp"  # the book's: seen at one size only, and full of thin ink
-            want = FLAT.format(path=f, mode=0 if raw else 2, fine="true" if f.parent.name == "book" else "false", mips="false" if f.stem == "sky" or page else "true", border="false" if page else "false" if f.stem.startswith("far_") else "true")
+            page = f.suffix == ".webp"  # the book's, full of thin ink, and the skies: seen at one size only
+            want = FLAT.format(path=f, mode=0 if raw else 2, fine="true" if f.parent.name in ("book", "sky") else "false", mips="false" if page else "true", border="false" if page or f.parent.name == "far" or f.stem.startswith("far_") else "true")
         head = "\n".join(want.split("[params]")[1].split("\n")[1:-1])
         if not i.exists() or any(line and line not in i.read_text() for line in head.split("\n")):
             i.write_text(want)

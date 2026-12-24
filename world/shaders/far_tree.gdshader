@@ -30,7 +30,7 @@ void vertex() {
     vec3 p = at + (side * card.x + vec3(0., card.y, 0.)) * size * tall;
     float col = mod(view + 16., 8.);
     UV = vec2((col + clamp(UV.x, .01, .99)) / 8., (row + clamp(UV.y, .004, .996)) / rows);
-    sun = INSTANCE_CUSTOM;
+    sun = suns_of(INSTANCE_CUSTOM);
     shade = vec3(card.y, COLOR.a, .82 + .36 * fract(COLOR.b * 7.31));
     mist = air(p, eye);
     VERTEX = p;

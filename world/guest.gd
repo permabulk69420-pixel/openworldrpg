@@ -15,6 +15,9 @@ func setup(name_: String, world_: Node3D, player_: Node3D) -> void:
 func settle(_floor := 0.) -> bool:
     return true
 
+func turned_in() -> bool:
+    return false
+
 func act(delta: float) -> void:
     if clips.current_animation == "doze":
         look.near = 0.

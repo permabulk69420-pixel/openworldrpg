@@ -1,4 +1,4 @@
-// What trees, rocks and plants share. INSTANCE_CUSTOM holds the sun at four places: up the
+// What trees, rocks and plants share. INSTANCE_CUSTOM holds the sun and lamps at four places: up the
 // height of a tree (tall > 0), or at the four corners of a rock. COLOR is its own occlusion, sway, phase,
 // and the sky that reaches its foot.
 uniform float tall = 0.;

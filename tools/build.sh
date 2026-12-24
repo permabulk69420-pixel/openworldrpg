@@ -9,7 +9,8 @@ cd "$(dirname "$0")/.."
 : "${EMBREE:?Set EMBREE to an Embree 4 folder with include and lib}"
 mkdir -p tools/cache
 g++ -std=c++17 -O3 -march=native -ffast-math -fopenmp -fPIC -shared tools/native.cpp -I"$EMBREE/include" -L"$EMBREE/lib" -lembree4 -Wl,-rpath,"$EMBREE/lib" -o tools/cache/native.so
-[ -f world/far/sky.png ] || python3 tools/sky.py
+[ -f world/sky/noon.webp ] || python3 tools/sky.py
+[ -f world/sky/stars.json ] || python3 tools/stars.py
 [ -f world/sound/brook.ogg ] || python3 tools/sounds.py
 [ -f world/sound/bell.wav ] || python3 tools/voices.py
 [ -f art/painted.png ] || python3 tools/painted.py

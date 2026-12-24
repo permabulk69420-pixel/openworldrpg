@@ -90,8 +90,8 @@ func _process(delta: float) -> void:
             _follow(t, delta)
         elif t.body.time > 1. and t.body.linear_velocity.length() < .05 or t.body.global_position.distance_to(head.global_position) > 60.:
             t.body.freeze = true # it has come to rest, or the ground under it is about to go
-        var light: Vector2 = world.light_at(t.node.global_position)
-        t.paint.set_shader_parameter("shade", light if light.y > 0. else Vector2.ONE)
+        var light: Vector3 = world.light_at(t.node.global_position)
+        t.paint.set_shader_parameter("shade", light if light.y > 0. else Vector3(1., 1., 0.))
 
 func _follow(t: Thing, delta: float) -> void:
     var i := t.hand

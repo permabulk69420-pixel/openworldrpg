@@ -3,6 +3,8 @@ extends Node3D
 
 const Person := preload("person.gd")
 
+const HOURS := {"smith": Vector2(6.7, 20.2), "farmer": Vector2(5.9, 20.4), "maid": Vector2(6.2, 20.8), "swordmaster": Vector2(7., 21.)}
+
 @export var world: Node3D
 @export var head: Node3D
 
@@ -18,6 +20,7 @@ func _ready() -> void:
         p.position = at[0]
         p.rotation.y = at[1]
         p.set_meta("floor", at[2])
+        p.hours = HOURS.get(kind, p.hours)
         if at.size() > 3:
             p.set_meta("way", at[3])
         p.setup(kind, world, head)

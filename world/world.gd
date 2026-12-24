@@ -25,11 +25,18 @@ var chunks: Dictionary[Vector2i, Chunk] = {}
 var far: Node3D
 var size := 64.
 var waiting := {} # path -> [chunk, is it near]
-var here := Vector2(1., 1.)
+var here := Vector3(1., 1., 0.)
 var stream: PackedVector3Array
-var sun_way := Vector3.UP
+var sun_way := Vector3.UP # day.gd sets this and the next two
+var suns := Vector3(0, 0, 1) # how much each of the baked suns counts now
+var lows := Vector2.ZERO
+var glare := 1. # how strong its shadows are, 0 to 1
+var night := 0.
+var hour := 12.
+var forge: Node3D # its fire
 var indoors: Node3D # the room the player is in, if he is in one
 @onready var brook: AudioStreamPlayer3D = $Brook
+@onready var voices: Node3D = $Voices
 
 func _ready() -> void:
     far = load("res://world/far/far.scn").instantiate()
@@ -37,10 +44,9 @@ func _ready() -> void:
     add_child(far)
     size = far.get_meta("chunk")
     stream = far.get_meta("stream")
-    sun_way = far.get_meta("sun")
-    $Voices.start(far.get_meta("voices"))
+    voices.start(far.get_meta("voices"))
     if far.has_meta("forge"):
-        var forge := preload("fire.gd").new()
+        forge = preload("fire.gd").new()
         forge.transform = far.get_meta("forge")
         add_child(forge)
     var region: Rect2i = far.get_meta("region")
@@ -140,6 +146,20 @@ func _wake(scene: Node) -> void:
         if many and many.instance_count > 0 and many.use_custom_data:
             many.set_instance_custom_data(0, many.get_instance_custom_data(0))
 
+## Show the world again after it was hidden. The engine then forgets which pieces wait for which, and leaves holes in the
+## ground where one of them should have given way: they have to be told once more, when all of them are there.
+func come_back() -> void:
+    visible = true
+    var ups: Array[NodePath] = []
+    var nodes := find_children("*", "GeometryInstance3D", true, false).filter(func(node: GeometryInstance3D): return node.visibility_parent)
+    for node: GeometryInstance3D in nodes:
+        ups.append(node.visibility_parent)
+        node.visibility_parent = NodePath()
+    await RenderingServer.frame_post_draw
+    for i in nodes.size():
+        if is_instance_valid(nodes[i]) and nodes[i].has_node(ups[i]):
+            nodes[i].visibility_parent = ups[i]
+
 ## Tell each version of a chunk when to give way, which depends on what is loaded.
 func _link(c: Chunk) -> void:
     if c.mid:
@@ -168,13 +188,13 @@ func _link(c: Chunk) -> void:
             if up:
                 node.visibility_parent = node.get_path_to(up)
 
-## What sun and sky reaches the player, for the hands.
+## What sun, sky and lamplight reaches the player, for the hands.
 func _shade(delta: float) -> void:
     here = here.lerp(light_at(player.global_position, here), 1. - exp(-delta * 5.))
     RenderingServer.global_shader_parameter_set(&"shade_here", here)
 
-## How much sun and sky reaches the ground at a place, or `otherwise` if it is not loaded.
-func light_at(p: Vector3, otherwise := Vector2.ONE) -> Vector2:
+## How much sun, sky and lamplight reaches the ground at a place, or `otherwise` if it is not loaded.
+func light_at(p: Vector3, otherwise := Vector3(1., 1., 0.)) -> Vector3:
     if indoors:
         return indoors.light_at(p, otherwise)
     var c: Chunk = chunks.get(Vector2i(floori(p.x / size), floori(p.z / size)))
@@ -183,7 +203,9 @@ func light_at(p: Vector3, otherwise := Vector2.ONE) -> Vector2:
     var map: PackedByteArray = c.near.get_meta("light")
     var i := clampi(int((p.x / size - c.at.x) * 64.), 0, 63)
     var j := clampi(int((p.z / size - c.at.y) * 64.), 0, 63)
-    return Vector2(map[(j * 64 + i) * 2], map[(j * 64 + i) * 2 + 1]) / 255.
+    var k := (j * 64 + i) * 8
+    var sun := map[k] * suns.x + map[k + 1] * suns.y + map[k + 2] * suns.z + map[k + 4] * lows.x + map[k + 5] * lows.y
+    return Vector3(sun, map[k + 3], map[k + 7]) / 255.
 
 ## The height of the land at a place, or NAN if it is not loaded.
 func height_at(x: float, z: float) -> float:

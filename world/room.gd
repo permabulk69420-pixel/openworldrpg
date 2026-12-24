@@ -6,16 +6,19 @@ const Fire := preload("fire.gd")
 const Person := preload("res://people/person.gd")
 
 var sun_way := Vector3(.01, 1., 0.) # the fire takes the sun's place
+var night := 0. # how far the day has gone from the windows
 var far: Node3D = self
 var places: Dictionary
 var air: PackedFloat32Array
+var air_night: PackedFloat32Array
+var seats: Array[Node3D] = []
+var lit := -1. # what `night` was when the guests were last lit
 var size: Vector3i
 var corner: Vector2
 var step: float
 var heights: PackedFloat32Array
 var fire: Vector3
 var player: Node3D
-var was := {}
 
 func _ready() -> void:
     # See `_wake` in world.gd.
@@ -23,6 +26,7 @@ func _ready() -> void:
     flames.set_instance_custom_data(0, Color.WHITE)
     places = get_meta("places")
     air = get_meta("air")
+    air_night = get_meta("air_night")
     size = get_meta("air_size")
     corner = get_meta("air_at")
     step = get_meta("air_step")
@@ -51,6 +55,11 @@ func seat(kind: String, where: Vector3, facing: float, clip: String, head: Node3
     p.position = where
     p.rotation.y = facing
     p.setup(kind, self, head)
+    seats.append(p)
+    _light(p)
+    return p
+
+func _light(p: Node3D) -> void:
     var at := p.global_position + Vector3.UP * 1.1
     var warm := _air(at)
     var to := (fire - at).normalized() * minf(warm.w * 1.7, 1.6)
@@ -60,8 +69,7 @@ func seat(kind: String, where: Vector3, facing: float, clip: String, head: Node3
         to += way.normalized() * .42 / (way.length_squared() + .35) * smoothstep(2.2, 1.4, way.length())
     for m in p.paints:
         m.set_shader_parameter("fire", to)
-        m.set_shader_parameter("shade", Vector2(0., clampf(_grey(warm) * 2.1, .14, 1.4)))
-    return p
+        m.set_shader_parameter("shade", Vector3(0., clampf(_grey(warm) * 2.1, .14, 1.4), 0.))
 
 static func _grey(c: Vector4) -> float:
     return c.x * .3 + c.y * .55 + c.z * .15
@@ -79,25 +87,23 @@ func _air(p: Vector3) -> Vector4:
     var j := int(v)
     var get_ := func(a: int, b: int) -> Vector4:
         var k := ((best * size.z + b) * size.x + a) * 4
-        return Vector4(air[k], air[k + 1], air[k + 2], air[k + 3])
+        return Vector4(air[k], air[k + 1], air[k + 2], air[k + 3]).lerp(Vector4(air_night[k], air_night[k + 1], air_night[k + 2], air_night[k + 3]), night)
     var a: Vector4 = get_.call(i, j)
     var b: Vector4 = get_.call(i + 1, j)
     var c: Vector4 = get_.call(i, j + 1)
     var d: Vector4 = get_.call(i + 1, j + 1)
     return a.lerp(b, u - i).lerp(c.lerp(d, u - i), v - j)
 
-func light_at(p: Vector3, _otherwise := Vector2.ONE) -> Vector2:
+func light_at(p: Vector3, _otherwise := Vector3.ZERO) -> Vector3:
     var l := _air(p)
-    return Vector2(clampf(l.w * .8, 0., 1.6), clampf(_grey(l) * 1.3, .04, 1.4))
+    return Vector3(clampf(l.w * .8, 0., 1.6), clampf(_grey(l) * 1.3, .04, 1.4), 0.)
 
 func height_at(_x: float, _z: float) -> float:
     return global_position.y + places.get("floor", 0.)
 
-## Set the lights of the whole game to this room's, and put them back.
+## Set the lights of the whole game to this room's. Once the player has left, day.gd sets them again.
 func enter(head: Node3D) -> void:
     player = head
-    for key: StringName in [&"sun_way", &"sun_light", &"sky_light", &"side_light", &"ground_light", &"haze", &"shade_here"]:
-        was[key] = ProjectSettings.get_setting("shader_globals/" + key).value
     RenderingServer.global_shader_parameter_set(&"sky_light", Vector3(1.05, .92, .80))
     RenderingServer.global_shader_parameter_set(&"side_light", Vector3(1.0, .82, .62))
     RenderingServer.global_shader_parameter_set(&"ground_light", Vector3(.50, .36, .22))
@@ -105,14 +111,15 @@ func enter(head: Node3D) -> void:
     _warm()
 
 func leave() -> void:
-    for key: StringName in was:
-        RenderingServer.global_shader_parameter_set(key, was[key])
-    was.clear()
     player = null
 
 func _process(_delta: float) -> void:
     if player:
         _warm()
+    if absf(night - lit) > .03:
+        lit = night
+        for p in seats:
+            _light(p)
 
 func _warm() -> void:
     var at := player.global_position + Vector3.DOWN * .35 - player.global_basis.z * .3

@@ -18,16 +18,15 @@ import land as L
 import merge as M
 import place
 import town
-from native import Light, Room, flame
+from native import Light, Room, flame, pane
 
 DRAFT = "--draft" in sys.argv
 PART = [int(v) for v in sys.argv[sys.argv.index("--part") + 1 :][:4]] if "--part" in sys.argv else None
 PACK = Path("tools/cache/pack")
 PACK.mkdir(parents=True, exist_ok=True)
 Path("world/far").mkdir(parents=True, exist_ok=True)
-SUN = np.array(L.SUN)
-SUN /= np.linalg.norm(SUN)
-SIDE = SUN[[0, 2]] / np.hypot(SUN[0], SUN[2])
+SUNS = [L.sun_at(a) for a in L.SUNS]
+SIDES = [s[[0, 2]] / np.hypot(s[0], s[2]) for s in SUNS]
 LIT = 128 if DRAFT else 512  # light texels along a chunk
 WALL = (6, 3, 1.5) if DRAFT else (14, 4, 1.5)  # and to a metre of wall, at each level of detail
 FINE = {} if DRAFT else {("smithy", 0): 24}  # more for what is full of small things
@@ -184,10 +183,10 @@ dx, dz = np.arange(L.X0 + 0.5, L.X1, 1.0), np.arange(L.Z0 + 0.5, L.Z1, 1.0)
 DX, DZ = np.meshgrid(dx, dz)
 DY = L.ground(DX, DZ)
 kept = Path("tools/cache/light.npz")
-if PART and kept.exists():
-    sky, coarse = (np.load(kept)[k] for k in ("sky", "sun"))
+if PART and kept.exists() and "suns" in np.load(kept):
+    sky, coarse, coarse_lamps = (np.load(kept)[k] for k in ("sky", "suns", "lamps"))
 else:
-    sky, coarse = np.zeros(DX.shape, np.float32), np.zeros(DX.shape, np.float32)
+    sky, coarse, coarse_lamps = np.zeros(DX.shape, np.float32), np.zeros((*DX.shape, 5), np.float32), np.zeros(DX.shape, np.float32)
 for cx, cz in DOING:
     s = np.s_[(cz - L.CZ[0]) * C : (cz - L.CZ[0] + 1) * C, (cx - L.CX[0]) * C : (cx - L.CX[0] + 1) * C]
     # Some always filters down.
@@ -195,12 +194,22 @@ for cx, cz in DOING:
 say("sky on the ground", round(float(sky.mean()), 3))
 
 
-def sun_on(cx, cz):
-    """The sun on a chunk's land."""
-    a = (np.arange(LIT) + 0.5) * C / LIT
+def spots(cx, cz, n, up=0.0):
+    """The middle of every texel of a map of a chunk's land."""
+    a = (np.arange(n) + 0.5) * C / n
     x, z = np.meshgrid(cx * C + a, cz * C + a)
-    out = light.sun(np.dstack([x, L.ground(x, z), z]).astype(np.float32).reshape(-1, 3), SUN, 6 if DRAFT else 14).reshape(LIT, LIT)
-    coarse[(cz - L.CZ[0]) * C : (cz - L.CZ[0] + 1) * C, (cx - L.CX[0]) * C : (cx - L.CX[0] + 1) * C] = cv2.resize(out, (C, C), interpolation=cv2.INTER_AREA)
+    return np.dstack([x, L.ground(x, z) + up, z]).astype(np.float32).reshape(-1, 3)
+
+
+def square(cx, cz):
+    return np.s_[(cz - L.CZ[0]) * C : (cz - L.CZ[0] + 1) * C, (cx - L.CX[0]) * C : (cx - L.CX[0] + 1) * C]
+
+
+def sun_on(cx, cz, which):
+    """One of the suns on a chunk's land. Low suns cast softer shadows, which need no more than half as fine a map."""
+    n = LIT if which < 3 else LIT // 2
+    out = light.sun(spots(cx, cz, n), SUNS[which], 6 if DRAFT else 14).reshape(n, n)
+    coarse[square(cx, cz)][..., which] = cv2.resize(out, (C, C), interpolation=cv2.INTER_AREA)
     return out
 
 
@@ -210,8 +219,36 @@ def sky_at(x, z):
     return sky[i, j]
 
 
+# How finely each of the suns is kept for a plant or a tree, and the light of lamps.
+STEPS = (4, 4, 4, 3, 3, 7)
+
+
+def packed(suns, lamps, seed):
+    """What reaches four places of each instance as four numbers. The game keeps those as half floats, which hold every whole
+    number from -2048 to 2048: room for all of STEPS. Rounding goes up or down by chance, so the four together say more."""
+    chance = np.random.default_rng(seed).random(suns[0].shape)
+    out, k = np.zeros(suns[0].shape, np.float32), 1
+    for v, n in zip((*suns, lamps), STEPS):
+        out += k * np.minimum(np.floor(np.clip(v, 0, 1) * (n - 1) + 0.15 + 0.7 * chance), n - 1)
+        k *= n
+    return out - 2048
+
+
+def lamps_at(p):
+    """The light of lamps on something that has no one side: the most of what falls on it from above and from about."""
+    near_ = np.zeros(len(p), bool)
+    tree = cKDTree(LAMPS[:, [1, 3]])
+    near_ = tree.query(p[:, [0, 2]])[0] < REACH
+    out = np.zeros(len(p), np.float32)
+    if near_.any():
+        q = p[near_]
+        for n in ((0, 1, 0), (0.94, 0.34, 0), (-0.94, 0.34, 0), (0, 0.34, 0.94), (0, 0.34, -0.94)):
+            out[near_] = np.maximum(out[near_], light.lamps(q, np.tile(np.float32(n), (len(q), 1)), LAMPS, 6, REACH))
+    return np.sqrt(out / 2).clip(0, 1)
+
+
 def instances(name, r):
-    """The MultiMesh buffer: transform, colour (1, 1, phase, sky), custom (four sun values)."""
+    """The MultiMesh buffer: transform, colour (1, 1, phase, sky), custom (sun and lamps at four places)."""
     n = len(r)
     m = matrices(r).reshape(n, 12)
     out = np.zeros((n, 20), np.float32)
@@ -225,32 +262,71 @@ def instances(name, r):
         out[:, 15] = np.mean(around, 0)
         # The sun at four heights, just outside the crown on its side.
         wide = np.max([np.abs(p["pos"][:, [0, 2]]).max() for p in lod]) * r[:, 4] * 0.72
+        lit, by_lamps = np.zeros((5, n, 4), np.float32), np.zeros((n, 4), np.float32)
         for i, f in enumerate((0.06, 0.34, 0.62, 0.92)):
             reach = wide * (1.05 - f) / 0.95
-            p = np.c_[r[:, 0] + SIDE[0] * reach, r[:, 1] + top * f, r[:, 2] + SIDE[1] * reach]
-            out[:, 16 + i] = light.sun(p, SUN, 24, 0.02, 0.0)
+            for k, (sun, side) in enumerate(zip(SUNS, SIDES)):
+                p = np.c_[r[:, 0] + side[0] * reach, r[:, 1] + top * f, r[:, 2] + side[1] * reach]
+                lit[k, :, i] = light.sun(p, sun, 24, 0.02, 0.0)
+            by_lamps[:, i] = lamps_at(np.c_[r[:, 0], r[:, 1] + top * f, r[:, 2]].astype(np.float32))
+        out[:, 16:] = packed(lit, by_lamps, len(r))
         return out
     # The sky is measured over the top of it, or a rock would stand in its own shade.
     out[:, 15] = 0.20 + 0.80 * light.sky(np.c_[r[:, 0], r[:, 1] + top + 0.05, r[:, 2]], 32, 0.0, 45)
     if name in SMALL and name not in ("rock_a", "roots", "branches"):
         p = np.c_[r[:, 0], r[:, 1] + 0.3 * r[:, 4], r[:, 2]]
-        out[:, 16:] = light.sun(p, SUN, 8, 0.03, 0.0)[:, None]
+        four = lambda v: np.repeat(v[:, None], 4, 1)
+        out[:, 16:] = packed([four(light.sun(p, sun, 8, 0.03, 0.0)) for sun in SUNS], four(lamps_at(p.astype(np.float32))), len(r))
         return out
     # At its four corners.
     e = np.max([np.abs(p["pos"][:, [0, 2]]).max(0) for p in lod], 0) * (0.8 if name in FENCES else 0.55)
+    lit, by_lamps = np.zeros((5, n, 4), np.float32), np.zeros((n, 4), np.float32)
     for i, (sx, sz) in enumerate(((-1, -1), (1, -1), (-1, 1), (1, 1))):
         w = m.reshape(n, 3, 4)
-        p = w[:, :, 3] + w[:, :, 0] * sx * e[0] + w[:, :, 2] * sz * e[1]
-        if name in FENCES:
-            p += np.float32((SIDE[0] * 0.25, 0, SIDE[1] * 0.25))
-        p[:, 1] = np.maximum(p[:, 1], L.ground(p[:, 0], p[:, 2])) + top * (0.7 if name in FENCES else 0.9) + 0.05
-        out[:, 16 + i] = light.sun(p, SUN, 16, 0.02, 0.0)
+        corner = w[:, :, 3] + w[:, :, 0] * sx * e[0] + w[:, :, 2] * sz * e[1]
+        corner[:, 1] = np.maximum(corner[:, 1], L.ground(corner[:, 0], corner[:, 2])) + top * (0.7 if name in FENCES else 0.9) + 0.05
+        for k, (sun, side) in enumerate(zip(SUNS, SIDES)):
+            p = corner + np.float32((side[0] * 0.25, 0, side[1] * 0.25)) * (name in FENCES)
+            lit[k, :, i] = light.sun(p, sun, 16, 0.02, 0.0)
+        by_lamps[:, i] = lamps_at(corner.astype(np.float32))
+    out[:, 16:] = packed(lit, by_lamps, n)
     if name in FENCES:
         # The town's models keep their glow in the last colour, so the sky goes in the first.
         out[:, 12], out[:, 13], out[:, 14], out[:, 15] = out[:, 15], 1, 0.9 + 0.2 * r[:, 7], 1
     return out
 
 
+STAND = {k: houses(k, r) for k, r in where.items() if k in JOINED}
+
+
+def town_lamps():
+    """Every lit window and lantern, for the tracer. They are what the night has instead of the sun."""
+    out = []
+    for name, (m, *_) in STAND.items():
+        found = []
+        for p in kits[name]["LOD0"]:
+            if p["material"] != "painted":
+                continue
+            uv = p["uv"][p["index"]].mean(1) % 1
+            which = (p["color"][p["index"]][:, :, 3].min(1) > 0.25) & (uv[:, 1] < 0.25)
+            found += M.windows(p["pos"], p["index"], which, (2.4, 0, 0))
+        if name == "lantern":
+            found = [flame((0.40, 2.0, 0), 0.17, (1.5, 0, 0))]
+        for one in np.array(found, np.float32).reshape(-1, 16):
+            for at in m:
+                got = one.copy()
+                got[1:4] = at[:, :3] @ one[1:4] + at[:, 3]
+                if one[0]:
+                    got[4:7], got[7:10] = at[:, :3] @ one[4:7], at[:, :3] @ one[7:10]
+                    if np.linalg.det(at[:, :3]) < 0:
+                        got[4:7] *= -1
+                out.append(got)
+    return np.array(out, np.float32)
+
+
+REACH = 15.0
+LAMPS = town_lamps()
+say(len(LAMPS), "windows and lanterns alight at night")
 todo = np.zeros((L.CZ[1] - L.CZ[0], L.CX[1] - L.CX[0]), bool)
 for cx, cz in DOING:
     todo[cz - L.CZ[0], cx - L.CX[0]] = True
@@ -333,9 +409,6 @@ def inside(b, x0, z0, size=C):
     return (b[:, 3] >= x0) & (b[:, 3] < x0 + size) & (b[:, 11] >= z0) & (b[:, 11] < z0 + size)
 
 
-STAND = {k: houses(k, r) for k, r in where.items() if k in JOINED}
-
-
 # Fires that light what is round them: where, how wide and how strong. They are baked for the squares near them, into
 # the blue of the light maps as the root of a quarter of the light.
 pit = STAND["smithy"][0][0] @ np.float32([*FORGE, 1])
@@ -369,6 +442,14 @@ def glow_near(x0, z0, size):
             return np.sqrt(out / 4).clip(0, 1)
 
         return glow
+    return None
+
+
+def lamps_near(x0, z0, size, samples):
+    """A function that says how much light windows and lanterns throw on spots in a square, or None if there are none."""
+    k = (LAMPS[:, 1] > x0 - REACH) & (LAMPS[:, 1] < x0 + size + REACH) & (LAMPS[:, 3] > z0 - REACH) & (LAMPS[:, 3] < z0 + size + REACH)
+    if k.any():
+        return lambda p, n: np.sqrt(light.lamps(p, n, LAMPS[k], samples, REACH) / 2).clip(0, 1)
     return None
 
 
@@ -406,7 +487,10 @@ def built(x0, z0, size, level):
     if not items:
         return None
     mesh, sheet = M.join(items)
-    lit = M.bake(light, mesh, sheet, SUN, ((4, 12) if DRAFT else (12, 56)) if level < 2 else (4, 16), (0.02, 0.12, 0.35)[level], glow_near(x0, z0, size) if level == 0 else None, 0.09 if level == 0 else 0)
+    lit = M.bake(
+        light, mesh, sheet, SUNS, ((4, 12) if DRAFT else (12, 56)) if level < 2 else (4, 16), (0.02, 0.12, 0.35)[level],
+        glow_near(x0, z0, size) if level == 0 else None, lamps_near(x0, z0, size, 4 if DRAFT or level else 14), 0.09 if level == 0 else 0,
+    )
     return mesh, sheet, lit
 
 
@@ -423,7 +507,8 @@ def write_built(f, key, x0, z0, size, level, ox, oz):
     f.add(f"{key}|color", mesh["color"].astype(np.float32))
     # Godot's front faces are clockwise.
     f.add(f"{key}|index", mesh["index"][:, ::-1].astype(np.int32).ravel())
-    f.add(f"{key}|light", lit)
+    f.add(f"{key}|light", lit[0])
+    f.add(f"{key}|light2", lit[1])
     return len(mesh["index"])
 
 
@@ -456,14 +541,20 @@ for cx, cz in DOING:
     k = LIT // C
     fine_sky = cv2.resize(around, None, fx=k, fy=k, interpolation=cv2.INTER_CUBIC)[k:-k, k:-k].clip(0, 1)
     fine_sky = fine_sky * underfoot(x0, z0)
-    shades = [sun_on(cx, cz) * 255 + 0.5, (fine_sky * 63 + 0.5).astype(int) * 4]
-    glow = glow_near(x0, z0, C)
-    if glow:
-        a = (np.arange(LIT) + 0.5) * C / LIT
-        x, z = np.meshgrid(x0 + a, z0 + a)
-        p = np.dstack([x, L.ground(x, z) + 0.01, z]).reshape(-1, 3).astype(np.float32)
-        shades.append(glow(p, np.tile(np.float32([0, 1, 0]), (len(p), 1))).reshape(LIT, LIT) * 255 + 0.5)
-    f.add("light", np.dstack(shades).clip(0, 255).astype(np.uint8))
+    whole = lambda *a: (np.dstack(a).clip(0, 1) * 255 + 0.5).astype(np.uint8)
+    f.add("light", whole(*[sun_on(cx, cz, k) for k in range(3)], fine_sky))
+    # The low suns, and what burns: half as fine, unless there is something to see.
+    low = [sun_on(cx, cz, k) for k in (3, 4)]
+    fires, lamps = glow_near(x0, z0, C), lamps_near(x0, z0, C, 4 if DRAFT else 14)
+    if fires or lamps:
+        p = spots(cx, cz, LIT, 0.01)
+        n_ = np.tile(np.float32([0, 1, 0]), (len(p), 1))
+        burn = [one(p, n_).reshape(LIT, LIT) if one else np.zeros((LIT, LIT), np.float32) for one in (fires, lamps)]
+        coarse_lamps[square(cx, cz)] = cv2.resize(burn[1], (C, C), interpolation=cv2.INTER_AREA)
+        low = [cv2.resize(one, (LIT, LIT), interpolation=cv2.INTER_LINEAR) for one in low] + burn
+    else:
+        low += [low[0] * 0, low[0] * 0]
+    f.add("light2", whole(*low))
     w = weights[i * 2 : i * 2 + 128, j * 2 : j * 2 + 128]
     across = 128
     if (town.at("street", *np.meshgrid(x0 + np.arange(0, C + 1, 2.0), z0 + np.arange(0, C + 1, 2.0))) < 1).any():
@@ -530,7 +621,7 @@ for cx, cz in DOING:
         for j in (0, 1):
             write_built(f, f"town|{i}|{j}", x0 + 32 * i, z0 + 32 * j, 32, 1, x0, z0)
     f.save(x=cx, z=cz)
-np.savez(kept, sky=sky, sun=coarse)
+np.savez(kept, sky=sky, suns=coarse, lamps=coarse_lamps)
 say("chunks,", solid, "solid triangles,", count, "in the town")
 
 # The town's repeated things, as single models.
@@ -619,7 +710,7 @@ nrm /= np.linalg.norm(nrm, axis=1, keepdims=True)
 f.add("hills|pos", verts.astype(np.float32))
 f.add("hills|normal", nrm.astype(np.float32))
 f.add("hills|index", quad.astype(np.int32).ravel())
-f.add("hills|sun", light.sun(verts + nrm * 6 + (0, 3, 0), SUN, 12, 0.03, 0.0))
+f.add("hills|sun", np.stack([light.sun(verts + nrm * 6 + (0, 3, 0), sun, 12, 0.03, 0.0) for sun in SUNS], 1).astype(np.float32))
 say("hills", len(quad), "triangles")
 
 # Trees on the hillsides near enough to be seen as trees, in 256 m tiles.
@@ -636,8 +727,8 @@ s = rng.uniform(0.8, 1.2, len(p))
 b[:, 0] = b[:, 5] = b[:, 10] = s
 b[:, 3], b[:, 7], b[:, 11] = p[:, 0], y - 0.5, p[:, 1]
 b[:, 12], b[:, 13], b[:, 14], b[:, 15] = 1, 1, rng.random(len(p)), 0.7
-lit = light.sun(np.c_[p[:, 0], y + 16, p[:, 1]], SUN, 6, 0.03, 0.0)
-b[:, 16:] = lit[:, None] * (0.35, 0.7, 0.95, 1.0)
+lit = [light.sun(np.c_[p[:, 0], y + 16, p[:, 1]], sun, 6, 0.03, 0.0)[:, None] * (0.35, 0.7, 0.95, 1.0) for sun in SUNS]
+b[:, 16:] = packed(lit, lit[0] * 0, 99)
 for i, j, c in cells(pictured(b, kind), -1024, -1024, 256, 8, 10):
     f.add(f"hilltrees|{i}|{j}", c)
 say("hill trees", len(p))
@@ -680,7 +771,11 @@ x, z = np.meshgrid(np.arange(L.X0 + 0.25, L.X1, 0.5), np.arange(L.Z0 + 0.25, L.Z
 for colour, k in place.cover(x, z):
     picture = picture * (1 - k[..., None]) + np.float32(colour) * k[..., None]
 Image.fromarray(((picture.clip(0, 1) ** (1 / 2.2)) * 255 + 0.5).astype(np.uint8)).save("world/far/land.png")
-Image.fromarray((np.dstack([coarse, sky, sky * 0]).clip(0, 1) * 255 + 0.5).astype(np.uint8)).resize((1024, 1792), Image.BILINEAR).save("world/far/light.png")
+for name, layers in (("light", (coarse[..., 0], coarse[..., 1], coarse[..., 2], sky)), ("light2", (coarse[..., 3], coarse[..., 4], coarse_lamps))):
+    sheet = (np.dstack(layers).clip(0, 1) * 255 + 0.5).astype(np.uint8)
+    # Each channel on its own: what is dark in the last one must not darken the rest.
+    sheet = np.dstack([cv2.resize(sheet[..., i], (1024, 1792), interpolation=cv2.INTER_LINEAR) for i in range(len(layers))])
+    Image.fromarray(sheet).save(f"world/far/{name}.png")
 # Where smoke rises, and where old magic hangs about.
 smoke, motes = [], []
 for name, (m, _, _) in STAND.items():
@@ -741,7 +836,7 @@ hang = np.float32([[1, 0, 0, -0.10], [0, 1, 0, 0.90], [0, 0, 1, 0.09], [0, 0, 0,
 f.save(
     deer=deer, bow=(stand @ lean).tolist(), quiver=(stand @ hang).tolist(), targets=[m[:3].tolist() for m in STAND["target"][0]],
     doors=doors, forge=(STAND["smithy"][0][0] @ np.float32([[1, 0, 0, FORGE[0]], [0, 1, 0, FORGE[1]], [0, 0, 1, FORGE[2]], [0, 0, 0, 1]])).tolist(), sword=slot.tolist(), ring=ring, dummies=[[t[1], float(L.ground(t[1], t[2])), t[2]] for t in town.THINGS if t[0] == "dummy"],
-    smoke=smoke, motes=motes, voices=voices, people=people, maid=maid, runestone=stone[:3].tolist(), tower=tower.tolist(), cx=L.CX, cz=L.CZ, chunk=C, wheel=[town.MILL_WHEEL[0], float(L.water(town.MILL_WHEEL[1])) + 1.15 + 0.9, town.MILL_WHEEL[1]], start=[L.START[0], float(L.ground(*L.START)), L.START[1]], sun=SUN.tolist(),
+    smoke=smoke, motes=motes, voices=voices, people=people, maid=maid, runestone=stone[:3].tolist(), tower=tower.tolist(), cx=L.CX, cz=L.CZ, chunk=C, wheel=[town.MILL_WHEEL[0], float(L.water(town.MILL_WHEEL[1])) + 1.15 + 0.9, town.MILL_WHEEL[1]], start=[L.START[0], float(L.ground(*L.START)), L.START[1]], suns=list(L.SUNS),
     small=SMALL, tall=TALL, big=BIG, broad=BROAD, mean=np.array(mean).tolist(), doing=DOING,
 )
 say("done")

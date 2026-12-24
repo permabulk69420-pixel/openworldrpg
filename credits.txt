@@ -23,7 +23,10 @@ fir_tree_01      scanned fir twigs (2k diffuse, normal, alpha)
 pine_tree_01     scanned pine tufts (2k diffuse, normal, alpha)
 bark_brown_02    bark_fir set
 pine_bark        bark_pine set
-Sky: kloofendal_38d_partly_cloudy_puresky
+Skies through the day: qwantani_dusk_1, qwantani_dawn, citrus_orchard, kloofendal_48d_partly_cloudy, kloofendal_38d_partly_cloudy,
+evening_road_01, belfast_sunset, qwantani_dusk_2 (all _puresky). The night is kloofendal_38d_partly_cloudy again.
+Stars: the Hipparcos catalogue, by way of d3-celestial, copyright (c) 2015 Olaf Frohn, BSD 3-Clause. https://github.com/ofrohn/d3-celestial
+Moon: a NASA photograph, public domain, by way of the three.js examples.
 
 The town's ground, walls and roofs are Poly Haven materials too:
 sparse_grass
@@ -53,6 +56,7 @@ The town's plants use the sources listed in source/green_credits.txt, all CC0. I
 The town's sounds:
 Hammer on anvil, sheep, dog, crows and creaking tree from opengameart.org, CC0: hammer-on-anvil, sheep-baa, dog-barking-mono, crows-singing, tree-creaking, fireplace-sound-loop, 100-cc0-metal-and-wood-sfx (door and latch).
 Hens and rooster from Wikimedia Commons, public domain and CC0: Hen_announcing_shes_lain_an_egg.ogg, Hen_cluck.ogg, Medium_rooster_crowing.ogg.
+Crickets from opengameart.org, CC0: crickets-ambient-noise-loopable. The owl is made of sine waves.
 The book's pages: "50 RPG sound effects" by Kenney, CC0. https://opengameart.org/content/50-rpg-sound-effects
 
 The stag: SikaStag, made with Astra for this game. tools/stag.py adds the lighter bodies and the grazing.

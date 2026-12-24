@@ -280,8 +280,8 @@ func _show() -> void:
         sword.place(carry.at_side(hip))
     if state != LOOSE:
         body.global_transform = sword.pose()
-    var light: Vector2 = world.light_at(body.global_position)
-    paint.set_shader_parameter("shade", light if light.y > 0. else Vector2(1., 1.))
+    var light: Vector3 = world.light_at(body.global_position)
+    paint.set_shader_parameter("shade", light if light.y > 0. else Vector3(1., 1., 0.))
     if state == HELD:
         for i: int in [main, second]:
             if i >= 0:

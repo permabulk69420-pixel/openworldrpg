@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-from native import calm, texels
+from native import calm, pane, texels
 
 LAYERS = ("lime", "daub", "beam", "boards", "rubble", "ashlar", "thatch", "shingle", "tile", "straw", "plank", "iron", "linen", "painted", "leather", "coal",
           "floor", "smoke", "wool", "pot", "pewter", "food", "wax", "flag")
@@ -94,29 +94,71 @@ def join(items):
     return dict(pos=p, normal=n, uv=uv, color=color, flat=flat, index=index), (w, h)
 
 
-def bake(light, mesh, size, sun, samples, off, glow=None, soft=0):
-    """How much sun and sky reaches each texel of a joined mesh, measured `off` metres from its surface. `glow` adds firelight.
-    `soft` is how far the grain is smoothed out."""
+def bake(light, mesh, size, suns, samples, off, glow=None, lamps=None, soft=0):
+    """What reaches each texel of a joined mesh, measured `off` metres from its surface: each of the suns, the sky, firelight
+    (`glow`) and the light of windows and lanterns (`lamps`). Two maps: sun 0, 1, 2 and the sky, then sun 3, 4, fire and
+    lamps. `soft` is how far the grain is smoothed out."""
     w, h = size
     i = mesh["index"].ravel()
     used, at, up = texels(mesh["flat"][i], mesh["pos"][i], mesh["normal"][i], w, h)
     p, n = at[used], up[used]
     n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
     q = p + n * off
-    toward = n @ np.float32(sun)
-    lit = np.zeros(len(p), np.float32)
-    k = toward > -0.12
-    lit[k] = light.sun(q[k], sun, samples[0], 0.006, 0.0)
-    # Where the sun only grazes a wall, the wall's own bumps shade it.
-    lit *= np.clip((toward + 0.02) / 0.2, 0, 1)
-    sky = light.facing(q, n, samples[1])
-    out = np.zeros((h, w, 2 if glow is None else 3), np.float32)
-    out[used, :2] = np.c_[lit, 0.10 + 0.90 * sky]
+    out = np.zeros((h, w, 8), np.float32)
+    for sun, to in zip(suns, (0, 1, 2, 4, 5)):
+        toward = n @ np.float32(sun)
+        lit = np.zeros(len(p), np.float32)
+        k = toward > -0.12
+        lit[k] = light.sun(q[k], sun, samples[0], 0.006, 0.0)
+        # Where the sun only grazes a wall, the wall's own bumps shade it.
+        out[used, to] = lit * np.clip((toward + 0.02) / 0.2, 0, 1)
+    out[used, 3] = 0.10 + 0.90 * light.facing(q, n, samples[1])
     if glow is not None:
-        out[used, 2] = glow(p + n * 0.004, n)
+        out[used, 6] = glow(p + n * 0.004, n)
+    if lamps is not None:
+        out[used, 7] = lamps(p + n * 0.004, n)
     if soft:
         out = calm(out, used, at, up, soft, 2)
-    return (out.clip(0, 1) * 255 + 0.5).astype(np.uint8)
+    out = (out.clip(0, 1) * 255 + 0.5).astype(np.uint8)
+    return out[..., :4], out[..., 4:]
+
+
+def windows(pos, index, which, light):
+    """Glowing panes as lamps for the tracer: a rectangle for each window. `which` picks the triangles."""
+    out = []
+    seen = {}
+    for t in np.flatnonzero(which):
+        p = pos[index[t]]
+        n = np.cross(p[1] - p[0], p[2] - p[0])
+        l = np.linalg.norm(n)
+        if l < 1e-6:
+            continue
+        n /= l
+        key = (*np.round(n * 4).astype(int), round(float(n @ p[0]) * 20))
+        seen.setdefault(key, []).append(p)
+    for key, tris in seen.items():
+        # Panes in one plane, gathered into windows by how near they are to each other.
+        tris = np.array(tris)
+        mid = tris.mean(1)
+        left = set(range(len(tris)))
+        while left:
+            group, edge = [], [left.pop()]
+            while edge:
+                i = edge.pop()
+                group.append(i)
+                near = [j for j in left if np.linalg.norm(mid[j] - mid[i]) < 0.45]
+                left -= set(near)
+                edge += near
+            q = tris[group].reshape(-1, 3)
+            n = np.cross(tris[group[0]][1] - tris[group[0]][0], tris[group[0]][2] - tris[group[0]][0])
+            n /= np.linalg.norm(n)
+            v = np.array([0, 1.0, 0]) - n * n[1]
+            v /= np.linalg.norm(v)
+            u = np.cross(v, n)
+            a, b = q @ u, q @ v
+            c = u * (a.min() + a.max()) / 2 + v * (b.min() + b.max()) / 2 + n * (q[0] @ n)
+            out.append(pane(c + n * 0.01, u * np.ptp(a) / 2, v * np.ptp(b) / 2, light))
+    return out
 
 
 def tangents(pos, normal, uv, index):

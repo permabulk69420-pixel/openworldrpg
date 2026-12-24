@@ -3,9 +3,10 @@ render_mode unshaded, fog_disabled, blend_premul_alpha, depth_draw_never, cull_b
 // The stream and the pond. UV runs across it and down it in metres, COLOR.r is how deep it is and COLOR.g how still.
 // What it hides of its bed goes by how much water the eye looks through. Light that plays on the bed is only added.
 #include "light.gdshaderinc"
+#include "above.gdshaderinc"
 uniform sampler2D ripple : filter_linear_mipmap, repeat_enable;
 uniform sampler2D light : filter_linear, repeat_disable;
-uniform sampler2D sky : source_color, filter_linear, repeat_enable;
+uniform sampler2D light2 : filter_linear, repeat_disable;
 uniform vec4 region = vec4(-256., -256., 512., 512.); // corner and size
 varying vec3 at;
 varying flat vec3 eye;
@@ -47,12 +48,16 @@ void fragment() {
     vec3 look = (at - eye) / far;
     vec3 r = reflect(look, n);
     r.y = abs(r.y);
-    vec2 s = texture(light, (at.xz - region.xy) / region.zw).rg;
+    vec2 there = (at.xz - region.xy) / region.zw;
+    vec4 a_ = texture(light, there);
+    vec4 b_ = texture(light2, there);
+    vec2 s = vec2(sun_in(a_, b_), a_.a);
     float day = pow(s.g, .55);
     // Overhead there is sky between the crowns, and lower down it is all trees.
     float open = mix(smoothstep(-.05, .42, r.y + (s.g - .3) * .4), smoothstep(.04, .19, r.y + (a.x - .5) * .08), still);
-    vec3 above = texture(sky, vec2(atan(r.x, -r.z) / TAU + .5, 1. - (asin(clamp(r.y, 0., 1.)) / PI + .03) / .53)).rgb;
-    vec3 mirror = mix(vec3(.10, .14, .08) * (.5 + .9 * s.g), above, open);
+    vec3 high = sky_in(r);
+    // The trees round it are as dark as the sky over them is.
+    vec3 mirror = mix(vec3(.083, .106, .056) * sky_light * (.5 + .9 * s.g), high, open);
     float fresnel = .035 + .965 * pow(1. - clamp(dot(-look, n), 0., 1.), 5.);
     // How much water lies between the eye and the bed. Light bends, so it is never much more than the depth.
     float wet = max(deep, 0.);
@@ -78,7 +83,7 @@ void fragment() {
     hide = mix(hide, 1., froth);
     if (still > .5) {
         vec2 p = pad(at.xz * 2.1 + vec2(3.1, 7.7), .85 * smoothstep(.10, .30, deep) * smoothstep(.72, .5, deep) * smoothstep(.42, .60, texture(ripple, at.xz * .045 + .37).y + .12));
-        vec3 leaf = vec3(.070, .108, .028) * p.y * (sun_light * s.r * .55 + sky_light * day * .75) + above * .035;
+        vec3 leaf = vec3(.070, .108, .028) * p.y * (sun_light * s.r * .55 + sky_light * day * .75) + high * .035;
         c = mix(c, leaf, p.x);
         hide = mix(hide, 1., p.x);
     }

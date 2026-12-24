@@ -325,6 +325,64 @@ static void from_lamps(const float *p, const float *m, int count, const Lamp *la
     for (int k = 0; k < 3; k++) add[k] += through[k] * l.light[k] * much;
 }
 
+// What windows and lanterns throw on the town at night, straight and with no colour: each one near enough is asked in turn.
+// It fades a little more slowly than light does, as it seems to an eye that is used to the dark. `reach` is where it ends.
+void lamps(int n, const float *points, const float *normals, int count, const float *lamps_, float reach, int samples, float *out) {
+    const Lamp *lamps = (const Lamp *)lamps_;
+#pragma omp parallel for schedule(dynamic, 512)
+    for (int i = 0; i < n; i++) {
+        const float *p = points + i * 3, *m = normals + i * 3;
+        RTCOccludedArguments args;
+        rtcInitOccludedArguments(&args);
+        Dice dice{mix(i * 2654435761u + 5)};
+        float sum = 0;
+        for (int j = 0; j < count; j++) {
+            const Lamp &l = lamps[j];
+            float d[3] = {l.at[0] - p[0], l.at[1] - p[1], l.at[2] - p[2]}, far = dot3(d, d);
+            if (far > reach * reach) continue;
+            float way[3], wide = 1, root = std::sqrt(far), size = l.a[0];
+            if (l.kind > .5f) {
+                way[0] = l.a[1] * l.b[2] - l.a[2] * l.b[1], way[1] = l.a[2] * l.b[0] - l.a[0] * l.b[2], way[2] = l.a[0] * l.b[1] - l.a[1] * l.b[0];
+                float c = std::sqrt(dot3(way, way));
+                wide = 4 * c, size = std::sqrt(c);
+                for (int k = 0; k < 3; k++) way[k] /= c;
+                if (-dot3(d, way) < -.05f) continue;
+            }
+            if (dot3(d, m) < -size) continue;
+            float edge = 1 - far / (reach * reach), got = 0;
+            for (int s = 0; s < samples; s++) {
+                float q[3];
+                if (l.kind > .5f) {
+                    float u = ((s + dice()) / samples) * 2 - 1, v = dice() * 2 - 1;
+                    for (int k = 0; k < 3; k++) q[k] = l.at[k] + l.a[k] * u + l.b[k] * v;
+                } else {
+                    do q[0] = dice() * 2 - 1, q[1] = dice() * 2 - 1, q[2] = dice() * 2 - 1;
+                    while (dot3(q, q) > 1);
+                    for (int k = 0; k < 3; k++) q[k] = l.at[k] + q[k] * l.a[0] * .6f;
+                }
+                float e[3] = {q[0] - p[0], q[1] - p[1], q[2] - p[2]}, r = std::sqrt(dot3(e, e));
+                if (r < 1e-3f) continue;
+                for (int k = 0; k < 3; k++) e[k] /= r;
+                float face = dot3(e, m);
+                if (face <= 0) continue;
+                float much = face / (.25f + std::pow(r, 1.65f));
+                if (l.kind > .5f) much *= std::max(0.f, -dot3(e, way)) * wide;
+                if (much <= 0) continue;
+                RTCRay ray;
+                ray.org_x = p[0], ray.org_y = p[1], ray.org_z = p[2], ray.dir_x = e[0], ray.dir_y = e[1], ray.dir_z = e[2];
+                ray.tnear = .003f, ray.tfar = r - (l.kind > .5f ? .01f : l.a[0]), ray.time = 0, ray.mask = -1, ray.id = 0, ray.flags = 0;
+                if (ray.tfar > ray.tnear) {
+                    rtcOccluded1(world.scene, &ray, &args);
+                    if (ray.tfar < 0) continue;
+                }
+                got += much;
+            }
+            sum += l.light[0] * got / samples * edge * edge;
+        }
+        out[i] = sum;
+    }
+}
+
 // How much light of each colour reaches each spot from the lamps, straight and off the walls.
 void room_light(int n, const float *points, const float *normals, int count, const float *lamps_, int samples, int bounces, unsigned seed, float *out) {
     const Lamp *lamps = (const Lamp *)lamps_;

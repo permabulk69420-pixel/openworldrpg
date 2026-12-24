@@ -14,6 +14,7 @@ const Sparks := preload("shaders/sparks.gdshader")
 @export var bed := true # its own coals, or only flames on somebody else's logs
 @export var speaks := true
 static var now := 1. # how bright it burns at this moment
+static var eyes := 1. # how much its light seems, which is more in the dark
 var paints: Array[ShaderMaterial] = []
 var clock := randf() * 50.
 var sound: AudioStreamPlayer3D
@@ -51,7 +52,7 @@ func _process(delta: float) -> void:
     clock += delta
     # The light of it on everything round about.
     now = 1. + .10 * sin(clock * 7.3) * sin(clock * 4.1 + 1.) + .07 * sin(clock * 13.7 + 2.) + .05 * sin(clock * 23.1)
-    now *= lerpf(.35, 1., minf(heat, 1.6))
+    now *= lerpf(.35, 1., minf(heat, 1.6)) * eyes
     RenderingServer.global_shader_parameter_set(&"fire_now", now)
     for m in paints:
         m.set_shader_parameter("heat", heat)

@@ -1,7 +1,9 @@
 shader_type spatial;
 render_mode unshaded, fog_disabled;
-// Hills and mountains that are only seen from afar: forest, then rock, then snow.
+// Hills and mountains that are only seen from afar: forest, then rock, then snow. COLOR and UV.x are the five suns. The
+// first and the last light of the day is on them when the valley has none.
 #include "light.gdshaderinc"
+global uniform vec3 peaks; // the colour of the sun up there
 uniform sampler2DArray paint : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform vec3 forest : source_color = vec3(.16, .21, .11);
 uniform float treeline = 330.;
@@ -14,7 +16,7 @@ varying vec4 mist;
 void vertex() {
     at = VERTEX;
     up = NORMAL;
-    sun = COLOR.r;
+    sun = sun_in(COLOR, vec4(COLOR.a, UV.x, 0., 0.));
     mist = air(at, MAIN_CAM_INV_VIEW_MATRIX[3].xyz);
 }
 
@@ -34,6 +36,6 @@ void fragment() {
     float snow = smoothstep(-20., 50., at.y - snowline + ragged * 260. - smoothstep(.12, .5, 1. - n.y) * 620.);
     c = mix(c, vec3(.78, .82, .88), snow);
     n = normalize(n + vec3(b.r - b.g, 0., a.g - a.r) * bare * 2.);
-    c *= lit(n, sun, .92, 0.);
+    c *= lit_by(n, sun, .92, 0., sun_way, peaks, sky_light, side_light, ground_light);
     ALBEDO = seen(mix(c, mist.rgb, mist.a));
 }

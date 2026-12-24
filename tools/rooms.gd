@@ -61,6 +61,7 @@ func room(name_: String) -> void:
         m.set_shader_parameter("paint", load("res://art/town_paint.webp"))
         m.set_shader_parameter("relief", load("res://art/town_relief.jpg"))
         m.set_shader_parameter("light", picture(kit + "|light", Image.FORMAT_RGBA8))
+        m.set_shader_parameter("dark", picture(kit + "|dark", Image.FORMAT_RGBA8))
         m.set_shader_parameter("lean", picture(kit + "|lean", Image.FORMAT_RGB8))
         m.set_shader_parameter("hearth", at(places.fire) + Vector3.UP * .16)
         mesh.surface_set_material(0, m)
@@ -111,6 +112,7 @@ func room(name_: String) -> void:
     flames.owner = root
     root.set_meta("places", places)
     root.set_meta("air", floats("air"))
+    root.set_meta("air_night", floats("air_night"))
     root.set_meta("air_size", Vector3i(int(arrays.air[4]), int(arrays.air[2]), int(arrays.air[3])))
     root.set_meta("air_at", Vector2(info.corner[0], info.corner[1]))
     root.set_meta("air_step", float(info.step))

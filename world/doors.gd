@@ -18,7 +18,6 @@ const AWAY := Vector3(0, -400, 0) # where rooms are put, far below the valley
 @export var hands: Node3D
 @export var carry: Node3D
 @export var combat: Node3D
-@export var forest: AudioStreamPlayer
 
 class Door:
     var room: String
@@ -223,8 +222,6 @@ func _go_in(through: Door) -> void:
     world.process_mode = Node.PROCESS_MODE_DISABLED
     people.visible = false
     people.process_mode = Node.PROCESS_MODE_DISABLED
-    if forest:
-        forest.volume_db -= 16.
     world.indoors = room
     for guest: Dictionary in places.get("guests", []):
         room.seat(guest.who, room.spot(guest.at), guest.faces, guest.does, head)
@@ -235,13 +232,11 @@ func _go_in(through: Door) -> void:
 func _come_out() -> void:
     room.leave()
     world.indoors = null
-    world.visible = true
+    world.come_back()
     world.process_mode = Node.PROCESS_MODE_INHERIT
     world.set_process(true)
     people.visible = true
     people.process_mode = Node.PROCESS_MODE_INHERIT
-    if forest:
-        forest.volume_db += 16.
     var to := inside
     room.queue_free()
     room = null

@@ -2,7 +2,7 @@ shader_type spatial;
 render_mode unshaded, fog_disabled;
 // Black iron, rubbed bright where hands have been.
 #include "light.gdshaderinc"
-uniform vec2 shade = vec2(1.);
+uniform vec3 shade = vec3(1., 1., 0.); // sun, sky and lamps
 varying vec3 at;
 varying vec3 up;
 varying float rubbed;
@@ -19,7 +19,7 @@ void fragment() {
     vec3 n = normalize(up);
     vec3 eye = normalize(from - at);
     float worn = rubbed * (.7 + .3 * sin(at.x * 310.) * sin(at.z * 270. + at.y * 190.));
-    vec3 c = mix(vec3(.030, .028, .027), vec3(.12, .112, .104), worn) * lit(n, shade.x, shade.y, 0.);
+    vec3 c = mix(vec3(.030, .028, .027), vec3(.12, .112, .104), worn) * (lit(n, shade.x, shade.y, 0.) + by_lamps(n, shade.z));
     float shine = pow(max(0., dot(n, normalize(eye + sun_way))), mix(18., 60., worn));
     c += sun_light * shade.x * shine * mix(.05, .35, worn);
     vec3 r = reflect(-eye, n);

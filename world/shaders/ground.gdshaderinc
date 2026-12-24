@@ -3,6 +3,9 @@
 // blended by height.
 #include "light.gdshaderinc"
 #ifdef MORE
+#include "above.gdshaderinc"
+#endif
+#ifdef MORE
 #define KINDS 10
 #else
 #define KINDS 6
@@ -11,9 +14,9 @@ uniform sampler2DArray paint : source_color, filter_linear_mipmap_anisotropic, r
 uniform sampler2DArray relief : filter_linear_mipmap, repeat_enable;
 uniform sampler2D layers : filter_linear, repeat_disable;
 uniform sampler2D light : filter_linear, repeat_disable;
+uniform sampler2D light2 : filter_linear, repeat_disable;
 #ifdef MORE
 uniform sampler2D more : filter_linear, repeat_disable;
-uniform sampler2D sky : source_color, filter_linear, repeat_enable;
 #endif
 uniform int kind[KINDS];
 uniform float tile = .42;
@@ -98,9 +101,10 @@ void fragment() {
         bump = bump * 2. - 1.;
         n = normalize(n + vec3(bump.x, 0., -bump.y) * 1.1 * fine);
     }
-    vec3 s = texture(light, UV).rgb;
+    vec4 s = texture(light, UV);
+    vec4 z = texture(light2, UV);
     color *= mix(FEET[ka], FEET[kb], k);
-    vec3 c = color * (lit(n, s.r, s.g, 0.) + FIRE * s.b * s.b * fire_now);
+    vec3 c = color * (lit(n, sun_in(s, z), s.a, 0.) + FIRE * z.b * z.b * fire_now + by_lamps(n, z.a));
 #ifdef MORE
     // Rain stands in the lowest parts of the mud, and the sky stands in the rain.
     float mud = ka == 7 ? 1. - k : (kb == 7 ? k : 0.);
@@ -109,8 +113,8 @@ void fragment() {
         vec3 look = normalize(at - eye);
         vec3 r = reflect(look, normalize(mix(n, vec3(0., 1., 0.), deep * .96)));
         float f = .04 + .96 * pow(1. - max(0., -look.y), 5.);
-        vec3 above = textureLod(sky, vec2(atan(r.x, -r.z) / TAU + .5, 1. - (asin(clamp(r.y, 0., 1.)) / PI + .03) / .53), 0.).rgb * (.25 + .75 * s.g);
-        c = mix(c * (1. - .35 * deep), above, f * max(deep, mud * .18));
+        r.y = max(r.y, 0.);
+        c = mix(c * (1. - .35 * deep), sky_in(r) * (.25 + .75 * s.a), f * max(deep, mud * .18));
     }
 #endif
     c = mix(c, mist.rgb, mist.a);

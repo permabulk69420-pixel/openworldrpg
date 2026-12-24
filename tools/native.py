@@ -60,6 +60,13 @@ class Light:
         lib.facing(len(p), _p(p), _p(n), C.c_float(reach), C.c_float(near), samples, _p(out))
         return out
 
+    def lamps(self, points, normals, lamps, samples=16, reach=16.0):
+        """What the windows and lanterns in `lamps` throw on each spot."""
+        p, n, l = _f(points).reshape(-1, 3), _f(normals).reshape(-1, 3), _f(lamps).reshape(-1, 16)
+        out = np.zeros(len(p), np.float32)
+        lib.lamps(len(p), _p(p), _p(n), len(l), _p(l), C.c_float(reach), samples, _p(out))
+        return out
+
 
 def texels(uv, pos, normal, w, h):
     """For each texel of a light map: is it used, where on the surface it is, and which way that faces."""

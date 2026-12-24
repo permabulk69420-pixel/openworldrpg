@@ -15,6 +15,9 @@ var shadow: MeshInstance3D
 var away := INF
 var solid: AnimatableBody3D
 var settled := false
+var hours := Vector2(6.2, 20.6) # when he is out and about
+var home := false # he has gone in for the night
+var next_light := 0.
 
 func setup(name_: String, world_: Node3D, player_: Node3D) -> void:
     kind = name_
@@ -82,11 +85,13 @@ func settle(floor_ := 0.) -> bool:
     if is_nan(y):
         return false
     global_position.y = y + floor_
-    var light: Vector2 = world.light_at(global_position)
+    var light: Vector3 = world.light_at(global_position)
     for m in paints:
-        m.set_shader_parameter("shade", Vector2(light.x, maxf(light.y, .42)))
+        m.set_shader_parameter("shade", Vector3(light.x, maxf(light.y, .42), light.z))
     var out: Vector3 = -world.sun_way
     out.y = 0.
+    # How long it is for how high the sun stands: the picture is drawn for 37 degrees.
+    var long := clampf(out.length() / maxf(world.sun_way.y, .05) / 1.32, .35, 2.2)
     out = out.normalized()
     var tip := global_position + out * 2.
     var side := global_position + out.cross(Vector3.UP) * .5
@@ -95,11 +100,32 @@ func settle(floor_ := 0.) -> bool:
     var x := (Vector3(tip.x, rise + floor_, tip.z) - global_position).normalized() if not is_nan(rise) else out
     var z := (Vector3(side.x, lean + floor_, side.z) - global_position).normalized() if not is_nan(lean) else out.cross(Vector3.UP)
     var up := z.cross(x).normalized()
-    shadow.global_transform = Transform3D(Basis(x, up, x.cross(up)), global_position + up * .03)
-    (shadow.material_override as ShaderMaterial).set_shader_parameter("sun", light.x)
+    shadow.global_transform = Transform3D(Basis(x * long, up, x.cross(up)), global_position + up * .03)
+    (shadow.material_override as ShaderMaterial).set_shader_parameter("sun", light.x * world.glare)
     return true
 
+## Nobody works at three in the morning. They come and go while the player is looking the other way.
+func turned_in() -> bool:
+    var due: bool = (world.hour < hours.x or world.hour > hours.y) and not busy()
+    if due != home:
+        var to := global_position - player.global_position
+        to.y = 0.
+        if to.length() > 75. or to.length() > 2. and to.normalized().dot(-player.global_basis.z) < .35 or not settled and not home:
+            home = due
+            solid.get_child(0).disabled = home
+            settled = false
+            visible = false
+            clips.active = false
+            global_position.y = -300. if home else 0.
+    return home
+
+## Has he something to finish first.
+func busy() -> bool:
+    return false
+
 func _process(delta: float) -> void:
+    if turned_in():
+        return
     away = global_position.distance_to(player.global_position)
     var awake := away < GONE
     visible = awake and settled
@@ -107,8 +133,10 @@ func _process(delta: float) -> void:
     if not awake:
         settled = false
         return
-    if not settled:
-        settled = settle(get_meta("floor", 0.))
+    next_light -= delta
+    if not settled or next_light < 0.:
+        next_light = .5 # the light changes with the hour
+        settled = settle(get_meta("floor", 0.)) or settled
     look.active = away < 14.
     look.near = smoothstep(5.5, 3.2, away)
     act(delta)

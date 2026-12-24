@@ -67,6 +67,58 @@ dim={
 "value": 1.0
 }
 shade_here={
+"type": "vec3",
+"value": Vector3(1, 1, 0)
+}
+suns={
+"type": "vec3",
+"value": Vector3(0, 0, 1)
+}
+lows={
 "type": "vec2",
-"value": Vector2(1, 1)
+"value": Vector2(0, 0)
+}
+lamps_now={
+"type": "float",
+"value": 0.0
+}
+peaks={
+"type": "vec3",
+"value": Vector3(3.3, 2.8, 2.1)
+}
+sky_a={
+"type": "sampler2D",
+"value": "res://world/sky/afternoon.webp"
+}
+sky_b={
+"type": "sampler2D",
+"value": "res://world/sky/afternoon.webp"
+}
+fit_a={
+"type": "vec4",
+"value": Vector4(0.75, 0.42, 0.42, 1)
+}
+fit_b={
+"type": "vec4",
+"value": Vector4(0.75, 0.42, 0.42, 1)
+}
+sky_k={
+"type": "float",
+"value": 0.0
+}
+disc_way={
+"type": "vec3",
+"value": Vector3(-0.7916, 0.6089, -0.0507)
+}
+disc_light={
+"type": "vec3",
+"value": Vector3(3.3, 2.8, 2.1)
+}
+moon_way={
+"type": "vec4",
+"value": Vector4(0, 1, 0, 0)
+}
+hushed={
+"type": "float",
+"value": 0.0
 }

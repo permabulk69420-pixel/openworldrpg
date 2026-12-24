@@ -676,7 +676,7 @@ func _show() -> void:
     body.global_transform = pose
     paint.set_shader_parameter("nock", string_at)
     paint.set_shader_parameter("curve", bend_at(string_at.z))
-    var light: Vector2 = world.light_at(pose.origin)
+    var light: Vector3 = world.light_at(pose.origin)
     light = light if light.y > 0. else Vector2.ONE
     paint.set_shader_parameter("shade", light)
     wood.set_shader_parameter("shade", light)

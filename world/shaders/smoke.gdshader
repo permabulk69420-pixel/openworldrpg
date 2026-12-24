@@ -26,7 +26,8 @@ void vertex() {
     thick = smoothstep(0., .07, age) * pow(1. - age, 1.3) * INSTANCE_CUSTOM.y * 1.25;
     float d = dot(normalize(side * c.x + high * c.y + to * .6), sun_way);
     vec3 grey = mix(vec3(.50, .49, .48), vec3(.36, .42, .62), INSTANCE_CUSTOM.z);
-    shade = grey * (sky_light * .62 + sun_light * (.16 + .22 * max(d, 0.)));
+    // It takes on the colour of the air it hangs in.
+    shade = grey * (sky_light * .55 + sun_light * (.14 + .20 * max(d, 0.))) + haze.rgb * .42;
     mist = air(p, eye);
     VERTEX = p;
 }

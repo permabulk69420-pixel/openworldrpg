@@ -18,13 +18,13 @@ void vertex() {
     at += swing;
     vec3 n = normalize(mat3(MODEL_MATRIX) * NORMAL);
     n = normalize(mix(n, normalize(MODEL_MATRIX[1].xyz), lie));
-    float sun = sun_at(INSTANCE_CUSTOM, VERTEX);
+    float sun = sun_at(suns_of(INSTANCE_CUSTOM), VERTEX);
     float sky = sky_at(COLOR.a, COLOR.r, VERTEX);
     float tone = .82 + .36 * fract(COLOR.b * 7.31);
     vec3 eye = MAIN_CAM_INV_VIEW_MATRIX[3].xyz;
     // Leaves catch fire when the sun is behind them.
     float behind = pow(max(0., dot(normalize(at - eye), sun_way)), 4.);
-    glow = (lit(n, sun * (.35 + .65 * COLOR.r), sky, thin) + sun_light * sun * behind * thin * vec3(.5, .6, .34)) * tone * tint;
+    glow = (lit(n, sun * (.35 + .65 * COLOR.r), sky, thin) + sun_light * sun * behind * thin * vec3(.5, .6, .34) + by_lamps(n, sun_at(lamps_of(INSTANCE_CUSTOM), VERTEX))) * tone * tint;
     mist = air(at, eye);
     // The swing as the plant itself sees it: its three axes are square to each other, but not always as long.
     mat3 own = mat3(MODEL_MATRIX);

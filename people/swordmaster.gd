@@ -38,7 +38,7 @@ const GUARD := {"grip": Vector3(-.09, 1.05, .31), "way": Vector3(.05, .72, .69),
 # Thrown aside: open to whichever side the sword went.
 const THROWN := {"body": [Vector3(-8, -22, 0), Vector3(-20, 0, 0)], "elbows": [Vector3(.8, -.3, -.4), Vector3(-.9, -.2, -.3)]}
 
-var home := Vector3.INF # where he stands when he has nobody to fight
+var post := Vector3.INF # where he stands when he has nobody to fight
 var home_facing := 0.
 var ring := Vector3.INF # the middle of the sparring ring, and
 var ring_wide := 3.6 # how far from it he may go
@@ -86,6 +86,9 @@ func setup(name_: String, world_: Node3D, player_: Node3D) -> void:
 func fighting() -> bool:
     return state != DRILL
 
+func busy() -> bool:
+    return fighting()
+
 ## The sword is in his hands and can hit and be hit.
 func armed() -> bool:
     return state != DRILL and fighter.influence > .95
@@ -99,18 +102,18 @@ static func _held(grip: Vector3, way: Vector3, palm: Vector3) -> Transform3D:
     return Transform3D(Basis(y.cross(z), y, z), grip)
 
 func act(delta: float) -> void:
-    if home == Vector3.INF:
-        home = global_position
+    if post == Vector3.INF:
+        post = global_position
         home_facing = rotation.y
         if ring == Vector3.INF:
-            ring = home
+            ring = post
     since += delta
     var inside := Vector2(player.global_position.x - ring.x, player.global_position.z - ring.z).length() < ring_wide + .8
     var wanted := foe != null and inside
     if state == DRILL:
         _drill(delta, wanted)
         return
-    if state == LEAVE and since > .3 and Vector2(home.x - global_position.x, home.z - global_position.z).length() < .12:
+    if state == LEAVE and since > .3 and Vector2(post.x - global_position.x, post.z - global_position.z).length() < .12:
         # Back in his place: lower the sword and be as he was.
         fighter.influence = move_toward(fighter.influence, 0., delta * 2.)
         play("idle")
@@ -270,7 +273,7 @@ func _fight(delta: float, wanted: bool) -> void:
                 _go(RETURN)
         LEAVE:
             hold = grip_now.interpolate_with(_held(Vector3(-.17, .92, .24), Vector3(.12, -.35, .93), Vector3(1, .1, -.1)), 1. - exp(-delta * 4.))
-            var back := home - global_position
+            var back := post - global_position
             back.y = 0.
             walk = back.limit_length(1.) * 1.1
             var look_to := atan2(back.x, back.z) if back.length() > .6 else home_facing
