@@ -67,6 +67,8 @@ THINGS = [
 ]
 YARD = [(-32, 415.5), (-7, 416), (-6.5, 433), (-32.5, 432)]
 RING = (-25.3, 424.9, 4.4)  # the sparring ring in it: its middle and how far it is to the rail. It is open to the north
+# Marks for archers down the lane between the apple trees, and where the bow stands.
+BUTTS = [("target", -17.4, 450.5, N), ("target", -17.6, 468.0, N + 0.06), ("bow_stand", -15.3, 431.6, N)]
 RING_BENCHES = [(-25.0, 430.45, S), (-21.3, 429.0, S + 0.78), (-19.75, 425.2, E)]
 CHURCHYARD = [(-140, 370), (-101, 371), (-99, 401), (-138, 407)]
 MILL_WHEEL = (14.6 - 5.2, 352.0)  # its axle, 0.9 m above the mill's floor

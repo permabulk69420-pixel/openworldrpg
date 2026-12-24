@@ -13,6 +13,8 @@
 [ext_resource type="Script" path="res://world/voices.gd" id="9"]
 [ext_resource type="Script" path="res://people/people.gd" id="10"]
 [ext_resource type="Script" path="res://combat/combat.gd" id="11"]
+[ext_resource type="Script" path="res://combat/carry.gd" id="12"]
+[ext_resource type="Script" path="res://combat/archery.gd" id="13"]
 
 [sub_resource type="ShaderMaterial" id="SkyPaint"]
 shader = ExtResource("5")
@@ -63,6 +65,7 @@ autoplay = true
 
 [node name="Player" type="CharacterBody3D" parent="."]
 collision_layer = 2
+collision_mask = 9
 floor_snap_length = 0.27
 floor_constant_speed = true
 script = ExtResource("2")
@@ -95,9 +98,23 @@ pose = &"grip"
 [node name="Hands" type="Node3D" parent="Player/Origin"]
 script = ExtResource("3")
 
-[node name="Combat" type="Node3D" parent="." node_paths=PackedStringArray("world", "hands", "head", "people")]
+[node name="Carry" type="Node3D" parent="." node_paths=PackedStringArray("hands", "head")]
+script = ExtResource("12")
+hands = NodePath("../Player/Origin/Hands")
+head = NodePath("../Player/Origin/Head")
+
+[node name="Combat" type="Node3D" parent="." node_paths=PackedStringArray("world", "hands", "head", "people", "carry")]
 script = ExtResource("11")
 world = NodePath("../World")
 hands = NodePath("../Player/Origin/Hands")
 head = NodePath("../Player/Origin/Head")
 people = NodePath("../People")
+carry = NodePath("../Carry")
+
+[node name="Archery" type="Node3D" parent="." node_paths=PackedStringArray("world", "hands", "head", "carry", "combat")]
+script = ExtResource("13")
+world = NodePath("../World")
+hands = NodePath("../Player/Origin/Hands")
+head = NodePath("../Player/Origin/Head")
+carry = NodePath("../Carry")
+combat = NodePath("../Combat")

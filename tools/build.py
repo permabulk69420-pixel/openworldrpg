@@ -43,6 +43,25 @@ SHADELESS = ("grass_a", "grass_b", "turf", "clover", "bush_a", "stones", "meadow
 # Town things that repeat so often that they are drawn as instances. The rest are joined together.
 FENCES = ("fence_rail", "fence_rail_b", "fence_wattle", "fence_pale", "fence_post", "gate_field", "gate_open", "wall_dry", "bed_a", "bed_b")
 
+# Fences that can be shot and struck through: their rails and posts, as (middle, size). People still cannot walk through.
+def bars(half, rails, posts, tall):
+    return [((0, y, 0), (2 * half, 2 * r, 2 * r)) for y, r in rails] + [((x, tall / 2, 0), (0.17, tall, 0.17)) for x in posts]
+
+
+OPEN = {
+    "fence_rail": bars(1.5, ((0.30, 0.062), (0.70, 0.066), (1.10, 0.070)), (-1.5, 0.0), 1.25),
+    "fence_rail_b": bars(1.5, ((0.30, 0.062), (1.10, 0.070)), (-1.5, 0.0), 1.25),
+    "ring_rail": bars(1.0, ((0.45, 0.047), (0.92, 0.056)), (-1.0,), 1.02),
+}
+
+
+def block(middle, size):
+    """The twelve triangles of a box."""
+    p = np.array([[x, y, z] for x in (-0.5, 0.5) for y in (-0.5, 0.5) for z in (-0.5, 0.5)]) * size + middle
+    q = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
+    return p[[i for a, b, c, d in q for i in (a, b, c, a, c, d)]]
+
+
 t0 = time.time()
 say = lambda *a: print("%5.0f s" % (time.time() - t0), *a, flush=True)
 kits = K.everything()
@@ -376,14 +395,18 @@ for cx, cz in DOING:
     f.add("layers", paint[..., :4])
     if len(order) > 5:
         f.add("layers2", paint[..., 4:8])
-    tris = []
+    tris, fill = [], []
     for name, m in [(k, b[:, :12].reshape(-1, 3, 4)) for k, b in buffers.items()] + [(k, v[0]) for k, v in STAND.items()]:
         if "COL" not in kits[name]:
             continue
         m = m[(m[:, 0, 3] >= x0) & (m[:, 0, 3] < x0 + C) & (m[:, 2, 3] >= z0) & (m[:, 2, 3] < z0 + C)].astype(float)
         for p in kits[name]["COL"] if len(m) else ():
             t = p["pos"][p["index"]].reshape(-1, 3)
-            tris.append((np.einsum("nij,kj->nki", m[:, :, :3], t) + m[:, None, :, 3] - (x0, 0, z0)).reshape(-1, 3))
+            laid = lambda t: (np.einsum("nij,kj->nki", m[:, :, :3], t) + m[:, None, :, 3] - (x0, 0, z0)).reshape(-1, 3)
+            if name in OPEN:
+                fill.append(laid(t))
+                t = np.concatenate([block(*b) for b in OPEN[name]])
+            tris.append(laid(t))
     for name, b in buffers.items():
         b = b[inside(b, x0, z0)].copy()
         if not len(b):
@@ -398,6 +421,8 @@ for cx, cz in DOING:
     if tris:
         f.add("solid", np.concatenate(tris).astype(np.float32))
         solid += sum(len(t) for t in tris) // 3
+    if fill:
+        f.add("fill", np.concatenate(fill).astype(np.float32))
     f.save(x=cx, z=cz, cells=n, grid=grid, kinds=[names[k] for k in order])
 
     f = File(f"mid_{cx}_{cz}")
@@ -603,7 +628,12 @@ c, s = np.cos(-0.13), np.sin(-0.13)
 slot = np.float32([[-1, 0, 0, -0.14], [0, -c, -s, 0.075 + 0.885 * c], [0, -s, c, 0.135 + 0.885 * s], [0, 0, 0, 1]])
 slot = STAND["rack"][0][0][:3] @ slot
 ring = [town.RING[0], float(L.ground(*town.RING[:2])), town.RING[1], town.RING[2]]
+# The bow stands in its own rack with the quiver on a peg beside it.
+stand = STAND["bow_stand"][0][0][:3]
+lean = np.float32([[1, 0, 0, -0.38], [0, np.cos(-0.05), -np.sin(-0.05), 0.83], [0, np.sin(-0.05), np.cos(-0.05), 0.045], [0, 0, 0, 1]])
+hang = np.float32([[1, 0, 0, -0.10], [0, 1, 0, 0.90], [0, 0, 1, 0.09], [0, 0, 0, 1]])
 f.save(
+    bow=(stand @ lean).tolist(), quiver=(stand @ hang).tolist(), targets=[m[:3].tolist() for m in STAND["target"][0]],
     sword=slot.tolist(), ring=ring, dummies=[[t[1], float(L.ground(t[1], t[2])), t[2]] for t in town.THINGS if t[0] == "dummy"],
     smoke=smoke, motes=motes, voices=voices, people=people, maid=maid, runestone=stone[:3].tolist(), tower=tower.tolist(), cx=L.CX, cz=L.CZ, chunk=C, wheel=[town.MILL_WHEEL[0], float(L.water(town.MILL_WHEEL[1])) + 1.15 + 0.9, town.MILL_WHEEL[1]], start=[L.START[0], float(L.ground(*L.START)), L.START[1]], sun=SUN.tolist(),
     small=SMALL, tall=TALL, big=BIG, broad=BROAD, mean=np.array(mean).tolist(), doing=DOING,

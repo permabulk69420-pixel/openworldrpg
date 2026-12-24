@@ -376,6 +376,17 @@ func near(x: int, z: int) -> void:
         faces.set_faces(vectors("solid"))
         solid.shape = faces
         add(body, solid, "Things")
+    # What only people are stopped by: the gaps in open fences.
+    if arrays.has("fill"):
+        var gaps: StaticBody3D = add(root, StaticBody3D.new(), "Gaps")
+        gaps.collision_layer = 8
+        gaps.collision_mask = 0
+        var shape := CollisionShape3D.new()
+        var faces := ConcavePolygonShape3D.new()
+        faces.backface_collision = true
+        faces.set_faces(vectors("fill"))
+        shape.shape = faces
+        add(gaps, shape, "Fences")
     for group in ["large", "small"]:
         var kinds := {}
         for key: String in arrays:
@@ -462,8 +473,12 @@ func alive(root: Node) -> void:
         way.append(Vector3(p[0], 0, p[1]))
     who.maid.append(way)
     root.set_meta("people", who)
-    var held: Array = info.sword
-    root.set_meta("sword", Transform3D(Vector3(held[0][0], held[1][0], held[2][0]), Vector3(held[0][1], held[1][1], held[2][1]), Vector3(held[0][2], held[1][2], held[2][2]), Vector3(held[0][3], held[1][3], held[2][3])))
+    var stands := func(m: Array) -> Transform3D:
+        return Transform3D(Vector3(m[0][0], m[1][0], m[2][0]), Vector3(m[0][1], m[1][1], m[2][1]), Vector3(m[0][2], m[1][2], m[2][2]), Vector3(m[0][3], m[1][3], m[2][3]))
+    root.set_meta("sword", stands.call(info.sword))
+    root.set_meta("bow", stands.call(info.bow))
+    root.set_meta("quiver", stands.call(info.quiver))
+    root.set_meta("targets", info.targets.map(stands))
     root.set_meta("ring", Vector4(info.ring[0], info.ring[1], info.ring[2], info.ring[3]))
     root.set_meta("dummies", info.dummies.map(func(d: Array): return Vector3(d[0], d[1], d[2])))
     root.set_meta("sun", Vector3(info.sun[0], info.sun[1], info.sun[2]))

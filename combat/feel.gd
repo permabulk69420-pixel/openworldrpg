@@ -47,3 +47,29 @@ const PARRIES := .60 # how many of them he tries to stop
 const RIPOSTE := .45 # how often he hits straight back after that
 const HIS_WRIST := 520.
 const HIS_HAND := 520.
+
+# --- The bow. How it nocks, draws and shoots is taken from Oasis
+const BRACE := .155 # from the grip to the string at rest
+const FULL := .67 # and at full draw
+const NOCKS := .18 # how near the string a hand with an arrow has to come
+const LEAST := .08 # drawn less than this it does not shoot
+const SLOWEST := 8. # an arrow's speed at no draw at all
+const FASTEST := 52. # and at full draw, in m/s
+const CLICKS := 5 # felt on the way to full draw
+const DRAG := .0022
+const ARROW := .75
+# How steady you are. Every pair is a beginner, then somebody who has got good
+const WANDER := [2.3, .14] # how far the aim drifts, in degrees
+const SETTLES := [.95, .45] # seconds from full draw until it is as steady as it gets
+const TIRES := [2.4, 7.] # seconds until the arms begin to shake
+const STEADY := .42 # how much of the drift is left when it has settled
+const LEARN_SHOT := .006 # how much every proper shot teaches, of what there is left to learn
+const LEARN_HIT := .020 # and every one that hits something worth hitting
+const LEARN_FAR := .0010 # more for each metre away it was
+
+# --- Carrying
+const BEHIND := .02 # a hand is over the shoulder from this far in front of the neck, and anywhere behind
+const HIP_OUT := .24
+const HIP_DOWN := .80 # below the eyes
+const HIP_WIDE := .30 # a hand this near a hip can hang the sword there or take it
+const HIP_TALL := .36

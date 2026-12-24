@@ -133,15 +133,18 @@ func _go(to: int) -> void:
     state = to
     since = 0.
 
+func _on_guard() -> void:
+    play("guard")
+    fighter.active = true
+    fighter.plant(global_transform)
+    sword.place(global_transform * grip_now)
+    fighter.sword = sword.pose()
+    rest = 1.1
+    _go(READY)
+
 func _drill(delta: float, wanted: bool) -> void:
     if wanted:
-        play("guard")
-        fighter.active = true
-        fighter.plant(global_transform)
-        sword.place(global_transform * grip_now)
-        fighter.sword = sword.pose()
-        rest = 1.1
-        _go(READY)
+        _on_guard()
         return
     var to := player.global_position - global_position
     var close := away < 4.5
@@ -448,6 +451,10 @@ func _bent(way: Vector3, much: float) -> Vector3:
 
 ## A blow landed on him.
 func hurt(where: String, way: Vector3, fast: float) -> void:
+    if state == DRILL:
+        # Struck out of nowhere: on guard at once.
+        _on_guard()
+        fighter.influence = 1.
     var hard := clampf(fast / 9., .35, 1.3)
     shaken[1] += _bent(way, 500. * hard) * (1. if where in ["head", "chest", "shoulder"] else .5)
     travel += Vector3(way.x, 0, way.z) * 1.9 * hard
@@ -460,6 +467,14 @@ func hurt(where: String, way: Vector3, fast: float) -> void:
 ## What of him can be hit: [name, one end, other end, how thick].
 func body() -> Array:
     var j := fighter.joints
+    if not fighter.active:
+        # He is only moving as his clip does: ask the bones.
+        j = {}
+        for part: Array in [["head", "head"], ["neck", "neck_01"], ["belly", "pelvis"], ["chest", "spine_03"], ["shoulder", "upperarm"], ["elbow", "lowerarm"], ["hand", "hand"], ["hip", "thigh"], ["knee", "calf"], ["foot", "foot"]]:
+            for side: String in (["_l", "_r"] if part[0] in ["shoulder", "elbow", "hand", "hip", "knee", "foot"] else [""]):
+                j[part[0] + side] = skeleton.global_transform * skeleton.get_bone_global_pose(skeleton.find_bone(part[1] + side)).origin
+        j.head += Vector3.UP * .10
+        j.chest += Vector3.UP * .16
     if j.is_empty():
         return []
     return [

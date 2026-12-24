@@ -6,17 +6,19 @@ extends Node3D
 const Feel := preload("feel.gd")
 const Blade := preload("blade.gd")
 const Person := preload("res://people/swordmaster.gd")
+const Loose := preload("loose.gd")
 const STEP := .05 # how far a tip may go in one step
 const MOST := 14
 const HILT := -.15 # your blade stops his from here up: the hilt counts too
 const FEELERS := [.22, .42, .60, .76, .885] # where along the blade walls and fences are felt for
 
-enum {RACK, HELD, LOOSE}
+enum {RACK, HELD, LOOSE, HIP}
 
 @export var world: Node3D
 @export var hands: Node3D
 @export var head: Node3D
 @export var people: Node3D
+@export var carry: Node3D
 
 var controllers: Array[XRController3D]
 var sword := Blade.new()
@@ -28,10 +30,9 @@ var second := -1 # the other one, if it has it too
 var seat: Array[float] = [0., 0.] # where along the grip each hand is
 var grasp: Array[Transform3D] = [Transform3D.IDENTITY, Transform3D.IDENTITY] # how a hand lies on a grip
 var fingers: Array[Dictionary] = [{}, {}]
-var squeezed: Array[bool] = [false, false]
 var near: Array[bool] = [false, false]
-var fallen: RigidBody3D
-var fallen_for := 0.
+var fallen: Loose
+var hip := 0 # which one it hangs at
 var master: Person
 var side := Vector3.ZERO # which side of his blade yours is on
 var apart := 1. # seconds since they last touched
@@ -42,8 +43,7 @@ var knocked := 1.
 var paint: ShaderMaterial
 var flash: MeshInstance3D
 var hurt := 0.
-var voices: Array[AudioStreamPlayer3D] = []
-var sounds := {}
+var noise := preload("noise.gd").new()
 signal met(what: String, fast: float)
 
 func _ready() -> void:
@@ -62,17 +62,7 @@ func _ready() -> void:
         mesh.material_override = paint
         mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
         mesh.visibility_range_end = 60.
-    for kind: String in {"clack": 6, "knock": 4, "thump": 4, "straw": 4, "struck": 3, "swish": 4, "drop": 2}:
-        var n: int = {"clack": 6, "knock": 4, "thump": 4, "straw": 4, "struck": 3, "swish": 4, "drop": 2}[kind]
-        sounds[kind] = range(n).map(func(i: int): return load("res://combat/sound/%s_%d.wav" % [kind, i]))
-    sounds["grab"] = [load("res://combat/sound/grab.wav")]
-    for i in 8:
-        var v := AudioStreamPlayer3D.new()
-        v.unit_size = 3.
-        v.max_distance = 60.
-        v.attenuation_filter_cutoff_hz = 20500.
-        add_child(v)
-        voices.append(v)
+    add_child(noise)
     flash = MeshInstance3D.new()
     var quad := QuadMesh.new()
     quad.size = Vector2(1.6, 1.6)
@@ -117,7 +107,7 @@ func _find_master() -> void:
     for p in people.get_children():
         if p is Person:
             master = p
-            master.swung.connect(func(): _play("swish", master.sword.point(.6), .8, 2.))
+            master.swung.connect(func(): noise.play("swish", master.sword.point(.6), .8, .9))
             if world.far.has_meta("ring"):
                 var r: Vector4 = world.far.get_meta("ring")
                 master.ring = Vector3(r.x, r.y, r.z)
@@ -156,9 +146,6 @@ func _process(delta: float) -> void:
 
 # ------------------------------------------------------------------ in the hand
 
-func _grip_of(i: int) -> float:
-    return controllers[i].get_float(&"grip")
-
 ## Where a hand would like the sword to be.
 func _in_hand(i: int) -> Transform3D:
     var grip: Basis = controllers[i].global_basis.orthonormalized()
@@ -191,39 +178,35 @@ func _wanted() -> Transform3D:
 
 func _hands(_delta: float) -> void:
     for i in 2:
-        var grip := _grip_of(i)
-        var closed := grip > (.35 if squeezed[i] else .6)
-        var just := closed and not squeezed[i]
-        squeezed[i] = closed
-        var seen: bool = hands.hands[i].visible
-        if state == HELD and i == main:
-            if not closed and seen:
-                if second >= 0:
+        if state == HELD and (i == main or i == second):
+            if not carry.closed[i] and carry.seen[i]:
+                carry.holds[i] = &""
+                if i == second:
+                    second = -1
+                    _hold_harder()
+                elif second >= 0:
                     main = second
                     second = -1
                     _hold_harder()
                 else:
-                    _drop()
+                    _let_go(i)
             continue
-        if state == HELD and i == second:
-            if not closed and seen:
-                second = -1
-                _hold_harder()
-            continue
-        if not seen:
+        if not carry.seen[i] or carry.holds[i] != &"":
+            near[i] = false
             continue
         var where := sword.pose() if state != LOOSE else fallen.global_transform
         var in_reach := Vector3(where.affine_inverse() * controllers[i].global_position)
         var y := clampf(in_reach.y, -.19, .03)
         var gap := in_reach.distance_to(Vector3(0, y, 0))
         var reach: float = Feel.SECOND if state == HELD else (Feel.REACH if state == RACK else .30)
-        var can := gap < reach
+        var can: bool = gap < reach or (state == HIP and carry.at_hip(i) == hip)
         if can and not near[i] and state != HELD:
-            _buzz(i, .12, .02)
+            carry.buzz(i, .12, .02)
         near[i] = can
-        if can and just:
+        if can and carry.just[i]:
             if state == HELD:
                 second = i
+                carry.holds[i] = &"sword"
                 # It has to leave room for the first hand.
                 seat[i] = -.115 if seat[main] > -.06 else .0
             else:
@@ -242,69 +225,60 @@ func _take(i: int) -> void:
     second = -1
     seat[i] = 0.
     state = HELD
+    carry.holds[i] = &"sword"
     felt.clear()
     var from := sword.pose()
     sword.place(_in_hand(i))
     # It comes to the hand from where it was.
     sword.at = from.origin
     sword.turn = from.basis.get_rotation_quaternion()
-    _play("grab", from.origin, 1.)
-    _buzz(i, .35, .05)
+    noise.play("grab", from.origin, 1.)
+    carry.buzz(i, .35, .05)
 
 func _hold_harder() -> void:
     sword.wrist = Feel.WRIST_TWO if second >= 0 else Feel.WRIST_ONE
     sword.heft = Feel.STEADY_TWO if second >= 0 else 1.
 
-func _drop() -> void:
+## Opened by a hip it hangs there, by the rack it goes back, and anywhere else it falls.
+func _let_go(i: int) -> void:
     main = -1
     second = -1
-    # Let go of it by the rack and it is back in its place.
+    var side_: int = carry.at_hip(i)
+    if side_ >= 0:
+        state = HIP
+        hip = side_
+        noise.play("grab", sword.at, .7)
+        carry.buzz(i, .32, .04)
+        return
     if sword.at.distance_to(rack.origin) < .45:
         state = RACK
         sword.place(rack)
-        _play("knock", rack.origin, .5)
+        noise.play("knock", rack.origin, .5)
         return
     state = LOOSE
-    fallen_for = 0.
-    fallen = RigidBody3D.new()
-    fallen.collision_layer = 0
-    fallen.collision_mask = 1
-    fallen.mass = 1.3
-    fallen.continuous_cd = true
-    for part: Array in [[Vector3(.05, .85, .03), .46], [Vector3(.21, .03, .03), .064], [Vector3(.036, .22, .036), -.10]]:
-        var shape := CollisionShape3D.new()
-        var box := BoxShape3D.new()
-        box.size = part[0]
-        shape.shape = box
-        shape.position.y = part[1]
-        fallen.add_child(shape)
-    fallen.contact_monitor = true
-    fallen.max_contacts_reported = 2
-    fallen.body_entered.connect(func(_b: Node): if fallen and fallen.linear_velocity.length() > .5: _play("drop", fallen.global_position, clampf(fallen.linear_velocity.length() * .3, .2, 1.)))
-    add_child(fallen)
-    fallen.global_transform = sword.pose()
-    fallen.linear_velocity = sword.speed.limit_length(9.)
-    fallen.angular_velocity = sword.spin.limit_length(14.)
+    fallen = Loose.let_go(self, [[Vector3(.05, .85, .03), Vector3(0, .46, 0)], [Vector3(.21, .03, .03), Vector3(0, .064, 0)], [Vector3(.036, .22, .036), Vector3(0, -.10, 0)]],
+        sword.pose(), sword.speed, sword.spin, noise)
 
 func _show() -> void:
     if state == LOOSE:
-        fallen_for += get_process_delta_time()
         body.global_transform = fallen.global_transform
         # Left lying, it is put back.
-        if fallen_for > 25. or fallen.global_position.distance_to(head.global_position) > 14.:
+        if fallen.forgotten(head.global_position):
             fallen.queue_free()
             fallen = null
             state = RACK
             sword.place(rack)
+    if state == HIP:
+        sword.place(carry.at_side(hip))
     if state != LOOSE:
         body.global_transform = sword.pose()
     var light: Vector2 = world.light_at(body.global_position)
     paint.set_shader_parameter("shade", light if light.y > 0. else Vector2(1., 1.))
-    for i in 2:
-        var has := state == HELD and (i == main or i == second)
-        hands.grasp[i] = fingers[i] if has else {}
-        if has:
-            hands.hands[i].global_transform = sword.pose() * Transform3D(Basis.IDENTITY, Vector3.UP * seat[i]) * _lies(i)
+    if state == HELD:
+        for i: int in [main, second]:
+            if i >= 0:
+                hands.grasp[i] = fingers[i]
+                hands.hands[i].global_transform = sword.pose() * Transform3D(Basis.IDENTITY, Vector3.UP * seat[i]) * _lies(i)
 
 ## The hand's place on a grip. The left hand comes from the other side.
 func _lies(i: int) -> Transform3D:
@@ -383,7 +357,7 @@ func _blades(foe: Person) -> void:
     if apart > .09 and into > Feel.TOUCH:
         var where := (c[0] + c[1]) * .5
         var threw := foe.met(-va.dot(n), -n * maxf(-va.dot(n), 0.))
-        _play("clack" if into > 3.5 else "knock", where, clampf(into / 11., .15, 1.))
+        noise.play("clack" if into > 3.5 else "knock", where, clampf(into / 11., .15, 1.))
         _shock(clampf(into / 10., .15, 1.), .10 if threw else .06)
         met.emit("thrown" if threw else "blade", into)
     apart = 0.
@@ -414,7 +388,7 @@ func _land(blade: Blade, limb: Array, foe: Person) -> void:
         return
     if foe:
         var real := fast > Feel.CUT and blade.arc > Feel.CUT_ARC
-        _play("thump" if limb[0] != "head" or not real else "knock", c[0], clampf(fast / 9., .15, 1.))
+        noise.play("thump" if limb[0] != "head" or not real else "knock", c[0], clampf(fast / 9., .15, 1.))
         _shock(clampf(fast / 9., .15, .9), .07)
         if real:
             foe.hurt(limb[0], -n, fast)
@@ -422,9 +396,9 @@ func _land(blade: Blade, limb: Array, foe: Person) -> void:
     elif master.to_strike() and fast > 2.:
         master.struck_him()
         hurt = 1.
-        _play("struck", c[0], 1.)
+        noise.play("struck", c[0], 1.)
         for i in 2:
-            _buzz(i, 1., .16)
+            carry.buzz(i, 1., .16)
         met.emit("struck", fast)
 
 ## Walls, fences, posts and the ground stop the blade as well.
@@ -452,7 +426,7 @@ func _walls() -> void:
                 sword.push(now, n * into * 1.12 / sword.give(now, n))
                 if knocked > .12 and into > Feel.TOUCH:
                     var straw := _straw(hit.position)
-                    _play("straw" if straw else "thump" if hit.collider is AnimatableBody3D else ("clack" if into > 5. else "knock"), hit.position, clampf(into / 10., .12, 1.))
+                    noise.play("straw" if straw else "thump" if hit.collider is AnimatableBody3D else ("clack" if into > 5. else "knock"), hit.position, clampf(into / 10., .12, 1.))
                     _shock(clampf(into / 10., .12, 1.), .07)
                     met.emit("straw" if straw else "wall", into)
                 knocked = 0.
@@ -473,27 +447,10 @@ func _hiss(delta: float) -> void:
     var tip := sword.speed_at(sword.point(Blade.TIP)).length()
     if tip > Feel.SWISH and hissed > .32:
         hissed = 0.
-        _play("swish", sword.point(.7), clampf((tip - Feel.SWISH) / 12. + .25, .2, .9), clampf(.85 + tip * .015, .9, 1.25))
+        noise.play("swish", sword.point(.7), clampf((tip - Feel.SWISH) / 12. + .25, .2, .9), clampf(.85 + tip * .015, .9, 1.25))
 
 func _shock(much: float, long: float) -> void:
     if main >= 0:
-        _buzz(main, much, long)
+        carry.buzz(main, much, long)
     if second >= 0:
-        _buzz(second, much * .8, long)
-
-func _buzz(i: int, much: float, long: float) -> void:
-    controllers[i].trigger_haptic_pulse(&"haptic", 0., much, long, 0.)
-
-func _play(kind: String, where: Vector3, loud: float, pitch := 1.) -> void:
-    var best := voices[0]
-    for v in voices:
-        if not v.playing:
-            best = v
-            break
-        if v.get_playback_position() > best.get_playback_position():
-            best = v
-    best.stream = sounds[kind].pick_random()
-    best.global_position = where
-    best.volume_db = linear_to_db(loud) + 2.
-    best.pitch_scale = (pitch if pitch < 2. else .9) * randf_range(.95, 1.06)
-    best.play()
+        carry.buzz(second, much * .8, long)

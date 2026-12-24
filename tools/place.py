@@ -342,6 +342,8 @@ def farmland(out):
     add(out, "fence_post", rows(corners[11][None], 0.8, 0.0, 0.0, yaw=np.zeros(1)))
     for bx, bz, yaw in town.RING_BENCHES:
         add(out, "bench", rows(np.array([[bx, bz]]), 1.0, 0.0, 0.0, yaw=np.array([yaw])))
+    for kit, bx, bz, yaw in town.BUTTS:
+        add(out, kit, rows(np.array([[bx, bz]]), 1.0, 0.0, 0.0, yaw=np.array([yaw])))
 
 
 def E_():
