@@ -1,0 +1,129 @@
+name: Quest build
+
+# Every push to main builds the game. The app is at the bottom of the run's page, ready to download.
+# "Run workflow" on the Actions page does the same and also puts it on the Releases page.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["tools/**", "**.md"]
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Put it on the Releases page
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quest-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GODOT: 4.7.2
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    outputs:
+      version: ${{ steps.name.outputs.version }}
+      file: ${{ steps.name.outputs.file }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Keep Godot between builds
+        uses: actions/cache@v6
+        with:
+          path: ~/godot
+          key: godot-${{ env.GODOT }}
+      - name: Keep the converted textures and models between builds
+        uses: actions/cache@v6
+        with:
+          path: .godot
+          key: imported-${{ env.GODOT }}-${{ github.sha }}
+          restore-keys: imported-${{ env.GODOT }}-
+      # One key signs every build, or the headset will not install a new one over the old one.
+      - name: Keep the signing key between builds
+        uses: actions/cache@v6
+        with:
+          path: ~/signing
+          key: quest-signing-key-1
+      - name: Godot
+        run: |
+          set -euo pipefail
+          from=https://github.com/godotengine/godot/releases/download/$GODOT-stable
+          app=Godot_v$GODOT-stable_linux.x86_64
+          if [ ! -x ~/godot/$app ]; then
+            mkdir -p ~/godot && cd ~/godot
+            curl -fsSLO --retry 3 $from/$app.zip
+            curl -fsSLO --retry 3 $from/Godot_v$GODOT-stable_export_templates.tpz
+            curl -fsSL --retry 3 $from/SHA512-SUMS.txt | grep -E "$app.zip|stable_export_templates.tpz" | sha512sum -c -
+            unzip -q $app.zip && rm $app.zip
+            unzip -q Godot_v$GODOT-stable_export_templates.tpz "templates/android*" templates/version.txt && rm *.tpz
+          fi
+          mkdir -p ~/bin ~/.local/share/godot/export_templates ~/.config/godot ~/signing
+          ln -sf ~/godot/$app ~/bin/godot
+          ln -sfn ~/godot/templates ~/.local/share/godot/export_templates/$GODOT.stable
+          echo ~/bin >> "$GITHUB_PATH"
+          if [ ! -f ~/signing/debug.keystore ]; then
+            keytool -genkeypair -keystore ~/signing/debug.keystore -storepass android -keypass android -alias androiddebugkey \
+              -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          cat > ~/.config/godot/editor_settings-${GODOT%.*}.tres <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/debug_keystore = "$HOME/signing/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          EOF
+      - name: Android parts
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.1.0" > /dev/null || true
+      - name: Build
+        run: |
+          export GODOT_ANDROID_KEYSTORE_RELEASE_PATH=$HOME/signing/debug.keystore
+          export GODOT_ANDROID_KEYSTORE_RELEASE_USER=androiddebugkey
+          export GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=android
+          bash tools/quest.sh
+      - name: Name it
+        id: name
+        run: |
+          version=$(sed -n 's/^version\/name="\(.*\)"/\1/p' export_presets.cfg)
+          mv build/OpenWorldRPG.apk "build/OpenWorldRPG-$version.apk"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "file=OpenWorldRPG-$version.apk" >> "$GITHUB_OUTPUT"
+          ls -la build
+      - uses: actions/upload-artifact@v7
+        with:
+          path: build/${{ steps.name.outputs.file }}
+          archive: false
+          retention-days: 30
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'workflow_dispatch' && inputs.release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.build.outputs.file }}
+          path: app
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          app=$(find app -name "*.apk" | head -1)
+          gh release view "v$VERSION" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1 \
+            && gh release upload "v$VERSION" "$app" --clobber -R "$GITHUB_REPOSITORY" \
+            || gh release create "v$VERSION" "$app" --target "$GITHUB_SHA" --title "Open World RPG $VERSION" --notes "For Quest 3." -R "$GITHUB_REPOSITORY"
