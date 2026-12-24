@@ -7,6 +7,7 @@ const Feel := preload("feel.gd")
 const Blade := preload("blade.gd")
 const Person := preload("res://people/swordmaster.gd")
 const Loose := preload("loose.gd")
+const GRIPS := preload("res://player/hands/grips.gd").GRIPS
 const STEP := .05 # how far a tip may go in one step
 const MOST := 14
 const HILT := -.15 # your blade stops his from here up: the hilt counts too
@@ -28,8 +29,6 @@ var rack := Transform3D.IDENTITY
 var main := -1 # the hand that has it, and
 var second := -1 # the other one, if it has it too
 var seat: Array[float] = [0., 0.] # where along the grip each hand is
-var grasp: Array[Transform3D] = [Transform3D.IDENTITY, Transform3D.IDENTITY] # how a hand lies on a grip
-var fingers: Array[Dictionary] = [{}, {}]
 var near: Array[bool] = [false, false]
 var fallen: Loose
 var hip := 0 # which one it hangs at
@@ -49,8 +48,6 @@ signal met(what: String, fast: float)
 func _ready() -> void:
     process_priority = 10
     controllers = hands.controllers
-    for i in 2:
-        _learn_grasp(i)
     rack = world.far.get_meta("sword") if world.far.has_meta("sword") else Transform3D(Basis.IDENTITY, Vector3(0, -50, 0))
     body = load("res://combat/sword.glb").instantiate()
     add_child(body)
@@ -75,33 +72,6 @@ func _ready() -> void:
     head.add_child(flash)
     sword.place(rack)
     _show()
-
-## Find how a closed hand lies round a grip: the line through the middle of its curled fingers.
-func _learn_grasp(i: int) -> void:
-    var hand: Node3D = hands.hands[i]
-    var s: Skeleton3D = hand.skeleton
-    var bend := {}
-    for j in hand.joints:
-        bend[j.key] = .80 if j.finger != 1 else .72
-    hand.pose(Vector3.ONE, 1., Transform3D.IDENTITY, bend, 1.)
-    fingers[i] = bend
-    var inside := hand.global_transform.affine_inverse() * s.global_transform
-    var tag := "b_%s_" % ("l" if i == 0 else "r")
-    var middle := func(finger: String) -> Vector3:
-        var sum := Vector3.ZERO
-        for n in 3:
-            sum += (inside * s.get_bone_global_pose(s.find_bone(tag + finger + str(n + 1)))).origin
-        return sum / 3.
-    var first: Vector3 = middle.call("index")
-    var last: Vector3 = middle.call("pinky")
-    var knuckle: Vector3 = (inside * s.get_bone_global_pose(s.find_bone(tag + "middle1"))).origin
-    var wrist: Vector3 = (inside * s.get_bone_global_pose(s.find_bone(tag + "hand"))).origin
-    var y := (first - last).normalized()
-    var centre := (first + last) * .5
-    # The edge looks the way the knuckles do.
-    var x := knuckle - wrist
-    x = (x - y * x.dot(y)).normalized()
-    grasp[i] = Transform3D(Basis(x, y, x.cross(y)), centre)
 
 func _find_master() -> void:
     for p in people.get_children():
@@ -277,12 +247,14 @@ func _show() -> void:
     if state == HELD:
         for i: int in [main, second]:
             if i >= 0:
-                hands.grasp[i] = fingers[i]
-                hands.hands[i].global_transform = sword.pose() * Transform3D(Basis.IDENTITY, Vector3.UP * seat[i]) * _lies(i)
+                hold(i, "sword", sword.pose() * Transform3D(Basis.IDENTITY, Vector3.UP * seat[i]))
 
-## The hand's place on a grip. The left hand comes from the other side.
-func _lies(i: int) -> Transform3D:
-    return grasp[i].affine_inverse()
+## Close a hand round a handle, as tools/grips.py worked out for its real shape. `handle` has x where the knuckles look and
+## y along it to the thumb's side.
+func hold(i: int, what: String, handle: Transform3D) -> void:
+    var grip: Dictionary = GRIPS["left" if i == 0 else "right"][what]
+    hands.grasp[i] = grip.bends
+    hands.hands[i].global_transform = handle * (grip.lies as Transform3D).affine_inverse()
 
 # ------------------------------------------------------------------ meeting things
 

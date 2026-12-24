@@ -423,7 +423,10 @@ func _learn(much: float) -> void:
 func _move(a: Arrow, delta: float) -> void:
     match a.state:
         HAND:
-            a.node.global_transform = Transform3D(Basis.looking_at(_ahead(a.hand), -controllers[a.hand].global_basis.orthonormalized().z), carry.at(a.hand))
+            # Between thumb and finger, wherever the hand is.
+            var grip: Dictionary = combat.GRIPS["left" if a.hand == 0 else "right"].arrow
+            hands.grasp[a.hand] = grip.bends
+            a.node.global_transform = hands.hands[a.hand].global_transform * (grip.lies as Transform3D)
             return
         NOCKED:
             # The odd feather looks away from the bow.
@@ -635,18 +638,7 @@ func _show() -> void:
         return
     # Hands on the grip, on the string, and round an arrow.
     var b := pose.basis
-    hands.grasp[hand] = combat.fingers[hand]
-    hands.hands[hand].global_transform = Transform3D(Basis(-b.z, b.y, -b.x), pose.origin) * combat._lies(hand)
+    var knuckles := Basis(-b.z, b.y, b.x)
+    combat.hold(hand, "bow", Transform3D(knuckles, pose.origin))
     if nocked and nocked.hand >= 0:
-        var i := nocked.hand
-        hands.grasp[i] = _hook(i, .58, .30)
-        hands.hands[i].global_transform = Transform3D(Basis(-b.z, b.y, -b.x), pose * string_at) * combat._lies(i)
-    for a in arrows:
-        if a.state == HAND:
-            hands.grasp[a.hand] = _hook(a.hand, .70, .62)
-
-func _hook(i: int, bent: float, thumb: float) -> Dictionary:
-    var out := {}
-    for j in hands.hands[i].joints:
-        out[j.key] = thumb if j.finger == 1 else bent
-    return out
+        combat.hold(nocked.hand, "string", Transform3D(knuckles, pose * string_at))
