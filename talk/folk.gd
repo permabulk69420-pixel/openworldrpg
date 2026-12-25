@@ -6,6 +6,8 @@ extends RefCounted
 ##     ["Words", "The answer", "bye"]              and that is the end of it
 ##     ["Words", "trade"], "bed", "back" or "bye"  something is done, and nothing said
 ## `first` is what they say the first time, `hello` any other time.
+## Somebody who wants a thing done has `asks`, a line like the others that is there until it is done, `needs`, what has to be
+## brought, `brought` and `made`, what they say to that, and `after`, what they sell only then.
 
 const FOLK := {
     # Upstairs, on the first morning.
@@ -22,12 +24,20 @@ const FOLK := {
     },
     "herbalist": {
         "name": "Marta",
-        "hello": ["Mind the jars. What ails you?", "Shut the door, the damp gets in the sage."],
-        "says": [["Show me what you have.", "trade"],
-            ["What would you buy?", "Poppies, chamomile, nettles, St John's wort. It all grows out there for nothing, and my knees don't."],
-            ["Can I use your bench?", "If you wipe it after. The book's open at poppy draught, so start with that."],
-            ["Goodbye.", "bye"]],
-        "sells": {&"salve": 3, &"draught": 2, &"flask": 5, &"herbs": 4, &"chamomile": 3},
+        "first": "You're the one they found on the road. I'm Marta, the alchemist. I make medicines, oils and poisons. How's your head?",
+        "hello": ["What do you need?"],
+        "asks": ["It hurts.", "I can help with that, but I'm out of poppies and chamomile. Bring me some and you can brew a draught here.", [
+            ["What do they look like?", "Poppies are bright red, on long thin stems. Chamomile is small and white, with a yellow middle."],
+            ["Where do they grow?", "In the long grass, all around the edge of town."],
+            ["How much do you need?", "Two handfuls of poppies and one of chamomile."],
+            ["I'll go and look.", "bye"]]],
+        "needs": {&"poppies": 2, &"chamomile": 1},
+        "brought": "That's enough. The recipe's in the book on the bench.",
+        "made": "That's good work. Take it when the pain gets bad. You can use my bench when you need it.",
+        "says": [["Have you been here long?", "All my life. My mother taught me. There's no doctor in Brodek, so people come to me."],
+            ["Show me what you have.", "trade"], ["Goodbye.", "bye"]],
+        "sells": {&"salve": 3, &"flask": 5, &"herbs": 4},
+        "after": {&"draught": 2, &"chamomile": 3},
         "buys": [&"poppies", &"chamomile", &"nettles", &"herbs", &"flask", &"salve", &"draught"],
         "clips": ["listen", "talk"],
     },

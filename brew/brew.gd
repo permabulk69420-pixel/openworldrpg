@@ -15,6 +15,9 @@ const TINTS := {&"poppies": Vector3(.60, .085, .075), &"chamomile": Vector3(.86,
 # How many handfuls of each, and whether they have to be ground.
 const NEEDS := {&"poppies": [2, true], &"chamomile": [1, false]}
 const MAKES := &"draught"
+
+signal filled # a flask of it
+
 const FILLS := 2 # flasks to a pan
 const DONE := Vector3(.36, .018, .030) # the colour it has then
 const SPOILT := Vector3(.17, .14, .085)
@@ -721,6 +724,7 @@ func _flask_at(lip: Vector3) -> Object:
 
 func _fill(t: Object) -> void:
     things.turn_into(t, MAKES)
+    filled.emit()
     _sound("glug", to_local(t.node.global_position), .9)
     if t.hand >= 0:
         carry.buzz(t.hand, .4, .10)

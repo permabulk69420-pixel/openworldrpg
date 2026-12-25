@@ -20,12 +20,15 @@ const LINE := 74.
 @export var doors: Node3D
 @export var book: Node3D
 @export var day: Node3D
+@export var brew: Node3D
 
 var who: Node3D # somebody of the town, or a guest in a room
 var folk: Dictionary
 var path := [] # the lists of things to say that were gone into
 var tall := 640.
 var met := {}
+enum { OPEN, ASKED, BROUGHT, MADE, DONE }
+var herbs := OPEN # how far it is with what Marta asked for
 var mouth := AudioStreamPlayer3D.new()
 var ends := false # it has been said, and they part
 var says := "" # what they have just said
@@ -51,6 +54,7 @@ func _ready() -> void:
     mouth.unit_size = 2.6
     mouth.max_distance = 30.
     add_child(mouth)
+    brew.filled.connect(_brewed)
     page.size = DOTS
     page.disable_3d = true
     page.transparent_bg = true
@@ -145,8 +149,16 @@ func _greet(p: Node3D) -> void:
     path.clear()
     ends = false
     over = [-1, -1]
-    _say(folk.first if folk.has("first") and not met.has(name_) else folk.hello.pick_random())
+    var hello: String = folk.first if folk.has("first") and not met.has(name_) else folk.hello.pick_random()
+    if folk.has("asks"):
+        if herbs == MADE:
+            herbs = DONE
+            hello = folk.made
+        elif herbs == ASKED and _has_all():
+            herbs = BROUGHT
+            hello = folk.brought
     met[name_] = true
+    _say(hello)
     _place()
     up = true
     pressed = [true, true]
@@ -171,7 +183,28 @@ func speak(p: Node3D, words: String) -> float:
 
 ## The things that can be said now.
 func _can() -> Array:
-    return path[-1] if path else folk.says
+    if path:
+        return path[-1]
+    return [folk.asks] + folk.says if folk.has("asks") and herbs < BROUGHT else folk.says
+
+## Everything that was asked for, in the bag or in the hands.
+func _has_all() -> bool:
+    for kind: StringName in folk.needs:
+        var held: Array = book.things.out.filter(func(t: Object) -> bool: return t.kind == kind and t.hand >= 0)
+        if book.things.bag.get(kind, 0) + held.size() < folk.needs[kind]:
+            return false
+    return true
+
+func _brewed() -> void:
+    if herbs != ASKED and herbs != BROUGHT:
+        return
+    herbs = MADE
+    had = false
+    if who and up and folk.has("asks"):
+        herbs = DONE
+        path.clear()
+        over = [-1, -1]
+        _say(folk.made)
 
 # As tall as what has to go on it, with its top where it was.
 func _size() -> void:
@@ -317,6 +350,12 @@ func _pick(line: Array) -> void:
             over = [-1, -1]
             _size()
         "bye":
+            if path and herbs == ASKED and _has_all():
+                herbs = BROUGHT
+                path.clear()
+                over = [-1, -1]
+                _say(folk.brought)
+                return
             had = true
             _leave()
         "trade":
@@ -326,6 +365,8 @@ func _pick(line: Array) -> void:
         _:
             if line.size() > 2 and line[2] is Array:
                 path.append(line[2])
+                if folk.has("asks") and line == folk.asks:
+                    herbs = ASKED
                 over = [-1, -1]
             _say(line[1])
             ends = line.size() > 2 and line[2] is String
@@ -334,8 +375,11 @@ func _pick(line: Array) -> void:
 func stock(kind: String) -> Dictionary:
     if not stocks.has(kind) or stocks[kind].day != day.days:
         var left: Dictionary = stocks[kind].left if stocks.has(kind) else {}
-        for k: StringName in folk.sells:
-            left[k] = maxi(left.get(k, 0), folk.sells[k])
+        var sells: Dictionary = folk.sells.duplicate()
+        if folk.has("after") and herbs == DONE:
+            sells.merge(folk.after)
+        for k: StringName in sells:
+            left[k] = maxi(left.get(k, 0), sells[k])
         stocks[kind] = {"day": day.days, "left": left}
     return stocks[kind].left
 
