@@ -14,5 +14,5 @@ void fragment() {
     ALPHA = t.a;
     ALPHA_SCISSOR_THRESHOLD = .4;
     vec3 n = mat3(INV_VIEW_MATRIX) * normalize(NORMAL);
-    ALBEDO = seen(t.rgb * .62 * (lit(n, shade.x * own, shade.y * own, .2) + by_lamps(n, shade.z)));
+    ALBEDO = seen(t.rgb * .62 * (lit(n, shade.x * own, shade.y * own, .2) + by_lamps(n, shade.z) + by_torch(n, HERE)));
 }

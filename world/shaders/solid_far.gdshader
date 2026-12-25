@@ -37,6 +37,6 @@ void fragment() {
     vec2 b = texture(relief, UV).xy * 2. - 1.;
     vec3 n = normalize(normalize(along) * b.x + normalize(across) * b.y + normalize(up) * sqrt(max(.05, 1. - dot(b, b))));
 #endif
-    c *= lit(n, shade.x, shade.y, 0.) + by_lamps(n, glow);
+    c *= lit(n, shade.x, shade.y, 0.) + by_lamps(n, glow) + by_torch(n, HERE);
     ALBEDO = seen(mix(c, mist.rgb, mist.a));
 }

@@ -24,7 +24,7 @@ void vertex() {
     vec3 eye = MAIN_CAM_INV_VIEW_MATRIX[3].xyz;
     // Leaves catch fire when the sun is behind them.
     float behind = pow(max(0., dot(normalize(at - eye), sun_way)), 4.);
-    glow = (lit(n, sun * (.35 + .65 * COLOR.r), sky, thin) + sun_light * sun * behind * thin * vec3(.5, .6, .34) + by_lamps(n, sun_at(lamps_of(INSTANCE_CUSTOM), VERTEX))) * tone * tint;
+    glow = (lit(n, sun * (.35 + .65 * COLOR.r), sky, thin) + sun_light * sun * behind * thin * vec3(.5, .6, .34) + by_lamps(n, sun_at(lamps_of(INSTANCE_CUSTOM), VERTEX)) + by_torch(n, at) * (.45 + .55 * COLOR.r)) * tone * tint;
     mist = air(at, eye);
     // The swing as the plant itself sees it: its three axes are square to each other, but not always as long.
     mat3 own = mat3(MODEL_MATRIX);

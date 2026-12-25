@@ -75,7 +75,11 @@ void fragment() {
     c = mix(c, vec3(.115, .135, .035) * (.45 + 2.2 * grey), moss);
     // Dirt is brown before it is black.
     c *= mix(vec3(.40, .33, .26), vec3(1.), v.r);
+#ifdef FLAT
     c *= lit(n, s.x, s.y, 0.) + FIRE * s.z * s.z * fire_now + by_lamps(n, s.w);
+#else
+    c *= lit(n, s.x, s.y, 0.) + FIRE * s.z * s.z * fire_now + by_lamps(n, s.w) + by_torch(n, at);
+#endif
 #ifndef FLAT
     // A little sky on what is smooth: glass, iron, wet wood.
     vec3 look = normalize(at - eye);

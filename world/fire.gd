@@ -13,6 +13,8 @@ const Sparks := preload("shaders/sparks.gdshader")
 @export var heat := 1.
 @export var bed := true # its own coals, or only flames on somebody else's logs
 @export var speaks := true
+@export var loud := 0. # decibels on top
+@export var leads := true # the light of the place goes by this one
 static var now := 1. # how bright it burns at this moment
 static var eyes := 1. # how much its light seems, which is more in the dark
 var paints: Array[ShaderMaterial] = []
@@ -32,7 +34,7 @@ func _ready() -> void:
         sound.stream = load("res://world/sound/fire.ogg")
         sound.unit_size = 2.2
         sound.max_distance = 22.
-        sound.volume_db = -7.
+        sound.volume_db = -7. + loud
         add_child(sound)
         sound.play(randf() * 5.)
 
@@ -50,14 +52,16 @@ func _show(mesh: Mesh, shader: Shader) -> void:
 
 func _process(delta: float) -> void:
     clock += delta
+    for m in paints:
+        m.set_shader_parameter("heat", heat)
+    if sound:
+        sound.volume_db = -10. + loud + 5. * minf(heat, 1.8)
+    if not leads:
+        return
     # The light of it on everything round about.
     now = 1. + .10 * sin(clock * 7.3) * sin(clock * 4.1 + 1.) + .07 * sin(clock * 13.7 + 2.) + .05 * sin(clock * 23.1)
     now *= lerpf(.35, 1., minf(heat, 1.6)) * eyes
     RenderingServer.global_shader_parameter_set(&"fire_now", now)
-    for m in paints:
-        m.set_shader_parameter("heat", heat)
-    if sound:
-        sound.volume_db = -10. + 5. * minf(heat, 1.8)
 
 # Broken lumps heaped in an oval. Colour: how near the middle, a number of its own, and how deep it lies.
 func _coals(luck: RandomNumberGenerator) -> ArrayMesh:

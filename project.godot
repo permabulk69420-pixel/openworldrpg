@@ -66,6 +66,10 @@ dim={
 "type": "float",
 "value": 1.0
 }
+torch={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
 shade_here={
 "type": "vec3",
 "value": Vector3(1, 1, 0)

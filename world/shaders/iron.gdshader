@@ -19,7 +19,7 @@ void fragment() {
     vec3 n = normalize(up);
     vec3 eye = normalize(from - at);
     float worn = rubbed * (.7 + .3 * sin(at.x * 310.) * sin(at.z * 270. + at.y * 190.));
-    vec3 c = mix(vec3(.030, .028, .027), vec3(.12, .112, .104), worn) * (lit(n, shade.x, shade.y, 0.) + by_lamps(n, shade.z));
+    vec3 c = mix(vec3(.030, .028, .027), vec3(.12, .112, .104), worn) * (lit(n, shade.x, shade.y, 0.) + by_lamps(n, shade.z) + by_torch(n, at));
     float shine = pow(max(0., dot(n, normalize(eye + sun_way))), mix(18., 60., worn));
     c += sun_light * shade.x * shine * mix(.05, .35, worn);
     vec3 r = reflect(-eye, n);

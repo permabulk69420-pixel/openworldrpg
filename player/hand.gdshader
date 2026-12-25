@@ -15,7 +15,7 @@ void fragment() {
     n = mat3(INV_VIEW_MATRIX) * n;
     vec3 eye = mat3(INV_VIEW_MATRIX) * VIEW;
     float rough = texture(roughness, UV).r;
-    vec3 c = texture(albedo, UV).rgb * (lit(n, shade_here.x, shade_here.y, .12) + by_lamps(n, shade_here.z));
+    vec3 c = texture(albedo, UV).rgb * (lit(n, shade_here.x, shade_here.y, .12) + by_lamps(n, shade_here.z) + by_torch(n, HERE) * .62);
     vec3 h = normalize(eye + sun_way);
     float edge = pow(1. - max(0., dot(n, eye)), 4.);
     c += sun_light * shade_here.x * pow(max(0., dot(n, h)), mix(60., 12., rough)) * .10 * (1. - rough * .6);

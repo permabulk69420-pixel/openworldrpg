@@ -44,6 +44,22 @@ vec3 lamps_by(vec3 n, float much, float on) {
 }
 #define by_lamps(n, much) lamps_by(n, much, lamps_now)
 
+// The torch that somebody carries, or has put down: where its flame is, and how strongly it burns. It throws no shadows.
+global uniform vec4 torch;
+const vec3 TORCH = vec3(5.6, 2.75, 1.02);
+vec3 torch_by(vec3 n, vec3 at, vec4 t) {
+    if (t.w <= 0.) {
+        return vec3(0.);
+    }
+    vec3 to = t.xyz - at;
+    float far = max(length(to), .25);
+    float left = max(0., 1. - far / 20.);
+    return TORCH * (t.w * left * left / (1. + .24 * far + .065 * far * far) * (.28 + .72 * max(0., dot(n, to) / far)));
+}
+#define by_torch(n, at) torch_by(n, at, torch)
+// Where in the world the spot is that is being painted.
+#define HERE (INV_VIEW_MATRIX * vec4(VERTEX, 1.)).xyz
+
 // `sun` and `sky` are how much of each gets here, `thin` how much sun shines through from behind.
 vec3 lit_by(vec3 n, float sun, float sky, float thin, vec3 way, vec3 sunny, vec3 over, vec3 beside, vec3 under) {
     // The eye opens up in the shade.
@@ -73,7 +89,7 @@ vec4 air_by(vec3 at, vec3 eye, vec3 way, vec4 mist_) {
 global uniform float hushed;
 vec3 hush(vec3 c, float much) {
     float l = dot(c, vec3(.25, .60, .15));
-    return mix(c, l * vec3(.74, .94, 1.30), much * smoothstep(.34, .06, l));
+    return mix(c, l * vec3(.74, .94, 1.30), much * smoothstep(.20, .03, l));
 }
 
 // Bright light rolls off instead of clipping. `seen` is for the world, which goes dark behind the book. What is in the

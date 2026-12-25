@@ -19,7 +19,7 @@ void fragment() {
     vec3 n = normalize(mat3(TANGENT, BINORMAL, NORMAL) * vec3(b, sqrt(max(.05, 1. - dot(b, b)))));
     n = mat3(INV_VIEW_MATRIX) * n;
     vec3 eye = mat3(INV_VIEW_MATRIX) * VIEW;
-    vec3 c = texture(albedo, UV).rgb * .62 * (lit(n, shade.x * smoothstep(.2, .7, own), shade.y * own, .06) + by_lamps(n, shade.z));
+    vec3 c = texture(albedo, UV).rgb * .62 * (lit(n, shade.x * smoothstep(.2, .7, own), shade.y * own, .06) + by_lamps(n, shade.z) + by_torch(n, HERE));
     float warm = dot(n, fire) * .5 + length(fire) * .35;
     c += texture(albedo, UV).rgb * max(warm, 0.) * vec3(1.6, .62, .20) * (.9 + .1 * sin(TIME * 7.) * sin(TIME * 4.3)) * own;
     // Light creeps round the edges of cloth and skin.

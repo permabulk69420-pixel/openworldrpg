@@ -17,7 +17,7 @@ void fragment() {
     vec3 coat = texture(albedo, UV).rgb * tint;
     // The belly gets less of the sky than the back.
     float under = mix(.55, 1., smoothstep(-.9, .3, n.y));
-    vec3 c = coat * .78 * (lit(n, shade.x, shade.y * under, .05) + by_lamps(n, shade.z));
+    vec3 c = coat * .78 * (lit(n, shade.x, shade.y * under, .05) + by_lamps(n, shade.z) + by_torch(n, HERE));
     // Short hair catches the light at its edges.
     c += mix(side_light, sky_light, max(0., n.y)) * shade.y * coat * .35 * pow(1. - max(0., dot(n, eye)), 3.);
     ALBEDO = seen(mix(c, mist.rgb, mist.a));

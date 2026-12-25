@@ -12,6 +12,8 @@ const KINDS := {
         "sort": "Arms", "worth": 30, "note": ["Draw weight", "45 lb"]},
     &"arrows": {"name": "Arrows", "what": "Goose feather and iron", "words": "Reach over your shoulder for one, or take it from here.", "sort": "Arms", "worth": 1},
     &"sword": {"name": "Practice sword", "what": "Ash wood and leather", "words": "Made for bruises, not for blood. The swordmaster has one just like it.", "sort": "Arms", "worth": 8},
+    &"torch": {"name": "Torches", "one": "Torch", "what": "Ash, linen and tar", "words": "Take it out and it burns. You can put it down and it goes on burning.", "sort": "Craft", "worth": 2,
+        "grip": "bunch", "solid": [[Vector3(.030, .40, .030), Vector3(0, .04, 0)], [Vector3(.060, .12, .060), Vector3(-.006, .30, 0)]], "shine": .04},
     &"apples": {"name": "Apples", "one": "Apple", "what": "From the orchard", "words": "Small, sweet and a bit knocked about.", "sort": "Food", "worth": 1,
         "grip": "ball", "solid": [[.036, Vector3.ZERO]], "shine": .30},
     &"loaf": {"name": "Rye loaf", "what": "Baked yesterday", "words": "Dark and heavy, with a crust you could knock on.", "sort": "Food", "worth": 2,
@@ -42,7 +44,7 @@ const KINDS := {
         "grip": "bunch", "solid": [[Vector3(.03, .16, .03), Vector3.ZERO], [Vector3(.18, .20, .08), Vector3(0, .20, 0)]], "shine": .10},
 }
 # What is in the bag to begin with.
-const START := {&"apples": 3, &"loaf": 1, &"flask": 1, &"herbs": 1}
+const START := {&"torch": 2, &"apples": 3, &"loaf": 1, &"flask": 1, &"herbs": 1}
 const COINS := 15
 # What grows about that is worth picking: the plant, and what one has then.
 const GROWS := {"flowers_a": &"chamomile", "flowers_b": &"poppies", "nettles": &"nettles", "herbs": &"herbs"}

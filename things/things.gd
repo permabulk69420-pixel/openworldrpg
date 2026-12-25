@@ -5,6 +5,7 @@ extends Node3D
 
 const List := preload("list.gd")
 const Loose := preload("res://combat/loose.gd")
+const Torch := preload("torch.gd")
 const REACH := .17
 const PICKS := .32 # how near the hand has to be to a plant
 
@@ -60,6 +61,8 @@ func _bring(kind: StringName, i: int) -> void:
     t.paint.set_shader_parameter("shine", List.KINDS[kind].shine)
     t.node = model(kind, t.paint)
     add_child(t.node)
+    if kind == &"torch":
+        t.node.add_child(Torch.new())
     out.append(t)
     _hold(t, i)
 

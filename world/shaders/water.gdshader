@@ -72,6 +72,7 @@ void fragment() {
     // The sun on the ripples, and the net of light it throws on the bed.
     float glint = pow(max(0., dot(r, sun_way)), 520.);
     c += sun_light * s.r * glint * 2.6;
+    c += by_torch(r, at) * (.03 + 1.6 * pow(max(0., dot(r, normalize(torch.xyz - at))), 160.));
     float net = 1. - abs(a.y + b.x - 1.) * 5.;
     c += sun_light * s.r * vec3(.10, .095, .06) * pow(max(net, 0.), 3.) * exp(-wet * 3.5) * smoothstep(.02, .10, deep) * mix(1., .35, still);
     // White where it breaks over stones near the bank, torn into bubbles.

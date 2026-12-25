@@ -104,7 +104,7 @@ void fragment() {
     vec4 s = texture(light, UV);
     vec4 z = texture(light2, UV);
     color *= mix(FEET[ka], FEET[kb], k);
-    vec3 c = color * (lit(n, sun_in(s, z), s.a, 0.) + FIRE * z.b * z.b * fire_now + by_lamps(n, z.a));
+    vec3 c = color * (lit(n, sun_in(s, z), s.a, 0.) + FIRE * z.b * z.b * fire_now + by_lamps(n, z.a) + by_torch(n, at));
 #ifdef MORE
     // Rain stands in the lowest parts of the mud, and the sky stands in the rain.
     float mud = ka == 7 ? 1. - k : (kb == 7 ? k : 0.);

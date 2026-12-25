@@ -51,7 +51,7 @@ void fragment() {
     vec3 steady = l.rgb * 4. * bump;
     vec3 fire = FIRE * l.a * fire_now * min(warm, 2.5);
     vec3 look = normalize(at - eye);
-    c *= steady + fire;
+    c *= steady + fire + by_torch(n, at);
     // What is smooth throws some of it back.
     float f = .04 + .96 * pow(1. - clamp(-dot(look, n), 0., 1.), 5.);
     float smooth_ = (1. - t.a) * (1. - t.a) * v.r;

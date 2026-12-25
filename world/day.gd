@@ -12,25 +12,25 @@ const TURN := .066 # seconds between one change of the light and the next: too s
 const NORTH := .87 # how high the pole of the stars stands
 # The sun by how high it stands: degrees, and its colour.
 const SUN := [[0., Vector3(3.1, .95, .40)], [8., Vector3(3.4, 1.45, .62)], [17., Vector3(3.5, 2.25, 1.30)], [30., Vector3(3.35, 2.7, 1.95)], [38., Vector3(3.3, 2.8, 2.1)], [60., Vector3(2.8, 2.5, 2.1)]]
-const MOON := Vector3(.80, 1.0, 1.42)
+const MOON := Vector3(.165, .21, .31) # enough to find a road by, and no more
 # By the hour: the picture of the sky, then the light from above, from the sides and off the ground, and the colour and
 # thickness of the air.
 const HOURS := [
-    [4., "night", Vector3(.20, .285, .47), Vector3(.135, .195, .32), Vector3(.10, .13, .19), Vector4(.034, .055, .098, .0012)],
-    [5., "first", Vector3(.44, .56, .88), Vector3(.31, .39, .60), Vector3(.10, .11, .14), Vector4(.10, .125, .19, .0016)],
+    [4., "night", Vector3(.054, .076, .13), Vector3(.036, .051, .086), Vector3(.024, .030, .046), Vector4(.008, .013, .025, .0012)],
+    [5., "first", Vector3(.20, .26, .42), Vector3(.14, .18, .28), Vector3(.05, .055, .07), Vector4(.045, .057, .088, .0016)],
     [6.2, "dawn", Vector3(.96, .96, 1.12), Vector3(.78, .72, .76), Vector3(.27, .23, .19), Vector4(.44, .39, .37, .0020)],
     [8.4, "morning", Vector3(1.12, 1.24, 1.40), Vector3(.84, .90, .92), Vector3(.38, .34, .24), Vector4(.43, .47, .52, .0014)],
     [12.5, "noon", Vector3(1.20, 1.36, 1.52), Vector3(.86, .95, .98), Vector3(.45, .41, .28), Vector4(.41, .49, .58, .0009)],
     [16.4, "afternoon", Vector3(1.2, 1.32, 1.42), Vector3(.86, .94, .92), Vector3(.42, .38, .25), Vector4(.40, .47, .54, .0011)],
     [18.3, "gold", Vector3(1.06, 1.10, 1.18), Vector3(.86, .82, .76), Vector3(.40, .31, .19), Vector4(.54, .48, .41, .0013)],
     [19.7, "sunset", Vector3(.98, .82, 1.0), Vector3(.82, .62, .62), Vector3(.30, .20, .15), Vector4(.42, .31, .31, .0013)],
-    [20.6, "dusk", Vector3(.62, .56, .86), Vector3(.46, .38, .54), Vector3(.15, .12, .13), Vector4(.18, .135, .185, .0013)],
-    [21.3, "first", Vector3(.42, .52, .86), Vector3(.29, .36, .58), Vector3(.09, .10, .13), Vector4(.088, .108, .175, .0013)],
-    [22.3, "night", Vector3(.20, .285, .47), Vector3(.135, .195, .32), Vector3(.10, .13, .19), Vector4(.034, .055, .098, .0012)],
+    [20.6, "dusk", Vector3(.44, .39, .61), Vector3(.32, .27, .38), Vector3(.105, .085, .09), Vector4(.125, .095, .13, .0013)],
+    [21.3, "first", Vector3(.16, .20, .33), Vector3(.11, .14, .22), Vector3(.035, .04, .05), Vector4(.033, .041, .067, .0013)],
+    [22.3, "night", Vector3(.054, .076, .13), Vector3(.036, .051, .086), Vector3(.024, .030, .046), Vector4(.008, .013, .025, .0012)],
 ]
 # How high the sun stood when each was taken, and how much of its brightness is used.
-const PICTURES := {"night": [38., .33], "first": [20., .42], "dawn": [9., .85], "morning": [15., 1.], "noon": [48., 1.], "afternoon": [38., 1.],
-    "gold": [16., 1.], "sunset": [2., .9], "dusk": [11., .55]}
+const PICTURES := {"night": [38., .115], "first": [20., .22], "dawn": [9., .85], "morning": [15., 1.], "noon": [48., 1.], "afternoon": [38., 1.],
+    "gold": [16., 1.], "sunset": [2., .9], "dusk": [11., .45]}
 
 @export var world: Node3D
 @export var head: Node3D

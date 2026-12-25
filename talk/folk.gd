@@ -19,7 +19,7 @@ const FOLK := {
         "hello": ["Sit down, if you can find a stool that stands.", "There's ale, and there's more ale."],
         "says": [["What is there to eat and drink?", "trade"], ["I need a bed for the night. (4)", "bed"],
             ["Any news?", "Marta at the herb shop is paying for flowers. For flowers! And the smith's in a mood again."], ["Goodbye.", "bye"]],
-        "sells": {&"ale": 9, &"loaf": 4, &"cheese": 2, &"apples": 6},
+        "sells": {&"torch": 4, &"ale": 9, &"loaf": 4, &"cheese": 2, &"apples": 6},
         "buys": [&"apples", &"loaf", &"cheese", &"herbs", &"chamomile"],
         "clips": ["lean", "lean"],
     },

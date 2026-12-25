@@ -558,6 +558,59 @@ def draught(fine):
     return out
 
 
+def torch(fine):
+    """A peeled ash stick with strips of tarred linen wired round its head. Not alight: the game sets the flames on it."""
+    n = 24 if fine else 12
+    ash = mottled("peeled", (0.30, 0.17, 0.065), (0.55, 0.38, 0.19), 70, 0.6, (3, 3, 0.16))
+    tar = mottled("tar", (0.085, 0.042, 0.018), (0.150, 0.082, 0.036), 130, 0.6)
+    char = mottled("char", (0.005, 0.004, 0.003), (0.030, 0.019, 0.011), 130, 0.75)
+    wire = mottled("wire", (0.075, 0.068, 0.062), (0.19, 0.11, 0.065), 140, 0.4)
+    crook = lambda z: ((0.0075 * math.sin((z - 0.05) * 17) if z > 0.05 else 0.006 * math.sin((-0.05 - z) * 24) if z < -0.05 else 0.0),
+                       (0.004 * math.sin((z - 0.05) * 25) if z > 0.05 else -0.003 * math.sin((-0.05 - z) * 30) if z < -0.05 else 0.0))
+    rings = []
+    for z, r in ((-0.160, 0.0115), (-0.156, 0.0148), (-0.125, 0.0160), (-0.095, 0.0138), (-0.050, 0.0145), (0.0, 0.0145), (0.050, 0.0145), (0.085, 0.0136), (0.112, 0.0168), (0.128, 0.0142), (0.175, 0.0132), (0.215, 0.0150), (0.262, 0.0140)):
+        x, y = crook(z)
+        rings.append(round_of(r, z, n, (x, y)))
+    out = [loft("stick", rings, ash, 50)]
+    cx, cy = crook(0.29)
+    m = 30 if fine else 14
+    rnd = random.Random(9)
+    # strip over strip, each wound a little askew: z, radius
+    bands = (((0.240, 0.0165), (0.248, 0.0235), (0.272, 0.0265), (0.276, 0.0225)), ((0.263, 0.0240), (0.270, 0.0305), (0.296, 0.0320), (0.300, 0.0270)),
+             ((0.290, 0.0270), (0.297, 0.0318), (0.322, 0.0305), (0.327, 0.0260)), ((0.317, 0.0255), (0.324, 0.0300), (0.346, 0.0270), (0.355, 0.0180), (0.360, 0.0070)))
+    for i, band in enumerate(bands):
+        tilt, turn = (0.004, 0.0065, 0.006, 0.003)[i], i * 2.3
+        rg = []
+        for j, (z, r) in enumerate(band):
+            ring = []
+            for k in range(m):
+                a = TAU * k / m
+                q = r * (1 + 0.045 * math.sin(3 * a + i + j) + rnd.uniform(-0.025, 0.0))
+                zz = z + (tilt * math.sin(a + turn) if 0.243 < z < 0.350 else 0.0)
+                ring.append((cx + q * math.cos(a), cy + q * math.sin(a), min(zz, 0.360)))
+            rg.append(ring)
+        out.append(loft("wrap", rg, tar if i < 2 else char, 38))
+    for z, r, t in ((0.2575, 0.0264, 0.003), (0.2625, 0.0268, -0.002), (0.3105, 0.0320, 0.004)):
+        pts = [(cx + r * math.cos(a), cy + r * math.sin(a), z + t * math.sin(a)) for a in [TAU * k / (28 if fine else 14) for k in range(28 if fine else 14)]]
+        out.append(tube("wire", pts, 0.0012, wire, True, fine=1 if fine else 0))
+    if fine:  # creases in the char, so that the pen blackens it (a wash alone comes out grey)
+        for i in range(17):
+            z = 0.300 + i * 0.0033
+            r = 0.0316 if z < 0.325 else 0.0306 - max(0, z - 0.338) * 0.55
+            pts = [(cx + r * math.cos(q), cy + r * math.sin(q), z + 0.004 * math.sin(q + i * 1.7)) for q in [TAU * k / 24 for k in range(24)]]
+            out.append(tube("crease", pts, 0.0010, look("soot", col=(0.001, 0.001, 0.001), rough=1.0), True))
+    # loose ends: a: round, z: from, then how far out and down they hang
+    for a, z, out_, fall, mat in ((-1.9, 0.262, 0.016, 0.040, tar), (0.5, 0.250, 0.010, 0.030, tar), (2.6, 0.290, 0.018, 0.028, tar), (-0.4, 0.345, 0.014, -0.016, char), (3.7, 0.340, 0.017, 0.004, char)):
+        way, side = Vector((math.cos(a), math.sin(a), 0)), Vector((-math.sin(a), math.cos(a), 0))
+        at = Vector((cx, cy, z)) + way * 0.022
+        rg = []
+        for t, w in ((0, 0.0055), (0.55, 0.0042), (1, 0.0007)):
+            c = at + way * (0.006 + out_ * t) - Vector((0, 0, fall * t * t)) + side * 0.003 * math.sin(3 * t)
+            rg.append([c - side * w, c + way * 0.0009, c + side * w, c - way * 0.0009])
+        out.append(loft("end", rg, mat, 40))
+    return out
+
+
 # ---- flowers and weeds: grown flat in x and y, stems along y, and stood up along the fist for the hand
 
 
@@ -781,8 +834,9 @@ THINGS = {
     "whetstone": (whetstone, (0.95, -1, 0.12), (0, 0, 1), -38), "horseshoe": (horseshoe, (0.32, -1, 0.16), (0, 0, 1), -18), "salve": (salve, (0.15, -1, 0.32), (0, 0, 1), 0),
     "draught": (draught, (0.2, -1, 0.28), (0, 0, 1), 0), "poppies": (poppies, (0, 0, 1), (0, 1, 0), -8), "chamomile": (chamomile, (0, 0, 1), (0, 1, 0), 10),
     "nettles": (nettles, (0, 0, 1), (0, 1, 0), -10),
+    "torch": (torch, (0.1, -1, -0.08), (0, 0, 1), -40),
 }
-MODELS = ("apples", "loaf", "flask", "herbs", "cheese", "ale", "knife", "whetstone", "horseshoe", "salve", "draught", "poppies", "chamomile", "nettles")
+MODELS = ("apples", "loaf", "flask", "herbs", "cheese", "ale", "knife", "whetstone", "horseshoe", "salve", "draught", "poppies", "chamomile", "nettles", "torch")
 ACROSS = 4  # squares a side of the sheet, filled in the order of MODELS
 
 
@@ -871,7 +925,7 @@ def models():
         o.data.uv_layers.active = o.data.uv_layers["paint"]
         bpy.ops.object.mode_set(mode="EDIT")
         bpy.ops.mesh.select_all(action="SELECT")
-        bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=0.006 if name not in ("herbs", "poppies", "chamomile", "nettles") else 0.002)
+        bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=0.006 if name not in ("herbs", "poppies", "chamomile", "nettles", "torch") else 0.002)
         bpy.ops.object.mode_set(mode="OBJECT")
         im = bpy.data.images.new(name, size, size, float_buffer=True)
         im.colorspace_settings.name = "Linear Rec.709"

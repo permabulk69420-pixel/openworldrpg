@@ -20,6 +20,7 @@ const HANGS := {
     &"loaf": [1.45, Vector3(18, 0, -68), Vector3.ZERO, .11, [Vector3(0, -.055, 0), Vector3.ZERO, Vector3(0, .055, 0), .040]],
     &"flask": [1.95, Vector3(16, 0, -12), Vector3(0, .030, 0), .12, [Vector3.ZERO, Vector3(0, .02, 0), Vector3(0, .08, 0), .030]],
     &"herbs": [1.3, Vector3(12, 0, 14), Vector3(0, .045, 0), .10, [Vector3(0, -.06, 0), Vector3(0, .06, 0), Vector3(0, .13, 0), .040]],
+    &"torch": [.60, Vector3(0, 0, 38), Vector3(0, .10, 0), .08, [Vector3(0, -.15, 0), Vector3(0, .10, 0), Vector3(0, .35, 0), .020]],
     &"cheese": [2.2, Vector3(22, 28, -58), Vector3(0, -.002, 0), .12, [Vector3(0, -.032, 0), Vector3.ZERO, Vector3(0, .032, 0), .032]],
     &"ale": [1.9, Vector3(20, -25, -10), Vector3(0, .022, 0), .13, [Vector3(0, -.01, 0), Vector3(0, .02, 0), Vector3(0, .055, 0), .036]],
     &"knife": [1.25, Vector3(0, 20, 42), Vector3(0, .056, 0), .07, [Vector3(0, -.05, 0), Vector3(0, .05, 0), Vector3(0, .16, 0), .011]],
@@ -155,7 +156,7 @@ func _write_right(c: Control) -> void:
         Pen.write(c, Vector2(RING.x, 1090.), "Nothing here yet", "ital", 52, Pen.INK, .5)
         return
     var k: Dictionary = List.KINDS[kind]
-    var title: String = k.name
+    var title: String = k.get("one", k.name) if many(kind) == 1 else k.name
     Pen.write(c, Vector2(RING.x, 1060.), title, "title", mini(119, int(119. * 820. / Pen.wide(title, "title", 119))), Pen.INK, .5)
     var worn := _worn(kind)
     Pen.write(c, Vector2(RING.x, 1121.), k.what + (", " + worn if worn else ""), "ital", 49, Pen.RED, .5)
