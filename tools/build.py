@@ -314,6 +314,8 @@ def town_lamps():
             found += M.windows(p["pos"], p["index"], which, (2.4, 0, 0))
         if name == "lantern":
             found = [flame((0.40, 2.0, 0), 0.17, (1.5, 0, 0))]
+        if name == "campfire":
+            found = [flame((0, 0.42, 0), 0.24, (4.5, 0, 0))]
         for one in np.array(found, np.float32).reshape(-1, 16):
             for at in m:
                 got = one.copy()
@@ -844,6 +846,7 @@ for name, (m, _, _) in STAND.items():
             if name.startswith("cottage") and (where[name][i, 7] * 5.31) % 1 < 0.35:
                 continue  # nobody has lit the fire
             smoke.append([*(m[i, :, :3] @ top + m[i, :, 3]).tolist(), much, 0.0])
+smoke += [[r[0], r[1] + 0.8, r[2], 0.42, 0.0] for r in where["campfire"][:, :3].tolist()]
 rng = np.random.default_rng(4)
 for name, n, wide, low, high in (("runestone", 34, 2.4, 0.3, 3.2), ("crystal", 9, 0.8, 0.2, 1.3), ("wardpost", 4, 0.35, 1.2, 2.1)):
     for r in where[name]:
@@ -891,7 +894,7 @@ hang = np.float32([[1, 0, 0, -0.10], [0, 1, 0, 0.90], [0, 0, 1, 0.09], [0, 0, 0,
 f.save(
     deer=deer, bow=(stand @ lean).tolist(), quiver=(stand @ hang).tolist(), targets=[m[:3].tolist() for m in STAND["target"][0]],
     doors=doors, forge=(STAND["smithy"][0][0] @ np.float32([[1, 0, 0, FORGE[0]], [0, 1, 0, FORGE[1]], [0, 0, 1, FORGE[2]], [0, 0, 0, 1]])).tolist(), sword=slot.tolist(), ring=ring, dummies=[[t[1], float(L.ground(t[1], t[2])), t[2]] for t in town.THINGS if t[0] == "dummy"],
-    basin=south.BASIN, smoke=smoke, motes=motes, voices=voices, people=people, maid=maid, rounds=rounds, runestone=stone[:3].tolist(), tower=tower.tolist(), cx=L.CX, cz=L.CZ, chunk=C, wheel=[town.MILL_WHEEL[0], float(L.water(town.MILL_WHEEL[1])) + 1.15 + 0.9, town.MILL_WHEEL[1]], start=[L.START[0], float(L.ground(*L.START)), L.START[1]], suns=list(L.SUNS),
+    basin=south.BASIN, smoke=smoke, motes=motes, camp=where["campfire"][0, :3].tolist(), voices=voices, people=people, maid=maid, rounds=rounds, runestone=stone[:3].tolist(), tower=tower.tolist(), cx=L.CX, cz=L.CZ, chunk=C, wheel=[town.MILL_WHEEL[0], float(L.water(town.MILL_WHEEL[1])) + 1.15 + 0.9, town.MILL_WHEEL[1]], start=[L.START[0], float(L.ground(*L.START)), L.START[1]], suns=list(L.SUNS),
     small=SMALL, tall=TALL, big=BIG, broad=BROAD, mean=np.array(mean).tolist(), doing=DOING,
 )
 say("done")

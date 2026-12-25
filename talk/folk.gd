@@ -58,7 +58,7 @@ const FOLK := {
             ["Did you see who did it?", "No. You were alone when I got there. If your head's still bad, go and see Marta."],
             ["Show me what you have.", "trade"], ["Goodbye.", "bye"]],
         "sells": {&"knife": 2, &"whetstone": 3, &"horseshoe": 4},
-        "buys": [&"knife", &"whetstone", &"horseshoe"],
+        "buys": [&"messer", &"knife", &"whetstone", &"horseshoe"],
         "clips": ["idle", "idle"],
     },
     "butcher": {
@@ -80,6 +80,10 @@ const MORE := {
     "herbalist": ["Anything else?", "Is that all?"],
     "smith": ["Anything else?", "Is that all?"],
     "butcher": ["Anything else?", "Is that all?"],
+    # The men in the camp across the lake: when they see somebody, when they have had enough, and when he goes.
+    "bandit_a": ["That's close enough. Turn around.", "You were told.", "Go on, walk away."],
+    "bandit_b": ["Who's that?", "Get him!", "Don't come back."],
+    "bandit_c": ["Somebody's coming.", "Take his purse.", "He's leaving."],
 }
 const DOES := ["trade", "bed", "back", "bye"]
 const BED := 4 # what a night costs

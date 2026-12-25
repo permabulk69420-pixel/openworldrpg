@@ -49,7 +49,7 @@ func _ready() -> void:
     paint.set_shader_parameter("albedo", load("res://things/things_albedo.jpg"))
 
 static func model(kind: StringName, look: Material) -> Node3D:
-    var node: Node3D = load("res://things/%s.glb" % kind).instantiate()
+    var node: Node3D = load("res://%s/%s.glb" % ["combat" if List.KINDS[kind].has("arm") else "things", kind]).instantiate()
     for mesh: MeshInstance3D in node.find_children("*", "MeshInstance3D", true, false):
         mesh.material_override = look
         mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -64,11 +64,17 @@ func take(kind: StringName, i: int) -> void:
     _bring(kind, i)
     changed.emit()
 
+func _paint_of(kind: StringName) -> ShaderMaterial:
+    if List.KINDS[kind].has("arm"):
+        return combat.paint_of(kind)
+    var m: ShaderMaterial = paint.duplicate()
+    m.set_shader_parameter("shine", List.KINDS[kind].shine)
+    return m
+
 func _bring(kind: StringName, i: int) -> void:
     var t := Thing.new()
     t.kind = kind
-    t.paint = paint.duplicate()
-    t.paint.set_shader_parameter("shine", List.KINDS[kind].shine)
+    t.paint = _paint_of(kind)
     t.node = model(kind, t.paint)
     add_child(t.node)
     if kind == &"torch":
@@ -80,16 +86,16 @@ func _bring(kind: StringName, i: int) -> void:
     _hold(t, i)
 
 ## Puts one down in the world, as if it had been let go of there.
-func leave(kind: StringName, at: Transform3D, speed: Vector3) -> void:
+func leave(kind: StringName, at: Transform3D, speed: Vector3) -> Thing:
     var t := Thing.new()
     t.kind = kind
-    t.paint = paint.duplicate()
-    t.paint.set_shader_parameter("shine", List.KINDS[kind].shine)
+    t.paint = _paint_of(kind)
     t.node = model(kind, t.paint)
     add_child(t.node)
     t.node.global_transform = at
     out.append(t)
     _fall(t, speed)
+    return t
 
 func _fall(t: Thing, speed: Vector3) -> void:
     t.body = Loose.let_go(self, List.KINDS[t.kind].solid, t.node.global_transform, speed, Vector3.ZERO, combat.noise)
@@ -276,14 +282,24 @@ func _process(delta: float) -> void:
         var best: Thing
         var least := REACH
         for t in out:
-            if t.body and t.node.global_position.distance_to(carry.at(i)) < least:
-                least = t.node.global_position.distance_to(carry.at(i))
+            if not t.body:
+                continue
+            var off := t.node.global_position.distance_to(carry.at(i))
+            if List.KINDS[t.kind].has("arm"): # anywhere along the grip
+                off = Geometry3D.get_closest_point_to_segment(carry.at(i), t.node.global_transform * Vector3(0, -.19, 0), t.node.global_transform * Vector3(0, .20, 0)).distance_to(carry.at(i))
+            if off < least:
+                least = off
                 best = t
         if best and not near[i]:
             carry.buzz(i, .12, .02)
         near[i] = best != null
         if carry.just[i]:
-            if best:
+            if best and List.KINDS[best.kind].has("arm"):
+                # A sword goes to whoever looks after swords.
+                if combat.take_up(best.kind, best.node.global_transform, i):
+                    out.erase(best)
+                    best.body.queue_free()
+            elif best:
                 _hold(best, i)
             elif carry.holds[i] == &"":
                 _pick(i)

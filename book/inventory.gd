@@ -30,6 +30,13 @@ const HANGS := {
     &"draught": [1.95, Vector3(16, 0, -12), Vector3(0, .030, 0), .12, [Vector3.ZERO, Vector3(0, .02, 0), Vector3(0, .08, 0), .030]],
     &"poppies": [.82, Vector3(12, 0, 14), Vector3(0, .08, 0), .09, [Vector3(0, -.07, 0), Vector3(0, .10, 0), Vector3(0, .19, 0), .055]],
     &"chamomile": [.88, Vector3(12, 0, 14), Vector3(0, .08, 0), .09, [Vector3(0, -.07, 0), Vector3(0, .10, 0), Vector3(0, .19, 0), .050]],
+    &"messer": [.44, Vector3(0, 14, 42), Vector3(0, .34, 0), .08, [Vector3(0, -.2, 0), Vector3(0, .1, 0), Vector3(-.03, .88, 0), .022]],
+    &"mug": [1.9, Vector3(20, -25, -10), Vector3(0, .016, 0), .13, [Vector3(0, -.01, 0), Vector3(0, .02, 0), Vector3(0, .055, 0), .036]],
+    &"sausage": [1.7, Vector3(8, 0, 24), Vector3(-.02, 0, 0), .10, [Vector3(-.05, -.07, 0), Vector3(0, 0, 0), Vector3(-.05, .07, 0), .018]],
+    &"bacon": [1.45, Vector3(10, 30, -30), Vector3.ZERO, .11, [Vector3(0, -.06, 0), Vector3.ZERO, Vector3(0, .06, 0), .034]],
+    &"venison": [1.05, Vector3(10, 0, -36), Vector3(0, .10, 0), .11, [Vector3(0, -.05, 0), Vector3(0, .10, 0), Vector3(0, .20, 0), .042]],
+    &"hide": [.92, Vector3(12, 24, 58), Vector3.ZERO, .11, [Vector3(0, -.13, 0), Vector3.ZERO, Vector3(0, .13, 0), .048]],
+    &"pelt": [.92, Vector3(12, 24, 58), Vector3.ZERO, .11, [Vector3(0, -.13, 0), Vector3.ZERO, Vector3(0, .13, 0), .048]],
     &"nettles": [.74, Vector3(12, 0, 14), Vector3(0, .11, 0), .09, [Vector3(0, -.07, 0), Vector3(0, .12, 0), Vector3(0, .25, 0), .060]],
 }
 
@@ -52,6 +59,8 @@ func many(k: StringName) -> int:
             return int(book.archery.mine())
         &"sword":
             return int(book.combat.mine())
+        &"messer":
+            return book.things.bag.get(k, 0) + int(book.combat.mine(k))
     return book.things.bag.get(k, 0)
 
 func stock(of := "All") -> Array:
@@ -97,7 +106,7 @@ func refresh() -> void:
 
 ## Where it is, if it is not in the bag.
 func _worn(k: StringName) -> String:
-    if k == &"sword":
+    if k == book.combat.weapon:
         return ["", "in your hand", "", "at your hip", ""][book.combat.state]
     if k == &"bow":
         return ["", "in your hand", "", "on your back", ""][book.archery.state]
@@ -248,9 +257,9 @@ func _hang(k: StringName) -> void:
             look = _paint("combat/bow", .1)
             look.shader = preload("shown_bow.gdshader")
             parts = [load("res://combat/bow.glb").instantiate()]
-        &"sword":
-            look = _paint("combat/sword", .16)
-            parts = [load("res://combat/sword.glb").instantiate()]
+        &"sword", &"messer":
+            look = _paint("combat/%s" % k, .16 if k == &"sword" else .5)
+            parts = [load("res://combat/%s.glb" % k).instantiate()]
         &"arrows":
             look = _paint("combat/arrow", .1)
             for i in 3:

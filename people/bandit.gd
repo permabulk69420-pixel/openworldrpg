@@ -1,0 +1,317 @@
+extends "res://people/swordmaster.gd"
+## One of the men in the camp by the lake. He sits by the fire or walks up and down, and tells whoever comes near to go away.
+## Whoever does not go, or hits one of them, has them all against him. He fights as the swordmaster does, but with iron, and
+## he can be killed. They come at one at a time, more or less.
+
+enum {CALM, WARN, CHASE, FIGHT, HOME, DEAD}
+const RUNS := 3.2 # metres a second of his clips, as they were made
+const WALKS := 1.1
+const NEAR_ENOUGH := 3.4 # from here on he fights on his feet, and does not run
+
+var camp: Node3D # camp.gd
+var mood := CALM
+var mood_for := 0.
+var life := 1.
+var place := Vector3.ZERO # his, in the camp, and
+var place_way := 0. # which way he looks there
+var does := "sit"
+var beat := PackedVector3Array() # where he walks up and down
+var next := 0
+var pause := 3.
+var in_hand: BoneAttachment3D
+var at_hip: BoneAttachment3D
+var irons: Array[ShaderMaterial] = []
+var throat := AudioStreamPlayer3D.new()
+var fell := 0.
+var fell_way := -1. # -1 on his back, 1 on his face
+var died := 0
+var robbed := false
+var speed_now := 0.
+var turned := false # he has had his blow of this turn
+
+func setup(name_: String, world_: Node3D, player_: Node3D) -> void:
+    super(name_, world_, player_)
+    harm = .22
+    hours = Vector2(-1., 25.)
+    for clip in ["sit", "run"]:
+        if clips.has_animation(clip):
+            clips.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
+    fighter.influence = 0.
+    # The same knife hangs in his hand and at his hip, and one of the two is seen.
+    in_hand = _iron("hand_r", _grip())
+    var s := "pelvis"
+    var rest := skeleton.get_bone_global_rest(skeleton.find_bone(s))
+    var y := Vector3(.12, -.86, -.50).normalized()
+    var x := Vector3(0, -.50, .86)
+    x = (x - y * x.dot(y)).normalized()
+    at_hip = _iron(s, rest.affine_inverse() * Transform3D(Basis(x, y, x.cross(y)), rest.origin + Vector3(.215, .06, .10)))
+    in_hand.visible = false
+    throat.unit_size = 6.
+    throat.max_distance = 60.
+    throat.position.y = 1.6
+    add_child(throat)
+
+func _iron(bone: String, at: Transform3D) -> BoneAttachment3D:
+    var on := BoneAttachment3D.new()
+    skeleton.add_child(on)
+    on.bone_name = bone
+    var iron: Node3D = preload("res://combat/messer.glb").instantiate()
+    iron.transform = at
+    on.add_child(iron)
+    var m: ShaderMaterial = preload("res://combat/combat.gd").paint_of(&"messer")
+    irons.append(m)
+    for mesh: MeshInstance3D in iron.find_children("*", "MeshInstance3D", true, false):
+        mesh.material_override = m
+        mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+        mesh.visibility_range_end = 45.
+    return on
+
+## How a grip lies in his right hand, by the same measure as fighter.gd closes the hand on it.
+func _grip() -> Transform3D:
+    var held: Dictionary = fighter.hands["r"]
+    var rest := skeleton.get_bone_global_rest(skeleton.find_bone("hand_r"))
+    var inside := rest.basis.orthonormalized().inverse()
+    return Transform3D(inside * (held.hold as Basis).transposed(), inside * (held.centre as Vector3))
+
+func fighting() -> bool:
+    return mood == FIGHT and fighter.active
+
+func armed() -> bool:
+    return mood == FIGHT and fighter.influence > .95
+
+func alive() -> bool:
+    return mood != DEAD
+
+func say(which: int) -> void:
+    var lines: Array = preload("res://talk/folk.gd").MORE[kind]
+    throat.stream = load(preload("res://talk/folk.gd").voice(kind, lines[which]))
+    throat.pitch_scale = 1.
+    throat.volume_db = 2.
+    throat.play()
+
+func _cry(what: String, many: int, loud := 0.) -> void:
+    throat.stream = load("res://people/sound/%s_%d.wav" % [what, randi() % many])
+    throat.pitch_scale = randf_range(.93, 1.07) * {"bandit_a": .92, "bandit_c": 1.08}.get(kind, 1.)
+    throat.volume_db = loud
+    throat.play()
+
+func feel(what: int) -> void:
+    if mood == what or mood == DEAD:
+        return
+    mood = what
+    mood_for = 0.
+    look.active = what != DEAD
+    in_hand.visible = what in [WARN, CHASE, FIGHT]
+    at_hip.visible = not in_hand.visible
+    solid.get_child(0).set_deferred("disabled", what == DEAD)
+    if what != FIGHT:
+        fighter.active = false
+        fighter.influence = 0.
+        fighter.standing = false
+        state = DRILL
+        sharp = false
+    if what == FIGHT:
+        _on_guard()
+        fighter.influence = .25
+        rest = randf_range(.5, 1.3)
+
+# ------------------------------------------------------------------ what he does
+
+func act(delta: float) -> void:
+    since += delta
+    mood_for += delta
+    var light: Vector3 = world.light_at(global_position + Vector3.UP)
+    for m in irons:
+        m.set_shader_parameter("shade", light if light.y > 0. else Vector3(1., 1., 0.))
+    var to := player.global_position - global_position
+    to.y = 0.
+    var far := to.length()
+    match mood:
+        CALM:
+            _live(delta)
+        WARN:
+            # On his feet with the iron in his hand, and he does not take his eyes off you.
+            play("guard")
+            if does == "sit" and mood_for < 1.5:
+                # Off the log first.
+                var off := place + Vector3(sin(place_way), 0, cos(place_way)) * .62 - global_position
+                off.y = 0.
+                global_position += off * (1. - exp(-delta * 5.))
+            _turn(atan2(to.x, to.z), delta, 5.)
+            settle()
+        CHASE:
+            play("run")
+            _go_to(player.global_position, RUNS, delta)
+            clips.speed_scale = clampf(speed_now / RUNS, .6, 1.15)
+            if far < NEAR_ENOUGH:
+                clips.speed_scale = 1.
+                feel(FIGHT)
+        FIGHT:
+            ring = camp.global_position
+            ring_wide = 60.
+            fighter.influence = move_toward(fighter.influence, 1., delta * 2.6)
+            if state == LEAVE or state == DRILL:
+                state = READY
+            _fight(delta, true)
+            if far > 5.6 and state == READY:
+                feel(CHASE)
+        HOME:
+            play("walk")
+            _go_to(place, WALKS, delta)
+            if Vector2(place.x - global_position.x, place.z - global_position.z).length() < .5:
+                global_position = Vector3(place.x, global_position.y, place.z)
+                feel(CALM)
+        DEAD:
+            _lie(delta)
+
+func _live(delta: float) -> void:
+    if does == "sit":
+        play("sit")
+        global_position = Vector3(place.x, global_position.y, place.z)
+        _turn(place_way, delta, 4.)
+        return
+    # Up and down along the edge of the clearing.
+    pause -= delta
+    if beat.size() < 2 or pause > 0.:
+        play("idle")
+        return
+    play("walk")
+    _go_to(beat[next], WALKS, delta)
+    if Vector2(beat[next].x - global_position.x, beat[next].z - global_position.z).length() < .6:
+        next = (next + 1) % beat.size()
+        pause = randf_range(5., 14.)
+
+func _turn(want: float, delta: float, fast: float) -> void:
+    rotation.y = lerp_angle(rotation.y, want, 1. - exp(-delta * fast))
+
+func _go_to(where: Vector3, fast: float, delta: float) -> void:
+    var way: Vector3 = camp.way(self, where)
+    _turn(atan2(way.x, way.z), delta, 6.)
+    speed_now = move_toward(speed_now, fast, delta * 6.)
+    global_position += Vector3(sin(rotation.y), 0, cos(rotation.y)) * speed_now * delta
+    global_position = camp.clear_of(self, global_position)
+    settle()
+
+# ------------------------------------------------------------------ how he fights
+
+## Only whoever's turn it is strikes.
+func _choose() -> void:
+    if not camp.may(self):
+        rest = randf_range(.2, .5)
+        return
+    super()
+
+func begin(name_: String) -> void:
+    super(name_)
+    _cry("heave", 3, -4.)
+
+## Between two of his cuts there is time to do something.
+func struck_him() -> void:
+    super()
+    rest += .7
+
+func _footwork(delta: float, far: float, way: Vector3) -> Vector3:
+    circle_for -= delta
+    if circle_for < 0.:
+        circle = [-1., 1., 0.].pick_random()
+        circle_for = randf_range(1.2, 3.)
+    var mine: bool = camp.may(self, false)
+    var out := far - (Feel.STAND_OFF if mine else 3.0)
+    var walk := Vector3.ZERO
+    if out > .14:
+        walk = way * minf(out * 2.4, 1.) * Feel.WALK * (1.35 if mine else 1.)
+    elif out < -.14:
+        walk = -way * minf(-out * 2.4, 1.) * (Feel.GIVES_CLOSE if far < Feel.TOO_CLOSE or not mine else Feel.GIVES)
+    return walk + way.cross(Vector3.UP) * circle * Feel.CIRCLE + camp.apart(self) * .9
+
+func _move(walk: Vector3, delta: float) -> void:
+    var was := global_position
+    super(walk, delta)
+    var free: Vector3 = camp.clear_of(self, global_position)
+    if free != global_position:
+        global_position = Vector3(free.x, global_position.y, free.z)
+        travel = (global_position - was) / maxf(delta, .001) * .5
+
+# ------------------------------------------------------------------ what happens to him
+
+func hurt(where: String, way: Vector3, fast: float, edge := 0.) -> void:
+    if mood == DEAD:
+        return
+    var hard := clampf(fast / 9., .35, 1.3)
+    _loses(lerpf(.12, .36, edge) * hard * {"head": 1.8, "leg": .6, "arm": .6}.get(where, 1.), way, edge > .5)
+    if mood != DEAD and fighter.active:
+        super(where, way, fast)
+
+## An arrow.
+func shot(where: String, way: Vector3, fast: float) -> void:
+    if mood == DEAD:
+        return
+    var hard := clampf((fast - 8.) / 28., .12, 1.15)
+    _loses({"head": 1.3, "chest": .92, "shoulder": .45, "leg": .30, "arm": .24}.get(where, .4) * hard, way, true)
+    if mood != DEAD and fighter.active:
+        super.hurt(where, way, 5. + 4. * hard)
+
+func _loses(much: float, way: Vector3, bleeds: bool) -> void:
+    life -= much
+    if bleeds:
+        camp.blood.drop(global_position + Vector3(way.x, 0, way.z) * randf_range(.1, .5), clampf(much * 2., .2, .9))
+    if life <= 0.:
+        _dies(way)
+        return
+    _cry("hurt", 4)
+    camp.alarm(self)
+
+func _dies(way: Vector3) -> void:
+    fell_way = 1. if Vector3(way.x, 0, way.z).dot(global_basis.z) > 0. else -1.
+    var at: Transform3D = (in_hand if in_hand.visible else at_hip).get_child(0).global_transform
+    var had := in_hand.visible
+    feel(DEAD)
+    in_hand.visible = false
+    at_hip.visible = false
+    camp.dropped(at, travel + Vector3.UP * .5 if had else Vector3.ZERO)
+    _cry("dies", 3, 2.)
+    fell = 0.
+    died = camp.day.days
+    clips.speed_scale = 1.
+    clips.play("fall_back" if fell_way < 0. else "fall_front", .12)
+    camp.gone(self)
+
+func _lie(delta: float) -> void:
+    var was := fell
+    fell += delta
+    if was < .95 and fell >= .95:
+        camp.noise.play("thump", global_position + Vector3.UP * .2, 1., .7)
+    if was < 2.2 and fell >= 2.2:
+        camp.blood.drop(global_position + global_basis.z * .95 * fell_way, 1.)
+    # The ground under him may slope.
+    var y: float = world.height_at(global_position.x, global_position.z)
+    if is_nan(y):
+        return
+    var over := func(d: Vector3) -> float:
+        var h: float = world.height_at(global_position.x + d.x, global_position.z + d.z)
+        return h if not is_nan(h) else y
+    var x := global_basis.x
+    var z := global_basis.z
+    var lies := z * .9 * fell_way # his head is that way
+    var up: Vector3 = (z * fell_way * 1.6 + Vector3.UP * (over.call(z * fell_way * 1.6) - y)).cross(x * .8 * fell_way + Vector3.UP * (over.call(x * .4 * fell_way) - over.call(-x * .4 * fell_way))).normalized()
+    var to := Quaternion(Vector3.UP, (global_basis.inverse() * up).normalized())
+    var b: Node3D = get_child(0)
+    b.basis = Basis(b.basis.get_rotation_quaternion().slerp(to, 1. - exp(-delta * 6.)))
+    global_position.y = y
+    var long := lies.normalized()
+    shadow.global_transform = Transform3D(Basis(long * .74, up, long.cross(up)), global_position + up * .025)
+    (shadow.material_override as ShaderMaterial).set_shader_parameter("sun", .75)
+
+## Another day, another man.
+func again() -> void:
+    life = 1.
+    robbed = false
+    mood = HOME
+    get_child(0).basis = Basis.IDENTITY
+    for a in skeleton.get_children():
+        if String(a.name).begins_with("Arrows_"):
+            a.queue_free()
+    feel(CALM)
+    global_position = place
+    rotation.y = place_way
+    settled = false

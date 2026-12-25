@@ -976,7 +976,7 @@ def nettles(fine):
 
 # Which way it is looked at from, what is up, and how far it is turned.
 THINGS = {
-    "bow": (bow, (1, 0, 0), (0, 0, 1), -40), "arrows": (arrows, (0, 0, 1), (0, 1, 0), -20), "sword": (lambda _: ours("sword", 0.38), (0, -1, 0), (0, 0, 1), -42),
+    "bow": (bow, (1, 0, 0), (0, 0, 1), -40), "arrows": (arrows, (0, 0, 1), (0, 1, 0), -20), "sword": (lambda _: ours("sword", 0.38), (0, -1, 0), (0, 0, 1), -42), "messer": (lambda _: ours("messer", 0.45), (0, -1, 0), (0, 0, 1), -42),
     "apples": (apples, (0.2, -1, 0.55), (0, 0, 1), 0), "loaf": (loaf, (0.55, -1, 0.62), (0, 0, 1), 0), "flask": (flask, (0.2, -1, 0.28), (0, 0, 1), 0), "herbs": (herbs, (0, 0, 1), (0, 1, 0), -12),
     "cheese": (cheese, (0.80, 0.55, -0.30), (0, 1, 0), -18), "ale": (ale, (0.1, -1, 0.62), (0, 0, 1), 0), "knife": (knife, (0.12, -1, 0.06), (0, 0, 1), -40),
     "whetstone": (whetstone, (0.95, -1, 0.12), (0, 0, 1), -38), "horseshoe": (horseshoe, (0.32, -1, 0.16), (0, 0, 1), -18), "salve": (salve, (0.15, -1, 0.32), (0, 0, 1), 0),

@@ -395,8 +395,8 @@ func _take(kind: StringName, i: int) -> void:
             archery.hand_over(i)
         &"arrows":
             archery.give(i)
-        &"sword":
-            combat.hand_over(i)
+        &"sword", &"messer":
+            combat.hand_over(i, kind)
         _:
             things.take(kind, i)
     if carry.holds[i] != &"":

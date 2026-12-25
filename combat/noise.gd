@@ -2,7 +2,7 @@ extends Node3D
 ## Plays short sounds in the world, a few at a time.
 
 const HAVE := {"clack": 6, "knock": 4, "thump": 4, "straw": 4, "struck": 3, "swish": 4, "drop": 2, "grab": 0,
-    "loose": 4, "creak": 6, "nock": 2, "fly": 3, "stick": 4, "wood": 3, "earth": 2, "clatter": 2, "draw_arrow": 2, "cut": 4, "bite": 3, "chew": 3, "gulp": 2}
+    "loose": 4, "creak": 6, "nock": 2, "fly": 3, "stick": 4, "wood": 3, "earth": 2, "clatter": 2, "draw_arrow": 2, "cut": 4, "bite": 3, "chew": 3, "gulp": 2, "clang": 5, "scrape": 3}
 var sounds := {}
 var voices: Array[AudioStreamPlayer3D] = []
 

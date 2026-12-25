@@ -454,7 +454,8 @@ def occlusion(ob, P, N, rays=48, reach=0.035):
     return out
 
 
-def main():
+def main(name="sword", finish=toned, metal=()):
+    """Also makes other blades, for tools that bring their own model() and surface(): see messer.py."""
     bpy.ops.wm.read_factory_settings(use_empty=True)
     OUT.mkdir(exist_ok=True)
     m = model()
@@ -505,7 +506,7 @@ def main():
     ao = (ao_v[T[t]] * b).sum(1)
     col *= (0.82 + 0.18 * ao)[:, None]
     bare = part != "grip"
-    col[bare] = toned(col[bare])
+    col[bare] = finish(col[bare])
 
     alb = np.zeros((SIZE, SIZE, 3), np.float32)
     nrm = np.zeros((SIZE, SIZE, 3), np.float32)
@@ -516,20 +517,22 @@ def main():
     done[y, x] = True
     ix = distance_transform_edt(~done, return_distances=False, return_indices=True)
     alb, nrm = alb[ix[0], ix[1]], nrm[ix[0], ix[1]]
-    Image.fromarray((alb[::-1] * 255 + 0.5).astype(np.uint8)).save(OUT / "sword_albedo.jpg", quality=93)
-    Image.fromarray((nrm[::-1] * 255 + 0.5).astype(np.uint8)).save(OUT / "sword_normal.jpg", quality=95, subsampling=0)
+    Image.fromarray((alb[::-1] * 255 + 0.5).astype(np.uint8)).save(OUT / f"{name}_albedo.jpg", quality=93)
+    Image.fromarray((nrm[::-1] * 255 + 0.5).astype(np.uint8)).save(OUT / f"{name}_normal.jpg", quality=95, subsampling=0)
 
     colour = mesh.color_attributes.new("Color", "BYTE_COLOR", "CORNER")
     loops = np.ones((nl, 4), np.float32)
     loops[:, 0] = ao_v[T.reshape(-1)]
+    if metal:  # green says what is iron
+        loops[:, 1] = np.repeat(np.isin(np.array(m.part), metal), 3)
     colour.data.foreach_set("color", loops.ravel())
     mesh.color_attributes.active_color = colour
     mesh.free_tangents()
-    bpy.ops.export_scene.gltf(filepath=str(OUT / "sword.glb"), export_format="GLB", export_image_format="NONE", export_normals=True,
+    bpy.ops.export_scene.gltf(filepath=str(OUT / f"{name}.glb"), export_format="GLB", export_image_format="NONE", export_normals=True,
                               export_texcoords=True, export_tangents=True, export_apply=True, export_yup=True,
                               export_vertex_color="ACTIVE", export_all_vertex_colors=False, export_cameras=False, export_lights=False,
                               export_animations=False)
-    print("SWORD tris", len(mesh.polygons), "filled", round(float(done.mean()), 3), "bounds", V.min(0).round(4), V.max(0).round(4), flush=True)
+    print(name.upper(), "tris", len(mesh.polygons), "filled", round(float(done.mean()), 3), "bounds", V.min(0).round(4), V.max(0).round(4), flush=True)
 
 
 if __name__ == "__main__":

@@ -651,22 +651,25 @@ func _on(bones: Skeleton3D, bone: String) -> Node3D:
     return on
 
 func _into_him(a: Arrow, him: Node3D, limb: Array, where: Vector3, way: Vector3, fast: float, far: float) -> void:
-    him.hurt(limb[0], way, clampf(fast * .2, 3.7, 9.))
+    if him.has_method("shot"):
+        him.shot(limb[0], way, fast)
+    else:
+        him.hurt(limb[0], way, clampf(fast * .2, 3.7, 9.))
     noise.play("thump", where, .9)
     _learn(Feel.LEARN_HIT + Feel.LEARN_FAR * far)
     hit.emit("his " + limb[0], far)
-    if limb[0] == "head":
+    if limb[0] == "head" and not him.has_method("shot"):
         # Off the coif it goes.
         _bounce(a, where, way, -way)
         return
-    var bones: Dictionary = {"chest": "spine_03", "shoulder": "spine_03", "arm": "lowerarm_", "leg": "thigh_"}
+    var bones: Dictionary = {"head": "head", "chest": "spine_03", "shoulder": "spine_03", "arm": "lowerarm_", "leg": "thigh_"}
     var bone: String = bones[limb[0]]
     if bone.ends_with("_"):
         bone += "l" if where.distance_to(him.skeleton.global_transform * him.skeleton.get_bone_global_pose(him.skeleton.find_bone(bone + "l")).origin) \
             < where.distance_to(him.skeleton.global_transform * him.skeleton.get_bone_global_pose(him.skeleton.find_bone(bone + "r")).origin) else "r"
-    _stick(a, where, way, .07, _on(him.skeleton, bone))
+    _stick(a, where, way, .07 if not him.has_method("shot") else .15, _on(him.skeleton, bone))
     # They do not stay in him for ever.
-    a.time = LIFE - 25.
+    a.time = LIFE - (25. if not him.has_method("shot") else 120.)
 
 func _fall(a: Arrow, h: float) -> void:
     var x := a.node.global_transform

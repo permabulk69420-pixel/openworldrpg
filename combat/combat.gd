@@ -1,5 +1,5 @@
 extends Node3D
-## The practice sword that the player takes from the rack, and what happens when it meets the swordmaster, or anybody else
+## The sword in the player's hands: the practice sword from the rack, or a real one that he has taken from somebody. And what happens when it meets the swordmaster, or anybody else
 ## who fights, his sword, a beast or anything else. Everything here moves once a frame, after the hands and the others have
 ## said what they want, in steps small enough that a fast blade cannot pass through another.
 
@@ -15,16 +15,25 @@ const MANY := 3 # how many swords can be at you at once
 const FEELERS := [.22, .42, .60, .76, .885] # where along the blade walls and fences are felt for
 
 enum {RACK, HELD, LOOSE, HIP, BAG}
+# How each looks, and whether it is wood or steel.
+const ARMS := {&"sword": [preload("sword.glb"), preload("sword.gdshader"), 0.], &"messer": [preload("messer.glb"), preload("messer.gdshader"), 1.]}
+const GRIP_BOXES := [[Vector3(.05, .85, .03), Vector3(0, .46, 0)], [Vector3(.21, .03, .03), Vector3(0, .064, 0)], [Vector3(.036, .22, .036), Vector3(0, -.10, 0)]]
 
 @export var world: Node3D
 @export var hands: Node3D
 @export var head: Node3D
 @export var people: Node3D
 @export var carry: Node3D
+@export var things: Node3D
 
 var controllers: Array[XRController3D]
 var sword := Blade.new()
-var body: Node3D
+var weapon := &"sword" # which one
+var wooden := RACK # while it is another, where the practice sword is: on its rack or in the book
+var forms := {}
+var paints := {}
+var body: Node3D:
+    get: return forms[weapon]
 var state := RACK
 var rack := Transform3D.IDENTITY
 var main := -1 # the hand that has it, and
@@ -42,7 +51,6 @@ var felt := PackedVector3Array()
 var hissed := 0.
 var knocked := 1.
 var still := false # the book is open
-var paint: ShaderMaterial
 var flash: MeshInstance3D
 var hurt := 0.
 var noise := preload("noise.gd").new()
@@ -52,16 +60,14 @@ func _ready() -> void:
     process_priority = 10
     controllers = hands.controllers
     rack = world.far.get_meta("sword") if world.far.has_meta("sword") else Transform3D(Basis.IDENTITY, Vector3(0, -50, 0))
-    body = load("res://combat/sword.glb").instantiate()
-    add_child(body)
-    paint = ShaderMaterial.new()
-    paint.shader = preload("sword.gdshader")
-    paint.set_shader_parameter("albedo", load("res://combat/sword_albedo.jpg"))
-    paint.set_shader_parameter("relief", load("res://combat/sword_normal.jpg"))
-    for mesh: MeshInstance3D in body.find_children("*", "MeshInstance3D", true, false):
-        mesh.material_override = paint
-        mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-        mesh.visibility_range_end = 60.
+    for kind: StringName in ARMS:
+        paints[kind] = paint_of(kind)
+        forms[kind] = ARMS[kind][0].instantiate()
+        add_child(forms[kind])
+        for mesh: MeshInstance3D in forms[kind].find_children("*", "MeshInstance3D", true, false):
+            mesh.material_override = paints[kind]
+            mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+            mesh.visibility_range_end = 60.
     add_child(noise)
     flash = MeshInstance3D.new()
     var quad := QuadMesh.new()
@@ -75,6 +81,13 @@ func _ready() -> void:
     head.add_child(flash)
     sword.place(rack)
     _show()
+
+static func paint_of(kind: StringName) -> ShaderMaterial:
+    var m := ShaderMaterial.new()
+    m.shader = ARMS[kind][1]
+    m.set_shader_parameter("albedo", load("res://combat/%s_albedo.jpg" % kind))
+    m.set_shader_parameter("relief", load("res://combat/%s_normal.jpg" % kind))
+    return m
 
 func _find_master() -> void:
     for p in people.get_children():
@@ -195,6 +208,11 @@ func _hands(_delta: float) -> void:
         if can and not near[i] and state != HELD:
             carry.buzz(i, .12, .02)
         near[i] = can
+        if not can and carry.just[i] and weapon != &"sword" and wooden == RACK and carry.at(i).distance_to(rack.origin) < .30:
+            _change(&"sword")
+            _take(i)
+            _hold_harder()
+            continue
         if can and carry.just[i]:
             if state == HELD:
                 second = i
@@ -228,12 +246,49 @@ func _take(i: int) -> void:
     noise.play("grab", sword.at, 1.)
     carry.buzz(i, .35, .05)
 
-## Is it his, to be found in the book?
-func mine() -> bool:
-    return state == HELD or state == HIP or state == BAG
+## Is this one his, to be found in the book?
+func mine(kind := &"sword") -> bool:
+    if kind == weapon:
+        return state == HELD or state == HIP or state == BAG
+    return kind == &"sword" and wooden == BAG
+
+## The one he had goes where it belongs: the practice sword on its rack or into the book, and any other into the book.
+func _change(kind: StringName, keep := true) -> void:
+    for i: int in [main, second]:
+        if i >= 0:
+            carry.holds[i] = &""
+    main = -1
+    second = -1
+    if weapon == &"sword":
+        wooden = RACK if state == RACK or state == LOOSE else BAG
+        if fallen:
+            fallen.queue_free()
+            fallen = null
+    elif keep:
+        things.bag[weapon] = things.bag.get(weapon, 0) + 1
+    forms[weapon].visible = false
+    weapon = kind
+    edge = ARMS[kind][2]
+    state = wooden if kind == &"sword" else BAG
+    if state == RACK:
+        sword.place(rack)
+
+## One that lies on the ground goes into this hand. False if there is no room for it.
+func take_up(kind: StringName, at: Transform3D, i: int) -> bool:
+    if state == HELD:
+        return false
+    _change(kind)
+    sword.place(at)
+    _take(i)
+    _hold_harder()
+    return true
 
 ## Out of the book into a hand.
-func hand_over(i: int) -> void:
+func hand_over(i: int, kind := &"sword") -> void:
+    if kind != weapon:
+        if kind != &"sword":
+            things.bag[kind] -= 1
+        _change(kind)
     if state != HELD:
         _take(i)
         _hold_harder()
@@ -256,6 +311,9 @@ func _keep() -> void:
             noise.play("grab", sword.at, .5)
             carry.buzz(i, .3, .04)
             body.visible = false
+            if weapon != &"sword":
+                _change(&"sword")
+                things.changed.emit()
             return
     sword.place(_wanted())
     _show()
@@ -275,17 +333,25 @@ func _let_go(i: int) -> void:
         noise.play("grab", sword.at, .7)
         carry.buzz(i, .32, .04)
         return
+    if weapon != &"sword":
+        things.leave(weapon, sword.pose(), sword.speed)
+        _change(&"sword", false)
+        return
     if sword.at.distance_to(rack.origin) < .45:
         state = RACK
         sword.place(rack)
         noise.play("knock", rack.origin, .5)
         return
     state = LOOSE
-    fallen = Loose.let_go(self, [[Vector3(.05, .85, .03), Vector3(0, .46, 0)], [Vector3(.21, .03, .03), Vector3(0, .064, 0)], [Vector3(.036, .22, .036), Vector3(0, -.10, 0)]],
-        sword.pose(), sword.speed, sword.spin, noise)
+    fallen = Loose.let_go(self, GRIP_BOXES, sword.pose(), sword.speed, sword.spin, noise)
 
 func _show() -> void:
     body.visible = state != BAG
+    if weapon != &"sword":
+        forms[&"sword"].visible = wooden == RACK
+        forms[&"sword"].global_transform = rack
+        if rack.origin.distance_squared_to(head.global_position) < 3600.:
+            _light(&"sword")
     if state == LOOSE:
         body.global_transform = fallen.global_transform
         # Left lying, it is put back.
@@ -298,12 +364,15 @@ func _show() -> void:
         sword.place(carry.at_side(hip))
     if state != LOOSE:
         body.global_transform = sword.pose()
-    var light: Vector3 = world.light_at(body.global_position)
-    paint.set_shader_parameter("shade", light if light.y > 0. else Vector3(1., 1., 0.))
+    _light(weapon)
     if state == HELD:
         for i: int in [main, second]:
             if i >= 0:
                 hold(i, "sword", sword.pose() * Transform3D(Basis.IDENTITY, Vector3.UP * seat[i]))
+
+func _light(kind: StringName) -> void:
+    var light: Vector3 = world.light_at(forms[kind].global_position)
+    paints[kind].set_shader_parameter("shade", light if light.y > 0. else Vector3(1., 1., 0.))
 
 ## Close a hand round a handle, as tools/grips.py worked out for its real shape. `handle` has x where the knuckles look and
 ## y along it to the thumb's side.
@@ -393,7 +462,8 @@ func _blades(foe: Person) -> void:
     if apart.get(foe, 1.) > .09 and into > Feel.TOUCH:
         var where := (c[0] + c[1]) * .5
         var threw := foe.met(-va.dot(n), -n * maxf(-va.dot(n), 0.))
-        noise.play("clack" if into > 3.5 else "knock", where, clampf(into / 11., .15, 1.))
+        var steel: bool = edge > .5 and foe.harm > 0.
+        noise.play(("clang" if steel else "clack") if into > 3.5 else ("scrape" if steel else "knock"), where, clampf(into / 11., .15, 1.))
         _shock(clampf(into / 10., .15, 1.), .10 if threw else .06)
         met.emit("thrown" if threw else "blade", into)
     apart[foe] = 0.
@@ -427,7 +497,7 @@ func _land(blade: Blade, limb: Array, foe: Node3D, by: Person = null) -> void:
         return
     if foe:
         var real := fast > Feel.CUT and blade.arc > Feel.CUT_ARC
-        noise.play("thump" if limb[0] != "head" or not real else "knock", c[0], clampf(fast / 9., .15, 1.))
+        noise.play("cut" if edge > .5 and real else ("thump" if limb[0] != "head" or not real else "knock"), c[0], clampf(fast / 9., .15, 1.))
         _shock(clampf(fast / 9., .15, .9), .07)
         if real:
             foe.hurt(limb[0], -n, fast, edge)
@@ -476,7 +546,7 @@ func _walls() -> void:
                 sword.push(now, n * into * 1.12 / sword.give(now, n))
                 if knocked > .12 and into > Feel.TOUCH:
                     var straw := _straw(hit.position)
-                    noise.play("straw" if straw else "thump" if hit.collider is AnimatableBody3D else ("clack" if into > 5. else "knock"), hit.position, clampf(into / 10., .12, 1.))
+                    noise.play("straw" if straw else "thump" if hit.collider is AnimatableBody3D else ("wood" if edge > .5 else ("clack" if into > 5. else "knock")), hit.position, clampf(into / 10., .12, 1.))
                     _shock(clampf(into / 10., .12, 1.), .07)
                     met.emit("straw" if straw else "wall", into)
                 knocked = 0.

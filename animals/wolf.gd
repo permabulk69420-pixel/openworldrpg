@@ -178,8 +178,8 @@ func _go(what: int) -> void:
         ROAM:
             left = 40.
             goal = home
-            # Once he has got wind of somebody his round takes him that way.
-            var scent := sulk <= 0. and life > .5 and _you().distance_to(home) < 80. and randf() < .65
+            # Once he has got wind of somebody his round takes him that way. By day the road is far enough off, by night it is not.
+            var scent := sulk <= 0. and life > .5 and _you().distance_to(home) < (100. if _night() else 55.) and randf() < .65
             for n in 12:
                 var a := randf() * TAU
                 var p := home + Vector2(cos(a), sin(a)) * (70. if _night() else 42.) * sqrt(randf())

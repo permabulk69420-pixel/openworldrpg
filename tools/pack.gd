@@ -136,7 +136,7 @@ func kits() -> void:
                 mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
                 mesh.surface_set_material(mesh.get_surface_count() - 1, material(kit, set_name, level > 0, whole.end.y, half))
                 if leaf and HEARTS.has(kit):
-                    mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, heart(a, HEARTS[kit][level], kit == "hedge"))
+                    mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, heart(a, HEARTS[kit][level], kit == "hedge", kit.begins_with("fir")))
                     mesh.surface_set_material(mesh.get_surface_count() - 1, material(kit, set_name, true, whole.end.y, half, true))
             ResourceSaver.save(mesh, "res://world/kits/%s_LOD%d.res" % [kit, level], ResourceSaver.FLAG_COMPRESS)
         scene.free()
@@ -161,7 +161,7 @@ func kits() -> void:
     ResourceSaver.save(card, "res://world/kits/card.res")
 
 ## A closed, dark shape inside a crown: a few rings, each round the middle of the leaves at its height.
-func heart(leaves: Array, share: float, square: bool) -> Array:
+func heart(leaves: Array, share: float, square: bool, skirts := false) -> Array:
     const RINGS := 6
     const SIDES := 7
     var v: PackedVector3Array = leaves[Mesh.ARRAY_VERTEX]
@@ -222,11 +222,50 @@ func heart(leaves: Array, share: float, square: bool) -> Array:
             reach = o[0]
             if passed > weight * share:
                 break
+        if skirts:
+            # Under each other like the branches of a fir: narrow above, and with a torn hem that hangs a little.
+            if i == RINGS - 1:
+                break
+            var step := (high - low) / (RINGS - 1)
+            var phase := luck.randf() * TAU
+            for k in SIDES * 2:
+                var turn := phase + k * PI / SIDES
+                var tip := k % 2 == 0
+                var r := reach * (luck.randf_range(1.15, 1.45) if tip else luck.randf_range(.62, .80)) * (.80 if i == 0 else 1.)
+                points.append(Vector3(middle.x + cos(turn) * r, y - step * (luck.randf_range(.16, .34) if tip else -.10), middle.y + sin(turn) * r))
+            for k in SIDES * 2:
+                var turn := phase + k * PI / SIDES
+                points.append(Vector3(middle.x + cos(turn) * reach * .40, y + step * 1.12, middle.y + sin(turn) * reach * .40))
+            continue
         for k in SIDES:
             var turn := (k + i * .5) * TAU / SIDES
-            var r := reach * luck.randf_range(.82, 1.1) * (.3 if i == 0 else (.55 if i == RINGS - 1 else 1.))
+            var r := reach * luck.randf_range(.70, 1.22) * (.3 if i == 0 else (.55 if i == RINGS - 1 else 1.))
             points.append(Vector3(middle.x + cos(turn) * r, y, middle.y + sin(turn) * r))
+    if skirts:
+        return tiers(points, SIDES * 2, card)
     return closed(points, RINGS, SIDES, card)
+
+## Pairs of rings, a hem and what it hangs from. The hems get more light.
+func tiers(points: PackedVector3Array, sides: int, card: Rect2) -> Array:
+    var st := SurfaceTool.new()
+    st.begin(Mesh.PRIMITIVE_TRIANGLES)
+    for i in points.size():
+        var hem := i / sides % 2 == 0
+        var k := i % sides
+        var middle := Vector3.ZERO
+        for j in sides:
+            middle += points[i - k + j] / sides
+        st.set_color(Color(.62 if hem and k % 2 == 0 else (.48 if hem else .30), 0, fposmod(i / sides * .37, 1.), 1))
+        st.set_uv(card.position + card.size * Vector2(pingpong(k * .5, 1.), 0. if hem else 1.))
+        st.set_normal(((points[i] - middle) * Vector3(1, 0, 1)).normalized() * .8 + Vector3.UP * .6)
+        st.add_vertex(points[i])
+    for t in points.size() / sides / 2:
+        for k in sides:
+            var a := t * 2 * sides + k
+            var b := t * 2 * sides + (k + 1) % sides
+            for corner: int in [a, b, a + sides, b, b + sides, a + sides]:
+                st.add_index(corner)
+    return st.commit_to_arrays()
 
 ## Rings of points, made into one shape with a lid at each end. Little light gets into it.
 func closed(points: PackedVector3Array, rings: int, sides: int, card: Rect2) -> Array:
@@ -234,7 +273,7 @@ func closed(points: PackedVector3Array, rings: int, sides: int, card: Rect2) -> 
     st.begin(Mesh.PRIMITIVE_TRIANGLES)
     st.set_smooth_group(0)
     for i in points.size():
-        st.set_color(Color(.34, 0, .4, 1))
+        st.set_color(Color(.46, 0, .4, 1))
         st.set_uv(card.position + card.size * Vector2(pingpong(i % sides * .5, 1.), pingpong(i / sides * .5 + i % sides * .13, 1.)))
         st.add_vertex(points[i])
     for i in rings - 1:
@@ -638,6 +677,7 @@ func alive(root: Node) -> void:
     root.set_meta("forge", stands.call(info.forge))
     root.set_meta("deer", {"map": bytes("roam"), "wide": int(info.deer.wide), "step": float(info.deer.step), "corner": Vector2(info.deer.corner[0], info.deer.corner[1]),
         "parties": info.deer.parties.map(func(p: Array) -> Vector3: return Vector3(p[0], p[1], p[2]))})
+    root.set_meta("camp", Vector3(info.camp[0], info.camp[1], info.camp[2]))
     root.set_meta("sword", stands.call(info.sword))
     root.set_meta("bow", stands.call(info.bow))
     root.set_meta("quiver", stands.call(info.quiver))

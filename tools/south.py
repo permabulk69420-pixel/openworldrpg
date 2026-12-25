@@ -1,5 +1,5 @@
 """South of the town: the road goes on through a wood and comes out by a lake, with a meadow full of poppies above the shore,
-a fisherman's hut and a jetty. Beyond the water there is an empty clearing. The road then leaves for wherever is next.
+a fisherman's hut and a jetty. Beyond the water bandits have their camp in a clearing. The road then leaves for wherever is next.
 
 Everything here lies between land.END and land.Z1. The stream runs into the lake in the north and out of it in the south.
 """
@@ -22,11 +22,15 @@ IN, OUT = 806.0, 1003.0  # where the stream meets the lake and where it leaves
 SHORE = [(27, 803), (52, 811), (84, 809), (118, 822), (146, 846), (158, 878), (154, 912), (163, 944), (146, 975), (112, 990), (80, 986), (48, 1001), (14, 1006), (-12, 992), (-33, 966), (-41, 938), (-47, 910), (-38, 884), (-30, 858), (-9, 836), (4, 818)]
 BASIN = (57, 905, 105, 98)  # about how big it is: middle and half sizes
 MEADOW = (-41, 822, 25, 33)  # the poppies: centre and half sizes
-CLEARING = (201, 918, 19)  # on the far shore, for later
+CLEARING = (201, 918, 19)  # on the far shore, where the bandits live
+# Their camp, from its fire: people/camp.gd knows the same places.
+CAMP = [("campfire", 0.0, 0.0, 0.0), ("log_seat", 0.0, 2.45, 0.0), ("log_seat", -2.7, -0.6, 1.45), ("tent_a", 5.6, -3.6, -1.0), ("tent_b", -4.9, -6.3, 0.66),
+        ("camp_loot", 6.3, 1.9, -1.86), ("hide_frame", -6.4, 3.6, 2.08), ("woodpile", 1.5, -7.0, 0.2)]
 HUT = (-58.5, 899.5, 0.55)
 THINGS = [
     ("fishing_hut", *HUT), ("net_rack", -56.0, 918.2, 0.35), ("fish_rack", -65.4, 906.6, 1.15), ("boat_upturned", -50.6, 900.2, 1.0), ("woodpile", -63.9, 896.4, 0.55 + np.pi / 2),
 ]
+THINGS += [(kit, CLEARING[0] + a, CLEARING[1] + b, yaw) for kit, a, b, yaw in CAMP]
 JETTY = (-47.9, 909.4, W + 0.10)  # the shore end; it runs out over the water
 BOAT = (-37.2, 906.4, W + 0.02)
 DEER = [(96, 706, 3), (-168, 800, 2), (196, 1030, 3)]
@@ -152,7 +156,7 @@ def shape(x, z, h):
     south = L.smooth(645, 655, Z)
     H -= 0.16 * (1 - L.smooth(-1.2, 0.8, road)) * south
     for kit, tx, tz, *_ in THINGS:
-        wide = {"fishing_hut": 3.2, "net_rack": 2.4, "boat_upturned": 1.8}.get(kit, 1.2)
+        wide = {"fishing_hut": 3.2, "net_rack": 2.4, "boat_upturned": 1.8, "tent_a": 2.3, "tent_b": 1.9, "campfire": 1.5}.get(kit, 1.2)
         near = (np.abs(X - tx) < wide + 4) & (np.abs(Z - tz) < wide + 4)
         d = np.hypot(X[near] - tx, Z[near] - tz)
         m = 1 - L.smooth(wide, wide + 2.6, d)
@@ -182,9 +186,10 @@ def layers(x, z, w, out, n1, n2):
     put("mud", wet * 0.95)
     put("pebbles", wet * beach * L.smooth(-9, -5, lake) * 0.95)
     # Trodden before the hut and round the racks.
-    spot = np.minimum.reduce([np.hypot(x - HUT[0] - 1.6, z - HUT[1] - 2.6) - 3.6, np.hypot(x - JETTY[0] + 2.5, z - JETTY[1]) - 2.6, np.hypot(x + 56, z - 916.5) - 2.8])
+    spot = np.minimum.reduce([np.hypot(x - HUT[0] - 1.6, z - HUT[1] - 2.6) - 3.6, np.hypot(x - JETTY[0] + 2.5, z - JETTY[1]) - 2.6, np.hypot(x + 56, z - 916.5) - 2.8,
+                              np.hypot(x - CLEARING[0] + 0.4, z - CLEARING[1] - 0.6) - 4.0, np.hypot(x - CLEARING[0] - 4.6, z - CLEARING[1] + 2.6) - 1.7, np.hypot(x - CLEARING[0] + 4.0, z - CLEARING[1] + 4.9) - 1.5])
     put("dirt", (1 - L.smooth(-0.6, 1.8, spot + 1.3 * n1)) * (lake > 0) * 0.9)
-    south = L.smooth(645, 655, z)
+    south = L.smooth(640, 642, z)  # from where the town stops painting its street
     road = at("road", x, z) + 0.9 * n1
     soft = at("wet", x, z, 0)
     put("dirt", (1 - L.smooth(-0.6, 0.9, road)) * south)
