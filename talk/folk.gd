@@ -28,7 +28,7 @@ const FOLK := {
         "hello": ["What do you need?"],
         "asks": ["It hurts.", "I can help with that, but I'm out of poppies and chamomile. Bring me some and you can brew a draught here.", [
             ["What do they look like?", "Poppies are bright red, on long thin stems. Chamomile is small and white, with a yellow middle."],
-            ["Where do they grow?", "In the long grass, all around the edge of town."],
+            ["Where do they grow?", "Chamomile grows all over town. For poppies, take the south road down to the lake."],
             ["How much do you need?", "Two handfuls of poppies and one of chamomile."],
             ["I'll go and look.", "bye"]]],
         "needs": {&"poppies": 2, &"chamomile": 1},

@@ -2,7 +2,8 @@
 
 The world is a grid of 64 m chunks, from CX[0], CZ[0] up to but not including CX[1], CZ[1]. The hills
 and mountains outside it are only ever seen from afar. To make the world bigger, widen those
-ranges and run tools/build.sh. The town and its fields, south of the forest, are in tools/town.py.
+ranges and run tools/build.sh. The town and its fields, south of the forest, are in tools/town.py, and the lake
+beyond them in tools/south.py.
 """
 
 from functools import lru_cache
@@ -13,8 +14,9 @@ from scipy.spatial import cKDTree
 
 SEED = 7
 CHUNK = 64
-CX, CZ = (-4, 4), (-4, 10)
+CX, CZ = (-4, 4), (-4, 17)
 X0, X1, Z0, Z1 = CX[0] * CHUNK, CX[1] * CHUNK, CZ[0] * CHUNK, CZ[1] * CHUNK
+END = 640  # where the land of the town stops and that of the lake begins
 FAR = 3072
 GLADE = (-13.0, 38.0)  # a clearing by the stream, with a view north up the valley
 
@@ -33,7 +35,10 @@ START = (-47.0, 239.5)  # where the path leaves the forest, looking south over t
 
 def outside(x, z):
     """How far a place is from the line down the middle of the world."""
-    return np.hypot(x, np.asarray(z) - np.clip(z, 0, 380))
+    x, z = np.asarray(x, float), np.asarray(z, float)
+    # South of the town it goes on past the lake. The two run into each other, so that nothing moves in the town.
+    on = smooth(END, 780, z)
+    return np.hypot(x, z - np.clip(z, 0, 380)) * (1 - on) + np.hypot(x, z - np.clip(z, 0, 1010)) * on
 
 # --- noise -------------------------------------------------------------------------------
 
@@ -97,7 +102,11 @@ def width(z):
 
 def water(z):
     """Its surface, falling southwards in small steps."""
+    import south
+
+    # The lake lies still, and below it the stream goes on where it left off.
     z = np.asarray(z, float)
+    z = np.minimum(z, south.IN + 8) + np.maximum(z - south.OUT + 6, 0)
     s = z / 27.0
     return 0.5 - z * 0.034 - 0.32 * (smooth(0.35, 0.65, s - np.floor(s)) + np.floor(s) - s + 0.5)
 
@@ -197,11 +206,12 @@ def height(x, z):
 @lru_cache(None)
 def core(step=0.5):
     """Heights of the walkable land on a grid, with a margin of 8 m all round."""
+    import south
     import town
 
     ax, az = np.arange(X0 - 8, X1 + 8 + step / 2, step), np.arange(Z0 - 8, Z1 + 8 + step / 2, step)
     x, z = np.meshgrid(ax, az)
-    return ax, az, town.level(x, z, height(x, z))
+    return ax, az, south.shape(x, z, town.level(x, z, height(x, z)))
 
 
 def ground(x, z):
@@ -219,6 +229,7 @@ def slope(x, z):
 
 def clearing(x, z):
     """1 in the open places, 0 under the trees."""
+    import south
     import town
 
     c = np.hypot(x - GLADE[0], (z - GLADE[1]) / 1.25)
@@ -228,7 +239,7 @@ def clearing(x, z):
     lane = 1 - smooth(5 + 9 * ahead, 9 + 12 * ahead, np.abs(x - (GLADE[0] + (stream(z) - GLADE[0]) * smooth(0, 0.35, ahead))))
     k = np.maximum(k, lane * ((z < GLADE[1]) & (z > GLADE[1] - 150)))
     glade = smooth(0.46, 0.62, fbm(x, z, 74, 3, 80))
-    return np.maximum(np.maximum(k, glade), town.open_land(x, z))
+    return np.maximum.reduce([k, glade, town.open_land(x, z), south.open_land(x, z)])
 
 
 # --- what grows where ----------------------------------------------------------------------
@@ -239,6 +250,7 @@ LAYERS = ("needles", "moss", "grass", "path", "pebbles", "rock", "meadow", "mud"
 
 def layers(x, z):
     """How much of each ground layer there is, in the order of LAYERS."""
+    import south
     import town
 
     d, along = near_stream(x, z)
@@ -257,6 +269,7 @@ def layers(x, z):
     w[..., 1] *= 1 - 0.55 * grass
     w = np.concatenate([w, np.zeros(w.shape[:-1] + (6,))], -1)
     w = town.layers(x, z, w, out, n1, n2)
+    w = south.layers(x, z, w, out, n1, n2)
     return w / w.sum(-1, keepdims=True)
 
 

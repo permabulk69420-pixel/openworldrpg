@@ -27,6 +27,7 @@ var size := 64.
 var waiting := {} # path -> [chunk, is it near]
 var here := Vector3(1., 1., 0.)
 var stream: PackedVector3Array
+var shore: PackedVector3Array # of the lake
 var sun_way := Vector3.UP # day.gd sets this and the next two
 var suns := Vector3(0, 0, 1) # how much each of the baked suns counts now
 var lows := Vector2.ZERO
@@ -36,6 +37,7 @@ var hour := 12.
 var forge: Node3D # its fire
 var indoors: Node3D # the room the player is in, if he is in one
 @onready var brook: AudioStreamPlayer3D = $Brook
+@onready var lap: AudioStreamPlayer3D = $Lap
 @onready var voices: Node3D = $Voices
 
 func _ready() -> void:
@@ -44,6 +46,7 @@ func _ready() -> void:
     add_child(far)
     size = far.get_meta("chunk")
     stream = far.get_meta("stream")
+    shore = far.get_meta("shore")
     voices.start(far.get_meta("voices"))
     if far.has_meta("forge"):
         forge = preload("fire.gd").new()
@@ -225,14 +228,18 @@ func height_at(x: float, z: float) -> float:
     var k := j * map.map_width + i
     return lerpf(lerpf(h[k], h[k + 1], u - i), lerpf(h[k + map.map_width], h[k + map.map_width + 1], u - i), v - j) * step
 
-## The brook is heard from its nearest point.
+## The brook and the lake are heard from their nearest points.
 func _flow() -> void:
-    var best := stream[0]
+    brook.global_position = brook.global_position.lerp(_nearest(stream), .1)
+    lap.global_position = lap.global_position.lerp(_nearest(shore), .1)
+
+func _nearest(line: PackedVector3Array) -> Vector3:
+    var best := line[0]
     var p := player.global_position
-    for at in stream:
+    for at in line:
         if at.distance_squared_to(p) < best.distance_squared_to(p):
             best = at
-    brook.global_position = brook.global_position.lerp(best, .1)
+    return best
 
 ## Nothing is built beyond this yet.
 func _edge(land: Rect2) -> void:

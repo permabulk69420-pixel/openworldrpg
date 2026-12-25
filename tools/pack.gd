@@ -1,7 +1,7 @@
 extends SceneTree
 ## Turns the models in kits/ and the chunks written by tools/build.py into scenes the game streams:
 ## world/near (full detail and collision), world/mid (simple land and far-off models) and
-## world/far.scn (always there). godot --headless --script tools/pack.gd -- [kits|chunks]
+## world/far.scn (always there). godot --headless --script tools/pack.gd -- [kits|chunks|far]
 
 const PACK := "res://tools/cache/pack/"
 const PLANTS := ["fern_a", "fern_b", "bush_a", "grass_a", "grass_b", "turf", "clover", "meadow", "flowers_a", "flowers_b", "wheat", "nettles", "reeds", "cabbage", "herbs"]
@@ -12,7 +12,7 @@ const TOWN := ["lime", "daub", "beam", "boards", "rubble", "ashlar", "thatch", "
 const LARGE := [28., 78., 165.]
 const SMALL := [13., 32., 62.]
 ## Some are worth seeing from further.
-const SPECIAL := {"turf": [15., 38.], "wheat": [14., 40., 96.], "reeds": [15., 40., 90.], "cabbage": [12., 30., 70.]}
+const SPECIAL := {"turf": [15., 38.], "wheat": [14., 40., 96.], "reeds": [15., 40., 90.], "cabbage": [12., 30., 70.], "flowers_b": [15., 40., 96.]}
 const LAND := [92., 215.]
 const ROCK := 5
 
@@ -43,6 +43,8 @@ func run() -> void:
         for at: Array in info.doing:
             near(int(at[0]), int(at[1]))
             mid(int(at[0]), int(at[1]))
+        far()
+    elif "far" in what:
         far()
     print("PACKED")
     quit()
@@ -481,7 +483,7 @@ func swarm(root: Node, label: String, shader: String, mesh: Mesh, at: Array, cus
 func alive(root: Node) -> void:
     var tower := Vector3(info.tower[0], info.tower[1], info.tower[2])
     var heard := [["bell", tower], ["daw", tower + Vector3(6, 4, 9)], ["daw", tower + Vector3(-12, 3, -4)]]
-    for owl: Vector3 in [Vector3(-62, 9, 214), Vector3(-158, 6, 322), Vector3(118, 6, 246), Vector3(-14, 4, 588), Vector3(-10, 14, 20)]:
+    for owl: Vector3 in [Vector3(-62, 9, 214), Vector3(-158, 6, 322), Vector3(118, 6, 246), Vector3(-14, 4, 588), Vector3(-10, 14, 20), Vector3(-92, -14, 716), Vector3(176, -16, 880), Vector3(-6, -18, 1030)]:
         heard.append(["owl", owl])
     for v: Array in info.voices:
         heard.append([v[0], Vector3(v[1], v[2], v[3])])
@@ -598,13 +600,29 @@ func far() -> void:
     paint.set_shader_parameter("light", load("res://world/far/light.png"))
     paint.set_shader_parameter("light2", load("res://world/far/light2.png"))
     paint.set_shader_parameter("region", region)
+    paint.set_shader_parameter("basin", Vector4(info.basin[0], info.basin[1], info.basin[2], info.basin[3]))
     show(root, "Stream", surface("water|", {Mesh.ARRAY_COLOR: colors}), paint)
     colors = PackedColorArray()
     for s in floats("pond|deep"):
         colors.append(Color(s * .4 + .2, 1, 0))
     show(root, "Pond", surface("pond|", {Mesh.ARRAY_COLOR: colors}), paint)
+    colors = PackedColorArray()
+    for s in floats("lake|deep"):
+        colors.append(Color(s * .4 + .2, 1, 1))
+    show(root, "Lake", surface("lake|", {Mesh.ARRAY_COLOR: colors}), paint)
+    # Nobody wades in over his chest.
+    var wade: StaticBody3D = add(root, StaticBody3D.new(), "Wade")
+    wade.collision_layer = 8
+    wade.collision_mask = 0
+    var stops := CollisionShape3D.new()
+    var faces := ConcavePolygonShape3D.new()
+    faces.backface_collision = true
+    faces.set_faces(vectors("lake|wall"))
+    stops.shape = faces
+    add(wade, stops, "Lake")
     # The middle of the stream, for its sound.
     root.set_meta("stream", vectors("water|middle"))
+    root.set_meta("shore", vectors("lake|shore"))
     var wheel: Node3D = add(root, Node3D.new(), "Wheel")
     wheel.position = Vector3(info.wheel[0], info.wheel[1], info.wheel[2])
     wheel.set_script(load("res://world/wheel.gd"))

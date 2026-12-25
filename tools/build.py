@@ -17,6 +17,7 @@ import kits as K
 import land as L
 import merge as M
 import place
+import south
 import town
 from native import Light, Room, flame, pane
 
@@ -184,7 +185,8 @@ DX, DZ = np.meshgrid(dx, dz)
 DY = L.ground(DX, DZ)
 kept = Path("tools/cache/light.npz")
 if PART and kept.exists() and "suns" in np.load(kept):
-    sky, coarse, coarse_lamps = (np.load(kept)[k] for k in ("sky", "suns", "lamps"))
+    # The land may have grown southwards since.
+    sky, coarse, coarse_lamps = (np.concatenate([v[: len(DX)], np.zeros((max(0, len(DX) - len(v)), *v.shape[1:]), np.float32)]) for v in (np.load(kept)[k] for k in ("sky", "suns", "lamps")))
 else:
     sky, coarse, coarse_lamps = np.zeros(DX.shape, np.float32), np.zeros((*DX.shape, 5), np.float32), np.zeros(DX.shape, np.float32)
 for cx, cz in DOING:
@@ -531,6 +533,7 @@ for cx, cz in DOING:
     s = np.linspace(z0 - 6, z0 + C + 6, 60)
     fine = bool(((L.stream(s) > x0 - 6) & (L.stream(s) < x0 + C + 6)).any())
     fine |= x0 - 12 < town.POND[0] < x0 + C + 12 and z0 - 12 < town.POND[1] < z0 + C + 12
+    fine |= bool((np.abs(south.at("lake", *np.meshgrid(x0 + np.arange(0, C + 1, 4.0), z0 + np.arange(0, C + 1, 4.0)))) < 7).any())
     n, grid = (128, 0.5) if fine else (64, 1.0)
     for key, arr in zip(("pos", "normal", "index"), patch(x0, z0, n, grid, 0.5, 2 if fine else 1)):
         f.add(key, arr)
@@ -557,7 +560,8 @@ for cx, cz in DOING:
     f.add("light2", whole(*low))
     w = weights[i * 2 : i * 2 + 128, j * 2 : j * 2 + 128]
     across = 128
-    if (town.at("street", *np.meshgrid(x0 + np.arange(0, C + 1, 2.0), z0 + np.arange(0, C + 1, 2.0))) < 1).any():
+    spread = np.meshgrid(x0 + np.arange(0, C + 1, 2.0), z0 + np.arange(0, C + 1, 2.0))
+    if (np.minimum(town.at("street", *spread), south.at("road", *spread)) < 1).any():
         # Wheel ruts are narrow.
         across = 256
         w = L.layers(*np.meshgrid(x0 + (np.arange(256) + 0.5) / 4, z0 + (np.arange(256) + 0.5) / 4)).astype(np.float32)
@@ -717,7 +721,7 @@ say("hills", len(quad), "triangles")
 rng = np.random.default_rng(99)
 R = 900
 beyond = lambda x, z: (x < L.X0 - 2) | (x > L.X1 + 2) | (z < L.Z0 - 2) | (z > L.Z1 + 2)
-p = L.scatter(rng, 7.0, (-R, -R, R, R + 380), lambda x, z: beyond(x, z) * (L.outside(x, z) < R) * (0.35 + 0.65 * L.smooth(R, 380, L.outside(x, z))), tries=85000)
+p = L.scatter(rng, 7.0, (-R, -R, R, R + 1010), lambda x, z: beyond(x, z) * (L.outside(x, z) < R) * (0.35 + 0.65 * L.smooth(R, 380, L.outside(x, z))), tries=108000)
 d, along = L.near_stream(p[:, 0], np.clip(p[:, 1], L.Z0 - 70, L.Z1 + 70))
 p = p[d > 9 + 0.05 * L.outside(0, p[:, 1])]
 y = np.where(L.outside(p[:, 0], p[:, 1]) < 420, L.height(p[:, 0], p[:, 1]), nh(p[:, 0], p[:, 1]))
@@ -729,18 +733,21 @@ b[:, 3], b[:, 7], b[:, 11] = p[:, 0], y - 0.5, p[:, 1]
 b[:, 12], b[:, 13], b[:, 14], b[:, 15] = 1, 1, rng.random(len(p)), 0.7
 lit = [light.sun(np.c_[p[:, 0], y + 16, p[:, 1]], sun, 6, 0.03, 0.0)[:, None] * (0.35, 0.7, 0.95, 1.0) for sun in SUNS]
 b[:, 16:] = packed(lit, lit[0] * 0, 99)
-for i, j, c in cells(pictured(b, kind), -1024, -1024, 256, 8, 10):
+for i, j, c in cells(pictured(b, kind), -1024, -1024, 256, 8, 12):
     f.add(f"hilltrees|{i}|{j}", c)
 say("hill trees", len(p))
 
 # The stream and the pond: a net over the water with its real depth at every knot. Colour is how deep it is and how still.
-def pool(name, x, y, z, u, v):
+def pool(name, x, y, z, u, v, out=None):
     """Keep what lies over water, and a step more so that the edge runs under the bank."""
     deep = y - L.ground(x, z.clip(L.Z0 - 7, L.Z1 + 7))
     n, m = x.shape
     i = (np.arange(n - 1)[:, None] * m + np.arange(m - 1)).ravel()
     quad = np.c_[i, i + 1, i + m, i + 1, i + m + 1, i + m]
-    quad = quad[(deep.ravel()[np.c_[i, i + 1, i + m, i + m + 1]] > 0).any(1)]
+    k = (deep.ravel()[np.c_[i, i + 1, i + m, i + m + 1]] > 0).any(1)
+    if out is not None:
+        k &= ~out.ravel()[np.c_[i, i + 1, i + m, i + m + 1]].all(1)
+    quad = quad[k]
     used, index = np.unique(quad, return_inverse=True)
     pick = lambda *a: np.dstack(a).reshape(-1, len(a))[used].astype(np.float32)
     f.add(f"{name}|pos", pick(x, y, z))
@@ -752,14 +759,59 @@ def pool(name, x, y, z, u, v):
 
 line = np.arange(L.Z0 - 60, L.Z1 + 60.1, 0.8)
 flow = np.r_[0, np.cumsum(np.hypot(np.diff(line), np.diff(L.stream(line))))]
-f.add("water|middle", np.c_[L.stream(line), L.water(line), line][::5].astype(np.float32))
+heard = np.c_[L.stream(line), L.water(line), line][::5].astype(np.float32)
+f.add("water|middle", heard[south.at("lake", heard[:, 0], heard[:, 2]) > -4])
 part = np.array([-1, -0.86, -0.7, -0.45, 0, 0.45, 0.7, 0.86, 1])
 reach = (L.width(line) + 1.25)[:, None] * part
 wide = np.ones(len(part))
-pool("water", L.stream(line)[:, None] + reach, L.water(line)[:, None] * wide, line[:, None] * wide, reach, flow[:, None] * wide)
+x, z = L.stream(line)[:, None] + reach, line[:, None] * wide
+pool("water", x, L.water(line)[:, None] * wide, z, reach, flow[:, None] * wide, south.at("lake", x, z) < 0.2)
 cx, cz, rx, rz = town.POND
 x, z = np.meshgrid(np.arange(cx - rx - 2, cx + rx + 2.1, 0.4), np.arange(cz - rz - 2, cz + rz + 2.1, 0.4))
 pool("pond", x, np.full(x.shape, town.pond_level()), z, x, z)
+
+
+def lake():
+    """The lake: knots close together along the shore and far apart in the middle."""
+    from scipy.spatial import Delaunay
+
+    x, z = np.meshgrid(np.arange(-70, 185, 1.0), np.arange(785, 1025, 1.0))
+    x[1::2] += 0.5
+    far_in, top = south.at("lake", x, z), south.level()
+    k = (far_in < 2.2) & (far_in > -7) | (far_in <= -7) & (np.round(x) % 6 == 0) & (np.round(z) % 6 == 0)
+    p = np.c_[x[k], z[k]]
+    tri = Delaunay(p).simplices
+    deep = top - L.ground(p[:, 0], p[:, 1])
+    mid = p[tri].mean(1)
+    tri = tri[(deep[tri] > 0).any(1) & (south.at("lake", mid[:, 0], mid[:, 1]) < 1.6)]
+    a, b, c = (p[tri[:, i]] for i in range(3))
+    turn = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0]) < 0
+    tri[turn] = tri[turn][:, [0, 2, 1]]
+    used, index = np.unique(tri, return_inverse=True)
+    p, deep = p[used], deep[used]
+    f.add("lake|pos", np.c_[p[:, 0], np.full(len(p), top), p[:, 1]].astype(np.float32))
+    f.add("lake|uv", p.astype(np.float32))
+    f.add("lake|deep", deep.clip(-0.5, 2).astype(np.float32))
+    f.add("lake|index", index.astype(np.int32).ravel())
+    say("lake", len(tri), "triangles")
+    # How far one can wade: a wall, up to just over the water, where it reaches the chest.
+    x, z = np.meshgrid(np.arange(-70, 185, 0.5), np.arange(785, 1025, 0.5))
+    too = ((top - L.ground(x, z) > 1.12) & (south.at("lake", x, z) < -2)).astype(np.uint8)
+    faces = []
+    for line in cv2.findContours(cv2.medianBlur(too, 5), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0]:
+        if len(line) < 60:
+            continue
+        q = cv2.approxPolyDP(line, 0.8, True)[:, 0] * 0.5 + (-70, 785)
+        for (ax_, az_), (bx, bz) in zip(q, np.roll(q, -1, 0)):
+            lo, hi = top - 3.0, top + 0.34
+            faces += [[(ax_, lo, az_), (bx, lo, bz), (bx, hi, bz)], [(ax_, lo, az_), (bx, hi, bz), (ax_, hi, az_)]]
+    f.add("lake|wall", np.array(faces, np.float32))
+    edge = south.shore()[::4]
+    f.add("lake|shore", np.c_[edge[:, 0], np.full(len(edge), top), edge[:, 1]].astype(np.float32))
+    say("wading stops at", len(faces) // 2, "walls")
+
+
+lake()
 
 # The land in one picture, for the distance: colour, and light.
 sheet = cv2.imread("art/ground_paint.webp", cv2.IMREAD_UNCHANGED)
@@ -774,7 +826,7 @@ Image.fromarray(((picture.clip(0, 1) ** (1 / 2.2)) * 255 + 0.5).astype(np.uint8)
 for name, layers in (("light", (coarse[..., 0], coarse[..., 1], coarse[..., 2], sky)), ("light2", (coarse[..., 3], coarse[..., 4], coarse_lamps))):
     sheet = (np.dstack(layers).clip(0, 1) * 255 + 0.5).astype(np.uint8)
     # Each channel on its own: what is dark in the last one must not darken the rest.
-    sheet = np.dstack([cv2.resize(sheet[..., i], (1024, 1792), interpolation=cv2.INTER_LINEAR) for i in range(len(layers))])
+    sheet = np.dstack([cv2.resize(sheet[..., i], (1024, 2 * (L.Z1 - L.Z0)), interpolation=cv2.INTER_LINEAR) for i in range(len(layers))])
     Image.fromarray(sheet).save(f"world/far/{name}.png")
 # Where smoke rises, and where old magic hangs about.
 smoke, motes = [], []
@@ -814,10 +866,10 @@ spot2 = np.c_[x.ravel(), z.ravel()]
 off = lambda want, k: cKDTree(np.concatenate([where[n][:, [0, 2]] for n in where if n.startswith(want)])).query(spot2, workers=2)[0].reshape(x.shape) > k
 roam = off(("fir_", "pine_", "oak", "linden", "birch", "willow", "apple", "snag", "sapling_a", "boulder", "haystack", "hayrack", "scarecrow"), 1.4)
 roam &= off(("fence", "gate", "wall_dry", "hedge", "bed_", "ring_rail"), 2.4)
-roam &= np.minimum.reduce([town.at(k, x, z) for k in ("street", "house", "garden", "yard", "churchyard", "green", "pond", "paddock")]) > 2.5
+roam &= np.minimum.reduce([town.at(k, x, z) for k in ("street", "house", "garden", "yard", "churchyard", "green", "pond", "paddock")] + [south.at("road", x, z), south.at("lake", x, z)]) > 2.5
 bank, along_ = L.near_stream(x, z)
 roam &= (bank - L.width(along_) > 1.2) & (L.slope(x, z) < 0.7)
-deer = dict(corner=[L.X0, L.Z0], wide=x.shape[1], step=2.0, parties=town.DEER)
+deer = dict(corner=[L.X0, L.Z0], wide=x.shape[1], step=2.0, parties=town.DEER + south.DEER)
 f.add("roam", roam.astype(np.uint8))
 # Doors that lead somewhere: the ring on them, which way they face, and where one stands who comes out.
 DOORS = {"inn": ("inn", (-1.96, 1.15, 4.36), (0, 0, 1), (-1.96, 0.0, 5.15)), "herb_shop": ("mage_house", (-1.86, 1.18, 2.766), (0, 0, 1), (-2.19, 0.0, 3.6))}
@@ -836,7 +888,7 @@ hang = np.float32([[1, 0, 0, -0.10], [0, 1, 0, 0.90], [0, 0, 1, 0.09], [0, 0, 0,
 f.save(
     deer=deer, bow=(stand @ lean).tolist(), quiver=(stand @ hang).tolist(), targets=[m[:3].tolist() for m in STAND["target"][0]],
     doors=doors, forge=(STAND["smithy"][0][0] @ np.float32([[1, 0, 0, FORGE[0]], [0, 1, 0, FORGE[1]], [0, 0, 1, FORGE[2]], [0, 0, 0, 1]])).tolist(), sword=slot.tolist(), ring=ring, dummies=[[t[1], float(L.ground(t[1], t[2])), t[2]] for t in town.THINGS if t[0] == "dummy"],
-    smoke=smoke, motes=motes, voices=voices, people=people, maid=maid, runestone=stone[:3].tolist(), tower=tower.tolist(), cx=L.CX, cz=L.CZ, chunk=C, wheel=[town.MILL_WHEEL[0], float(L.water(town.MILL_WHEEL[1])) + 1.15 + 0.9, town.MILL_WHEEL[1]], start=[L.START[0], float(L.ground(*L.START)), L.START[1]], suns=list(L.SUNS),
+    basin=south.BASIN, smoke=smoke, motes=motes, voices=voices, people=people, maid=maid, runestone=stone[:3].tolist(), tower=tower.tolist(), cx=L.CX, cz=L.CZ, chunk=C, wheel=[town.MILL_WHEEL[0], float(L.water(town.MILL_WHEEL[1])) + 1.15 + 0.9, town.MILL_WHEEL[1]], start=[L.START[0], float(L.ground(*L.START)), L.START[1]], suns=list(L.SUNS),
     small=SMALL, tall=TALL, big=BIG, broad=BROAD, mean=np.array(mean).tolist(), doing=DOING,
 )
 say("done")

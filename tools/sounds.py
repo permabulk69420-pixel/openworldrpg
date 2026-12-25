@@ -44,3 +44,29 @@ for _ in range(2600):
     at = rng.integers(n)
     np.add.at(y, (at + np.arange(len(b))) % n, b * rng.uniform(0.1, 0.75) * (700 / pitch) ** 0.4)
 write("brook.ogg", y, 0.6)
+
+# The lake lapping at its shore: small waves that come in one after another, never quite in step, and trickle back.
+n = 22 * SR
+f = np.fft.rfftfreq(n, 1 / SR)
+wash, hiss, low = unit(noise(260, 900)), unit(noise(1300, 4200)), unit(noise(70, 220))
+y = unit(noise(200, 700)) * 0.035
+at = 0.0
+while at < n / SR - 0.6:
+    big = rng.uniform(0.45, 1.0)
+    m = int(SR * rng.uniform(1.3, 2.1))
+    t = np.arange(m) / SR
+    i = (int(at * SR) + np.arange(m)) % n
+    up = rng.uniform(0.18, 0.34)
+    come = np.where(t < up, np.sin(t / up * np.pi / 2) ** 2, np.exp(-(t - up) / 0.24))
+    back = np.exp(-(((t - up - 0.42) / 0.30) ** 2))
+    y[i] += big * (come * (wash[i] * 0.42 + low[i] * 0.30) + come**2 * hiss[i] * 0.12 + back * (hiss[i] * 0.07 + wash[i] * 0.07))
+    for _ in range(int(big * 34)):
+        pitch = 420 * 2 ** rng.exponential(0.75)
+        if pitch > 3000:
+            continue
+        s = np.arange(int(SR * rng.uniform(0.02, 0.07))) / SR
+        b = np.sin(2 * np.pi * pitch * s * (1 + rng.uniform(0.5, 3) * s)) * np.exp(-s * rng.uniform(50, 130)) * np.minimum(1, s * 900)
+        k = int((at + up + abs(rng.normal(0.12, 0.28))) * SR)
+        np.add.at(y, (k + np.arange(len(b))) % n, b * big * rng.uniform(0.04, 0.26) * (700 / pitch) ** 0.4)
+    at += rng.uniform(0.9, 2.2)
+write("lap.ogg", y, 0.6)

@@ -64,7 +64,7 @@ func _write(c: Control, page: String) -> void:
     var spot := func(x: float, z: float) -> Vector2: return box.position + Vector2(x - w.corner[0], z - w.corner[1]) * float(w.scale)
     for n: Dictionary in w.names:
         if known(n.seen[0], n.seen[1]):
-            Pen.write(c, spot.call(n.at[0], n.at[1]), n.name, "ital" if n.name in ["Forest", "Glade"] else "bold", int(n.size), Pen.RED if n.red else Pen.INK, 0. if n.run == "l" else .5, 14)
+            Pen.write(c, spot.call(n.at[0], n.at[1]), n.name, "ital" if n.name in ["Forest", "Glade", "Lake"] else "bold", int(n.size), Pen.RED if n.red else Pen.INK, 0. if n.run == "l" else .5, 14)
     var here: Transform3D = book.standing()
     var at: Vector2 = spot.call(here.origin.x, here.origin.z)
     if not box.grow(-14.).has_point(at):
