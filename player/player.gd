@@ -8,6 +8,12 @@ const SPRINT_GRACE := .4
 const TURN := 1.76
 const RATES := [90., 72.] # of the screen, the best first. With SpaceWarp the game draws every other picture
 const DEADZONE := .16
+# X jumps. With the stick back or to a side it is a quick hop that way, low and out of reach.
+const JUMP := 3.35 # metres a second, upwards
+const HOP := 5.6
+const HOP_UP := 1.75
+const HOP_LONG := .30 # seconds of it
+const LEGS := .45 # and until the legs are ready for another
 
 @onready var origin: XROrigin3D = $Origin
 @onready var head: XRCamera3D = $Origin/Head
@@ -17,6 +23,13 @@ var immersive := false
 var travel := Vector3.ZERO
 var sprinting := false
 var sprint_grace := 0.
+var leaping := false # off the ground by his own will
+var since_leap := 9.
+var hop := Vector3.ZERO
+var shoved := Vector3.ZERO # what a heavy blow does to him
+var pushed := Vector2.ZERO # where the stick is
+signal leapt
+signal landed
 
 func _ready() -> void:
     var xr := XRServer.find_interface("OpenXR") as OpenXRInterface
@@ -52,10 +65,33 @@ func _left_pressed(button: StringName) -> void:
     if button == &"primary_click":
         sprinting = true
         sprint_grace = SPRINT_GRACE
+    elif button == &"ax_button":
+        jump()
+
+func jump() -> void:
+    if get_tree().paused or not is_physics_processing() or leaping or since_leap < LEGS or not is_on_floor():
+        return
+    leaping = true
+    since_leap = 0.
+    hop = Vector3.ZERO
+    velocity.y = JUMP
+    if pushed.length() > .45 and pushed.y < .45:
+        var forward := -head.global_basis.z
+        forward.y = 0.
+        forward = forward.normalized()
+        hop = (forward * pushed.y + forward.cross(Vector3.UP) * pushed.x).normalized() * HOP
+        velocity.y = HOP_UP
+    leapt.emit()
+
+## Driven back, by so many metres a second at first.
+func shove(way: Vector3) -> void:
+    shoved = way
 
 func _unhandled_input(event: InputEvent) -> void:
     if immersive:
         return
+    if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_SPACE:
+        jump()
     if event.is_action_pressed("ui_cancel"):
         Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
     elif event is InputEventMouseButton and event.pressed:
@@ -79,6 +115,7 @@ func _physics_process(delta: float) -> void:
         move = move.limit_length()
         turn = Input.get_axis("ui_left", "ui_right")
         sprinting = Input.is_physical_key_pressed(KEY_SHIFT)
+    pushed = move
     sprint_grace -= delta
     if move.length() < .1 and sprint_grace <= 0.:
         sprinting = false
@@ -97,6 +134,14 @@ func walk(move: Vector2, turn: float, delta: float) -> void:
     var target := (forward * move.y + forward.cross(Vector3.UP) * move.x) * SPEED
     travel = travel.move_toward(target, 10.5 * delta)
     var fall := velocity.y
-    velocity = travel + offset / delta
-    velocity.y = minf(0., fall) - 12. * delta
+    since_leap += delta
+    shoved *= exp(-delta * 5.)
+    if not leaping or since_leap > HOP_LONG:
+        hop *= exp(-delta * 14.)
+    velocity = (hop if hop.length() > travel.length() else travel) + shoved + offset / delta
+    velocity.y = (fall if leaping else minf(0., fall)) - 12. * delta
     move_and_slide()
+    if leaping and since_leap > .08 and is_on_floor():
+        leaping = false
+        since_leap = 0.
+        landed.emit()

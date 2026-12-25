@@ -29,6 +29,7 @@ const SHUTS := .26
 @export var carry: Node3D
 @export var combat: Node3D
 @export var archery: Node3D
+@export var shield: Node3D
 @export var things: Node3D
 @export var doors: Node3D
 @export var forest: AudioStreamPlayer
@@ -176,7 +177,7 @@ func chink() -> void:
 func _open() -> void:
     opened = true
     get_tree().paused = true
-    for who in [combat, archery, things]:
+    for who in [combat, archery, shield, things]:
         who.still = true
     if forest:
         forest.volume_db -= 9.
@@ -218,7 +219,7 @@ func _gone() -> void:
         leaf.render_target_update_mode = SubViewport.UPDATE_DISABLED
     if forest:
         forest.volume_db += 9.
-    for who in [combat, archery, things]:
+    for who in [combat, archery, shield, things]:
         who.still = false
     get_tree().paused = false
     closed.emit()
@@ -395,8 +396,10 @@ func _take(kind: StringName, i: int) -> void:
             archery.hand_over(i)
         &"arrows":
             archery.give(i)
-        &"sword", &"messer":
+        &"sword", &"messer", &"arming":
             combat.hand_over(i, kind)
+        &"shield":
+            shield.hand_over(i)
         _:
             things.take(kind, i)
     if carry.holds[i] != &"":

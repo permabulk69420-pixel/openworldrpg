@@ -101,7 +101,7 @@ func _process(delta: float) -> void:
         return
     var hot: bool = up.any(func(m: Node3D) -> bool: return m.mood in [m.CHASE, m.FIGHT])
     if hot:
-        if turn == null or not turn.alive() or turn_for < 0.:
+        if turn == null or not turn.alive() or turn_for < 0. and not turn.busy_with_it():
             _next(up)
         var lost: bool = far > LEASH or life.down
         calm = calm + delta if lost else 0.
@@ -122,7 +122,7 @@ func _process(delta: float) -> void:
             calm = 0.
         return
     for m in up:
-        if m.settled and _sees(m):
+        if m.mood != m.RUN and m.settled and _sees(m):
             _warn(up, m)
             return
 
@@ -161,7 +161,8 @@ func _stand_down(up: Array) -> void:
     if not life.down:
         _speak(up.pick_random(), 2)
     for m: Node3D in up:
-        m.life = minf(1., m.life + .35)
+        m.life = minf(m.style.get("life", 1.), m.life + .35)
+        m.worn = 0.
         m.feel(m.HOME)
 
 func _speak(who: Node3D, which: int) -> void:
@@ -169,7 +170,7 @@ func _speak(who: Node3D, which: int) -> void:
 
 ## Somebody has been hit.
 func alarm(_who: Node3D) -> void:
-    var up := living().filter(func(m: Node3D) -> bool: return m.mood not in [m.CHASE, m.FIGHT])
+    var up := living().filter(func(m: Node3D) -> bool: return m.mood not in [m.CHASE, m.FIGHT, m.RUN])
     if up:
         _attack(up)
 
@@ -183,7 +184,8 @@ func forget() -> void:
     for m: Node3D in living():
         m.feel(m.HOME)
         m.feel(m.CALM)
-        m.life = 1.
+        m.life = m.style.get("life", 1.)
+        m.worn = 0.
         m.global_position = m.place
         m.rotation.y = m.place_way
     calm = 0.

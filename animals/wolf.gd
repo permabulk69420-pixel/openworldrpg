@@ -287,6 +287,9 @@ func spoil(fast: float) -> void:
         travel *= .35
         _go(HURT)
 
+func biting() -> bool:
+    return state in [LEAP, BITE] and not landed
+
 func startle(_in := 0.) -> void:
     if state in [ROAM, REST, HOWL]:
         side = [-1., 1.].pick_random()

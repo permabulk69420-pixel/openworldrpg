@@ -3,10 +3,20 @@ extends "res://people/swordmaster.gd"
 ## Whoever does not go, or hits one of them, has them all against him. He fights as the swordmaster does, but with iron, and
 ## he can be killed. They come at one at a time, more or less.
 
-enum {CALM, WARN, CHASE, FIGHT, HOME, DEAD}
+enum {CALM, WARN, CHASE, FIGHT, HOME, DEAD, RUN, AWAY}
 const RUNS := 3.2 # metres a second of his clips, as they were made
 const WALKS := 1.1
 const NEAR_ENOUGH := 3.4 # from here on he fights on his feet, and does not run
+# Each in his own way, by the measure of the swordmaster's STYLE. `life` is how much he can take, and `hits` how hard he hits.
+const WAYS := {
+    # Slow and strong. He pushes through a weak block, and a hit seldom stops him.
+    "bandit_a": {"wind": 1.18, "chains": [.62, .38, 0.], "heavy": .42, "feint": 0., "parries": .35, "riposte": .25, "rest": [1.0, 2.1], "poise": .70, "heft": 3.2, "spent": 1., "life": 1.35, "hits": 1.25},
+    # Careful. He waits, stops most of what comes, answers it, and does not always strike where he looks.
+    "bandit_b": {"wind": .96, "chains": [.38, .40, .22], "heavy": .08, "feint": .32, "parries": .86, "riposte": .72, "rest": [1.0, 2.2], "poise": .15, "heft": 1.5, "spent": 1., "life": 1., "hits": 1.},
+    # Young. Many quick cuts, no cover, and then no breath.
+    "bandit_c": {"wind": .80, "chains": [.14, .36, .50], "heavy": .04, "feint": 0., "parries": .22, "riposte": .20, "rest": [.45, 1.1], "poise": .05, "heft": 1.2, "spent": 1.5, "life": .80, "hits": .80},
+}
+const GIVES_UP := .38 # the last of them runs when he has less left than this
 
 var camp: Node3D # camp.gd
 var mood := CALM
@@ -21,7 +31,6 @@ var pause := 3.
 var in_hand: BoneAttachment3D
 var at_hip: BoneAttachment3D
 var irons: Array[ShaderMaterial] = []
-var throat := AudioStreamPlayer3D.new()
 var fell := 0.
 var fell_way := -1. # -1 on his back, 1 on his face
 var died := 0
@@ -31,7 +40,9 @@ var turned := false # he has had his blow of this turn
 
 func setup(name_: String, world_: Node3D, player_: Node3D) -> void:
     super(name_, world_, player_)
-    harm = .22
+    style = WAYS.get(name_, STYLE)
+    life = style.get("life", 1.)
+    harm = .22 * style.get("hits", 1.)
     hours = Vector2(-1., 25.)
     for clip in ["sit", "run"]:
         if clips.has_animation(clip):
@@ -46,10 +57,6 @@ func setup(name_: String, world_: Node3D, player_: Node3D) -> void:
     x = (x - y * x.dot(y)).normalized()
     at_hip = _iron(s, rest.affine_inverse() * Transform3D(Basis(x, y, x.cross(y)), rest.origin + Vector3(.215, .06, .10)))
     in_hand.visible = false
-    throat.unit_size = 6.
-    throat.max_distance = 60.
-    throat.position.y = 1.6
-    add_child(throat)
 
 func _iron(bone: String, at: Transform3D) -> BoneAttachment3D:
     var on := BoneAttachment3D.new()
@@ -79,8 +86,12 @@ func fighting() -> bool:
 func armed() -> bool:
     return mood == FIGHT and fighter.influence > .95
 
+## In the middle of an attack, which may be three cuts long.
+func busy_with_it() -> bool:
+    return mood == FIGHT and state in [RAISE, STRIKE] or chain > 1
+
 func alive() -> bool:
-    return mood != DEAD
+    return mood != DEAD and mood != AWAY
 
 func say(which: int) -> void:
     var lines: Array = preload("res://talk/folk.gd").MORE[kind]
@@ -89,22 +100,18 @@ func say(which: int) -> void:
     throat.volume_db = 2.
     throat.play()
 
-func _cry(what: String, many: int, loud := 0.) -> void:
-    throat.stream = load("res://people/sound/%s_%d.wav" % [what, randi() % many])
-    throat.pitch_scale = randf_range(.93, 1.07) * {"bandit_a": .92, "bandit_c": 1.08}.get(kind, 1.)
-    throat.volume_db = loud
-    throat.play()
-
 func feel(what: int) -> void:
-    if mood == what or mood == DEAD:
+    if mood == what or mood == DEAD or mood == AWAY or mood == RUN and what in [WARN, CHASE, FIGHT]:
         return
     mood = what
     mood_for = 0.
     look.active = what != DEAD
-    in_hand.visible = what in [WARN, CHASE, FIGHT]
+    in_hand.visible = what in [WARN, CHASE, FIGHT, RUN]
     at_hip.visible = not in_hand.visible
     solid.get_child(0).set_deferred("disabled", what == DEAD)
     if what != FIGHT:
+        if gleam:
+            gleam.visible = false
         fighter.active = false
         fighter.influence = 0.
         fighter.standing = false
@@ -164,8 +171,30 @@ func act(delta: float) -> void:
             if Vector2(place.x - global_position.x, place.z - global_position.z).length() < .5:
                 global_position = Vector3(place.x, global_position.y, place.z)
                 feel(CALM)
+        RUN:
+            # Away from you, and along the shore where there is water in the way.
+            play("run")
+            var from := global_position - player.global_position
+            from.y = 0.
+            from = from.normalized()
+            for turn_by: float in [0., .5, -.5, 1., -1., 1.5, -1.5, 2., -2.]:
+                var that := from.rotated(Vector3.UP, turn_by)
+                if [2., 5., 9.].all(func(d: float) -> bool: return not world.wet(global_position.x + that.x * d, global_position.z + that.z * d)):
+                    from = that
+                    break
+            _go_to(global_position + from * 8., RUNS * 1.15, delta)
+            clips.speed_scale = clampf(speed_now / RUNS, .6, 1.2)
+            # Gone for good once he is far off, and not before your eyes.
+            var seen: bool = -camp.head.global_basis.z.dot((global_position - camp.head.global_position).normalized()) > .45
+            if away > 45. and not seen or away > 85.:
+                mood = AWAY
+                died = camp.day.days
+                robbed = true
+                visible = false
         DEAD:
             _lie(delta)
+        AWAY:
+            visible = false
 
 func _live(delta: float) -> void:
     if does == "sit":
@@ -204,14 +233,10 @@ func _choose() -> void:
         return
     super()
 
-func begin(name_: String) -> void:
-    super(name_)
-    _cry("heave", 3, -4.)
-
 ## Between two of his cuts there is time to do something.
 func struck_him() -> void:
     super()
-    rest += .7
+    rest += .5
 
 func _footwork(delta: float, far: float, way: Vector3) -> Vector3:
     circle_for -= delta
@@ -238,16 +263,17 @@ func _move(walk: Vector3, delta: float) -> void:
 # ------------------------------------------------------------------ what happens to him
 
 func hurt(where: String, way: Vector3, fast: float, edge := 0.) -> void:
-    if mood == DEAD:
+    if not alive():
         return
-    var hard := clampf(fast / 9., .35, 1.3)
-    _loses(lerpf(.12, .36, edge) * hard * {"head": 1.8, "leg": .6, "arm": .6}.get(where, 1.), way, edge > .5)
+    # Thrown open, he has nothing to take the worst of it off.
+    var hard := clampf(fast / 9., .35, 1.3) * (1.7 if state == REEL and fighter.active else 1.)
+    _loses(lerpf(.10, .29, edge) * hard * {"head": 1.6, "leg": .6, "arm": .6}.get(where, 1.), way, edge > .5)
     if mood != DEAD and fighter.active:
         super(where, way, fast)
 
 ## An arrow.
 func shot(where: String, way: Vector3, fast: float) -> void:
-    if mood == DEAD:
+    if not alive():
         return
     var hard := clampf((fast - 8.) / 28., .12, 1.15)
     _loses({"head": 1.3, "chest": .92, "shoulder": .45, "leg": .30, "arm": .24}.get(where, .4) * hard, way, true)
@@ -261,8 +287,17 @@ func _loses(much: float, way: Vector3, bleeds: bool) -> void:
     if life <= 0.:
         _dies(way)
         return
+    worn = clampf(1. - life / style.get("life", 1.), 0., 1.) * .9
     _cry("hurt", 4)
+    if mood == RUN:
+        return
     camp.alarm(self)
+    if life < GIVES_UP and camp.living().size() == 1 and mood in [CHASE, FIGHT] and not has_meta("stays"):
+        # The last of them, and in a bad way. Most run.
+        if randf() < .65:
+            feel(RUN)
+        else:
+            set_meta("stays", true)
 
 func _dies(way: Vector3) -> void:
     fell_way = 1. if Vector3(way.x, 0, way.z).dot(global_basis.z) > 0. else -1.
@@ -307,8 +342,11 @@ func _lie(delta: float) -> void:
 
 ## Another day, another man.
 func again() -> void:
-    life = 1.
+    life = style.get("life", 1.)
+    worn = 0.
+    remove_meta("stays")
     robbed = false
+    visible = true
     mood = HOME
     get_child(0).basis = Basis.IDENTITY
     for a in skeleton.get_children():

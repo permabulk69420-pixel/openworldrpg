@@ -40,6 +40,13 @@ func _ready() -> void:
         p.max_polyphony = 2
         add_child(p)
         feet.append(p)
+    # Off the ground with one foot and back on it with both.
+    player.leapt.connect(func() -> void: _step(player.global_position, Vector3.FORWARD))
+    player.landed.connect(func() -> void:
+        for i in 2:
+            _step(player.global_position, Vector3.FORWARD)
+            feet[1 - foot].volume_db += 5.
+            feet[1 - foot].pitch_scale *= .88)
 
 func _physics_process(delta: float) -> void:
     var at := player.global_position

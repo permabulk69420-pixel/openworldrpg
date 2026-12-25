@@ -1,6 +1,8 @@
 extends "res://people/person.gd"
 ## Drills on his own, and fights whoever comes at him with a sword. His sword is simulated like the player's: he only
 ## says where he wants it, so a block really stops it and a good knock really throws it aside.
+## He comes with one cut, or with two or three on end, and only the last of them leaves him open to such a knock. Now and
+## then he puts all his weight behind one: a sword does not stop that, a shield does, and it is best not to be there.
 
 const Feel := preload("res://combat/feel.gd")
 const Blade := preload("res://combat/blade.gd")
@@ -27,6 +29,12 @@ const CUTS := {
         "raise": [Vector3(3, 6, 0), Vector3(3, 34, -4)], "strike": [Vector3(6, -14, 0), Vector3(12, -2, 0)], "after": [Vector3(6, -34, 0), Vector3(12, -24, 0)],
         "elbows": [Vector3(.8, -.4, -.5), Vector3(-.5, -.5, .8)], "drop": -.02},
 }
+# What comes easily after each of them.
+const FLOW := {"high": ["left_low", "right_low"], "right": ["left", "left_low"], "left": ["right", "right_low"], "right_low": ["left", "high"], "left_low": ["right", "high"]}
+# How somebody fights: how long he winds up, how often it is one, two or three cuts, how often one with all his weight, how
+# often he shows one side and takes the other, how many blows he tries to stop, how often he answers at once, how long he
+# waits, how often a hit does not keep him from his cut, how much his sword weighs, and how long he needs after three.
+const STYLE := {"wind": 1., "chains": [.42, .36, .22], "heavy": .16, "feint": .10, "parries": Feel.PARRIES, "riposte": Feel.RIPOSTE, "rest": Feel.REST, "poise": .25, "heft": 1.5, "spent": 1.}
 # Where he puts it to stop a blow from above, from his left and from his right.
 const COVERS := {
     "high": {"grip": Vector3(-.27, 1.70, .30), "way": Vector3(.93, .24, .16), "body": [Vector3(0, -18, 0), Vector3(-3, -2, 0)], "elbows": [Vector3(.3, -.6, .8), Vector3(-.9, -.4, .1)]},
@@ -69,6 +77,17 @@ var hiss := false
 var winded := 0. # the sword sinks for a moment after a good hit
 var thrown_to := 1. # the side it went, 1 is his left
 var harm := 0. # what a cut of his costs you. With a wooden sword it only leaves a bruise
+var style := STYLE
+var chain := 1 # cuts still to come, with this one
+var opening := true # this is the first of them
+var heavy := false
+var feints := false
+var spent := false # he has thrown himself into it and has to gather himself
+var worn := 0. # 0 is fresh and 1 is all but dead
+var stung := 9. # seconds since a hit last stopped him
+var gleam: MeshInstance3D
+var gleams := 9.
+var throat := AudioStreamPlayer3D.new()
 signal swung
 
 func setup(name_: String, world_: Node3D, player_: Node3D) -> void:
@@ -80,6 +99,10 @@ func setup(name_: String, world_: Node3D, player_: Node3D) -> void:
     fighter.active = false
     skeleton.add_child(fighter)
     skeleton.move_child(fighter, look.get_index())
+    throat.unit_size = 6.
+    throat.max_distance = 60.
+    throat.position.y = 1.6
+    add_child(throat)
     sword.wrist = Feel.HIS_WRIST
     sword.hand = Feel.HIS_HAND
     sword.lead = 1.
@@ -189,28 +212,40 @@ func _fight(delta: float, wanted: bool) -> void:
     var ease := 9. # how quickly the body goes where it should
     match state:
         READY:
-            hold.origin += Vector3(.014 * sin(since * 1.7), .010 * sin(since * 2.3), .010 * cos(since * 1.9))
+            hold.origin += Vector3(.014 * sin(since * 1.7), .010 * sin(since * 2.3) - .10 * worn, .010 * cos(since * 1.9))
             walk = _footwork(delta, far, way)
             _watch()
-            rest -= delta
+            rest -= delta * lerpf(1., .62, worn)
             if rest <= 0. and wanted and far < Feel.STAND_OFF + .35 and armed():
                 _choose()
         RAISE:
-            var k := smoothstep(0., Feel.WIND_UP, since)
-            hold = grip_now.interpolate_with(_held(cut.grip, cut.way, cut.palm), 1. - exp(-delta * lerpf(5., 15., k)))
+            var wind := _wind()
+            var k := smoothstep(0., wind, since)
+            var up := _held(cut.grip, cut.way, cut.palm)
             body = cut.raise
+            if heavy:
+                # Further back and further round than for any other.
+                up.origin += Vector3(cut.grip.x * .35, .10, -.10)
+                body = [(cut.raise[0] as Vector3) * 1.35 + Vector3(-5, 0, 0), (cut.raise[1] as Vector3) * 1.4 + Vector3(-9, 0, 0)]
+            hold = grip_now.interpolate_with(up, 1. - exp(-delta * (lerpf(5., 15., k) if opening and not heavy else (lerpf(3., 9., k) if heavy else 17.))))
             elbows = cut.elbows
-            walk = way * clampf((far - Feel.STAND_OFF + .12) * 2.4, -.7, 1.1)
-            ease = 7.
-            if since > Feel.WIND_UP + Feel.HANG:
+            walk = way * clampf((far - Feel.STAND_OFF + .12) * 2.4, -.7, 1.1 if opening else 2.1)
+            ease = 5. if heavy else (7. if opening else 13.)
+            if feints and since > wind * .66:
+                # It was never going to come from there.
+                feints = false
+                opening = false
+                begin(FLOW[cut_name].pick_random())
+                hold = grip_now
+            elif since > wind + (Feel.HEAVY_HANG if heavy else (Feel.HANG if chain <= 1 else .03)):
                 aim_at = _target(eyes)
-                lunge = clampf(far - Feel.HITS_AT, 0., Feel.LUNGE)
+                lunge = clampf(far - Feel.HITS_AT, 0., Feel.LUNGE + (Feel.HEAVY_LUNGE if heavy else 0.))
                 landed = false
                 hiss = false
                 _go(STRIKE)
         STRIKE:
-            # Follow you a little for the first half.
-            if since < Feel.SWING * .5:
+            # Follow you a little for the first half. A heavy one goes where it was sent.
+            if since < Feel.SWING * .5 and not heavy:
                 aim_at = aim_at.lerp(_target(eyes), 1. - exp(-delta * 14.))
             var s := pow(since / Feel.SWING, 1.75)
             if since > Feel.SWING:
@@ -228,14 +263,23 @@ func _fight(delta: float, wanted: bool) -> void:
                 hiss = true
                 swung.emit()
             if since > Feel.SWING + Feel.FOLLOW:
-                rest = randf_range(Feel.REST[0], Feel.REST[1])
-                _go(RETURN)
+                if not _next_cut(far):
+                    rest = randf_range(style.rest[0], style.rest[1])
+                    spent = spent or heavy
+                    _go(RETURN)
         RETURN:
-            hold = grip_now.interpolate_with(hold, 1. - exp(-delta * lerpf(3., 12., clampf(since / Feel.RECOVER, 0., 1.))))
-            walk = _footwork(delta, far, way) * clampf(since / Feel.RECOVER, .2, 1.)
+            var takes: float = Feel.RECOVER * (1. if not spent else (Feel.HEAVY_COSTS if heavy else 1.6) * style.spent) * lerpf(1., 1.35, worn)
+            if spent:
+                # Bent over what he has just done, with the sword down.
+                hold = _held(Vector3(-.10, .86, .40), Vector3(.10, .05, 1.), Vector3(1, .1, -.1)).interpolate_with(hold, smoothstep(.55, 1., since / takes))
+                body = [Vector3(10, -12, 0), Vector3(22, 0, 0)] if since < takes * .6 else body
+            hold = grip_now.interpolate_with(hold, 1. - exp(-delta * lerpf(3., 12., clampf(since / takes, 0., 1.))))
+            walk = _footwork(delta, far, way) * clampf(since / takes, .2, 1.) * (0. if spent else 1.)
             ease = 6.
-            if since > Feel.RECOVER:
+            if since > takes:
                 judged = false
+                spent = false
+                heavy = false
                 _go(READY)
         PARRY:
             var c: Dictionary = COVERS[cover]
@@ -248,18 +292,22 @@ func _fight(delta: float, wanted: bool) -> void:
                 ease = 16.
             walk = -way * (.7 if far < Feel.STAND_OFF else 0.)
             if since > cover_after + .55 and (foe == null or _tip_speed() < 4.):
-                if landed and randf() < Feel.RIPOSTE and far < Feel.STAND_OFF + .3:
+                if landed and randf() < style.riposte * (1. - .4 * worn) and far < Feel.STAND_OFF + .3:
                     _choose()
                 else:
                     rest = maxf(rest, .35)
                     _go(RETURN)
         CHECKED:
             # The arms give and gather again.
-            hold = grip_now.interpolate_with(hold, 1. - exp(-delta * 9. * smoothstep(.08, Feel.CHECKED, since)))
+            var stops: float = Feel.CHECKED if not heavy else Feel.HEAVY_STOPPED
+            hold = grip_now.interpolate_with(hold, 1. - exp(-delta * 9. * smoothstep(.08, stops, since)))
             ease = 7.
             walk = -way * .5 * smoothstep(.1, .3, since)
-            if since > Feel.CHECKED:
-                rest = randf_range(.35, 1.1)
+            if chain > 1 and since > Feel.GATHERS and _next_cut(far):
+                pass
+            elif since > stops:
+                rest = randf_range(.35, 1.1) * (style.rest[0] / Feel.REST[0])
+                heavy = false
                 _go(RETURN)
         REEL:
             var k := smoothstep(.45, 1., since / Feel.REELING)
@@ -284,10 +332,12 @@ func _fight(delta: float, wanted: bool) -> void:
             ease = 4.
     sword.strength = 1.
     if state == CHECKED:
-        sword.strength = lerpf(.12, 1., smoothstep(.05, Feel.CHECKED, since))
+        sword.strength = lerpf(.12, 1., smoothstep(.05, Feel.CHECKED if chain <= 1 else Feel.GATHERS, since))
     elif state == REEL:
         sword.strength = lerpf(.18, 1., smoothstep(.0, .5, since))
-    sword.heft = 1.5 if state in [STRIKE, PARRY] else 1.
+    sword.heft = (Feel.HEAVY_HEFT if heavy else (style.heft if chain <= 1 else maxf(style.heft, 2.2))) if state == STRIKE else (1.5 if state == PARRY else 1.)
+    stung += delta
+    _gleam(delta)
     _move(walk, delta)
     var soft := 1. - exp(-delta * ease)
     for i in 2:
@@ -317,11 +367,42 @@ func _swing(s: float) -> Transform3D:
         grip += (axis.cross(b) * .22 - Vector3(0, 0, .10)) * minf(s - 1., 1.) + Vector3.UP * cut.drop * .4 * minf(s - 1., 1.)
     return Transform3D(Basis(y.cross(axis), y, axis), grip)
 
+## What he will do now, all of it, before the first of it can be seen.
 func _choose() -> void:
+    spent = false
+    opening = true
+    feints = false
+    chain = 1
+    heavy = randf() < style.heavy * lerpf(1., .6, worn)
+    if heavy:
+        begin(["high", "high", "right", "left"].pick_random())
+        return
+    var r := randf() * lerpf(1., .75, worn)
+    if r > style.chains[0]:
+        chain = 2 if r < style.chains[0] + style.chains[1] else 3
+    feints = randf() < style.feint
     var names := CUTS.keys()
     names.erase(last_cut)
-    cut_name = names.pick_random()
-    begin(cut_name)
+    begin(names.pick_random())
+
+## On with it, if there is more to come and you are still there.
+func _next_cut(far: float) -> bool:
+    if chain <= 1 or far > Feel.STAND_OFF + Feel.COMES_ON:
+        chain = 1
+        return false
+    chain -= 1
+    opening = false
+    # After three he is out of breath.
+    spent = spent or chain == 1 and style.spent > 1.
+    begin(FLOW[cut_name].pick_random())
+    return true
+
+## How long he takes to raise it, this time.
+func _wind() -> float:
+    var slow: float = style.wind * lerpf(1., 1.30, worn)
+    if heavy:
+        return Feel.HEAVY_WIND * sqrt(slow)
+    return Feel.WIND_UP * slow * (1. if opening else (Feel.NEXT if chain > 1 else Feel.LAST))
 
 func begin(name_: String) -> void:
     cut_name = name_
@@ -331,6 +412,40 @@ func begin(name_: String) -> void:
     var b: Vector3 = (Vector3(0, 1.65 - cut.low - .06, Feel.HITS_AT) - cut.land).normalized()
     cut.palm = (cut.way as Vector3).cross(b).normalized()
     _go(RAISE)
+    # The light runs along the blade when the last one is coming: that is the one to knock aside.
+    if chain == 1 and not heavy and not feints:
+        gleams = -.10 if opening else 0.
+    if heavy:
+        _cry("roar", 2, 3.)
+    elif opening or chain == 1:
+        _cry("heave", 3, -3. if chain == 1 else -8.)
+
+func _cry(what: String, many: int, loud := 0.) -> void:
+    throat.stream = load("res://people/sound/%s_%d.wav" % [what, randi() % many])
+    throat.pitch_scale = randf_range(.93, 1.07) * {"bandit_a": .92, "bandit_c": 1.08}.get(kind, 1.)
+    throat.volume_db = loud
+    throat.play()
+
+## A glint on his sword.
+func _gleam(delta: float) -> void:
+    gleams += delta
+    var on := clampf(1. - absf(gleams - .11) / .11, 0., 1.)
+    if on > 0. and not gleam:
+        gleam = MeshInstance3D.new()
+        var quad := QuadMesh.new()
+        quad.size = Vector2.ONE * .30
+        gleam.mesh = quad
+        var m := ShaderMaterial.new()
+        m.shader = preload("gleam.gdshader")
+        gleam.material_override = m
+        gleam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+        gleam.top_level = true
+        add_child(gleam)
+    if gleam:
+        gleam.visible = on > 0.
+        if on > 0.:
+            gleam.global_transform = Transform3D(Basis.IDENTITY, sword.point(lerpf(.25, .80, clampf(gleams / .22, 0., 1.))))
+            (gleam.material_override as ShaderMaterial).set_shader_parameter("much", on)
 
 func _footwork(delta: float, far: float, way: Vector3) -> Vector3:
     circle_for -= delta
@@ -340,7 +455,7 @@ func _footwork(delta: float, far: float, way: Vector3) -> Vector3:
     var out := far - Feel.STAND_OFF
     var walk := Vector3.ZERO
     if out > .14:
-        walk = way * minf(out * 2.4, 1.) * Feel.WALK
+        walk = way * minf(out * 2.4, 1.) * Feel.WALK * lerpf(1., .65, worn)
     elif out < -.14:
         # He gives ground, but slowly enough that stepping in on him works.
         walk = -way * minf(-out * 2.4, 1.) * (Feel.GIVES_CLOSE if far < Feel.TOO_CLOSE else Feel.GIVES)
@@ -417,7 +532,9 @@ func _watch() -> void:
     if minf(soon.distance_to(chest), tip.distance_to(chest)) > 1.15 or v.dot(chest - tip) < 0.:
         return
     judged = true
-    if randf() > Feel.PARRIES:
+    # Just after a hit he expects the next.
+    var ready: float = style.parries * (1. - .5 * worn)
+    if randf() > (lerpf(ready, 1., .65) if stung < 2.4 else ready):
         return
     var side := global_transform.affine_inverse() * (tip + v * .05)
     cover = "high" if side.y > 1.72 and absf(side.x) < .42 else ("left" if side.x > 0. else "right")
@@ -428,8 +545,10 @@ func _watch() -> void:
 ## His sword met yours at `p`, yours moving at `against` metres a second into his. True if you threw it aside.
 func met(against: float, thrown: Vector3) -> bool:
     if state == STRIKE and not landed:
+        if heavy:
+            return false # it does not even slow down
         landed = true
-        if against > Feel.BEAT and since > Feel.SWING * .25:
+        if chain <= 1 and against > Feel.BEAT and since > Feel.SWING * .25:
             sword.speed += thrown * 1.2
             shaken[1] += _bent(thrown.normalized(), 260.)
             thrown_to = 1. if (global_basis.inverse() * thrown).x > 0. else -1.
@@ -443,9 +562,25 @@ func met(against: float, thrown: Vector3) -> bool:
         _go(CHECKED)
     return false
 
+## His cut met a shield, which came towards it at `against`. True if that threw his sword aside.
+func shielded(against: float) -> bool:
+    landed = true
+    if not heavy and chain <= 1 and against > Feel.BEAT * .55:
+        thrown_to = 1. if randf() < .5 else -1.
+        shaken[1] += Vector3(-200., 0, 0)
+        _go(REEL)
+        return true
+    if heavy:
+        chain = 1
+        shaken[1] += Vector3(-150., 0, 0)
+    _go(CHECKED)
+    return false
+
 ## His cut landed on the player.
 func struck_him() -> void:
     landed = true
+    chain = 1
+    heavy = false
     rest = randf_range(.8, 1.6)
     _go(CHECKED)
 
@@ -463,11 +598,30 @@ func hurt(where: String, way: Vector3, fast: float, _edge := 0.) -> void:
     var hard := clampf(fast / 9., .35, 1.3)
     shaken[1] += _bent(way, 500. * hard) * (1. if where in ["head", "chest", "shoulder"] else .5)
     travel += Vector3(way.x, 0, way.z) * 1.9 * hard
+    if state == REEL or state == RETURN and spent:
+        # Open as he is, he has to take it.
+        winded = clampf(hard, .5, 1.)
+        return
+    if stung < Feel.HARDENED:
+        # He will not be hit like that all day: up with the sword and out of it.
+        travel += Vector3(way.x, 0, way.z) * .9
+        if state in [READY, RETURN, CHECKED]:
+            var side := global_basis.inverse() * way
+            cover = "right" if side.x > 0. else "left"
+            cover_after = .05
+            landed = true
+            _go(PARRY)
+        return
+    if state == RAISE and where != "head" and randf() < style.poise + (.35 if heavy else 0.):
+        return # it hurts, and he goes on
     winded = clampf(hard, .5, 1.)
-    if state in [READY, RAISE, RETURN, PARRY, REEL] or (state == STRIKE and since < Feel.SWING * .4):
+    if state in [READY, RAISE, RETURN, PARRY] or (state == STRIKE and since < Feel.SWING * .4):
         rest = maxf(rest, .8)
-        if state != REEL:
-            _go(CHECKED)
+        chain = 1
+        heavy = false
+        spent = false
+        stung = 0.
+        _go(CHECKED)
 
 ## What of him can be hit: [name, one end, other end, how thick].
 func body() -> Array:

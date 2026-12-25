@@ -32,6 +32,7 @@
 [ext_resource type="Script" path="res://animals/horses.gd" id="28"]
 [ext_resource type="Script" path="res://player/life.gd" id="29"]
 [ext_resource type="Script" path="res://people/camp.gd" id="30"]
+[ext_resource type="Script" path="res://combat/shield.gd" id="31"]
 
 [sub_resource type="ShaderMaterial" id="SkyPaint"]
 shader = ExtResource("5")
@@ -162,6 +163,16 @@ people = NodePath("../People")
 carry = NodePath("../Carry")
 things = NodePath("../Things")
 
+[node name="Shield" type="Node3D" parent="." node_paths=PackedStringArray("world", "hands", "head", "carry", "combat", "player")]
+process_mode = 3
+script = ExtResource("31")
+world = NodePath("../World")
+hands = NodePath("../Player/Origin/Hands")
+head = NodePath("../Player/Origin/Head")
+carry = NodePath("../Carry")
+combat = NodePath("../Combat")
+player = NodePath("../Player")
+
 [node name="Archery" type="Node3D" parent="." node_paths=PackedStringArray("world", "hands", "head", "carry", "combat")]
 process_mode = 3
 script = ExtResource("13")
@@ -223,7 +234,7 @@ things = NodePath("../Things")
 carry = NodePath("../Carry")
 combat = NodePath("../Combat")
 
-[node name="Book" type="Node3D" parent="Player/Origin" node_paths=PackedStringArray("world", "player", "head", "hands", "carry", "combat", "archery", "things", "doors", "forest")]
+[node name="Book" type="Node3D" parent="Player/Origin" node_paths=PackedStringArray("world", "player", "head", "hands", "carry", "combat", "archery", "shield", "things", "doors", "forest")]
 script = ExtResource("17")
 world = NodePath("../../../World")
 player = NodePath("../..")
@@ -231,6 +242,7 @@ head = NodePath("../Head")
 hands = NodePath("../Hands")
 carry = NodePath("../../../Carry")
 combat = NodePath("../../../Combat")
+shield = NodePath("../../../Shield")
 archery = NodePath("../../../Archery")
 things = NodePath("../../../Things")
 doors = NodePath("../../../Doors")

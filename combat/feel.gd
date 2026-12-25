@@ -45,6 +45,22 @@ const REELING := 1.25 # and how long one thrown aside
 const SEES := .13 # before he answers a blow of yours
 const PARRIES := .60 # how many of them he tries to stop
 const RIPOSTE := .45 # how often he hits straight back after that
+
+# --- One cut after another. Every one has to be stopped, but only the last can be thrown aside
+const NEXT := .62 # of the first wind-up, for the ones in between
+const LAST := .92 # and for the last, so that it can be told from them
+const GATHERS := .13 # after a block, before he goes on
+const COMES_ON := .80 # further than this beyond where he likes to stand and he lets it be
+
+# --- His whole weight in it: it goes through a sword held in its way
+const HEAVY_WIND := 1.02
+const HEAVY_HANG := .17
+const HEAVY_LUNGE := .30 # more than an ordinary cut
+const HEAVY_HEFT := 9.
+const HEAVY_COSTS := 2.3 # how much longer than usual he takes to recover from it
+const HEAVY_STOPPED := .95 # and how long a shield stops him
+
+const HARDENED := 1.15 # seconds after a good hit in which another does not stop him again
 const HIS_WRIST := 520.
 const HIS_HAND := 520.
 

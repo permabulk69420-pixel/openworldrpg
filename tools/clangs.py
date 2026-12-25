@@ -57,4 +57,10 @@ for i in range(3):  # the last of him
     x = shout(s, path(t, (0, top * 0.8), (0.08, top * 1.1), (s * 0.4, top * 0.92), (s, top * 0.42)), AH, 0.25, 0.12)
     fade = path(t, (0, 0), (0.03, 1), (s * 0.35, 0.8), (s * 0.7, 0.28), (s, 0))
     keep(f"people/sound/dies_{i}.wav", x / x.std() * fade, 0.8)
+for i in range(2):  # and before one with all of it behind it
+    s = (0.78, 0.66)[i]
+    t = time(s)
+    top = (172, 190)[i]
+    x = shout(s, path(t, (0, top * 0.62), (0.18, top * 0.86), (s * 0.62, top * 1.18), (s, top * 0.8)), AH, 0.35, 0.16)
+    keep(f"people/sound/roar_{i}.wav", np.tanh(x / x.std() * path(t, (0, 0), (0.10, 0.5), (s * 0.6, 1.1), (s * 0.85, 0.7), (s, 0)) * 0.9), 0.85)
 print("done")

@@ -115,10 +115,10 @@ def tube(name, pts, r, m, close=False, fine=1):
     return o
 
 
-def ours(name, rough):
+def ours(name, rough, paint=None):
     before = set(bpy.data.objects)
     bpy.ops.import_scene.gltf(filepath=f"combat/{name}.glb")
-    m = look(name, f"combat/{name}_albedo.jpg", rough=rough, normal=f"combat/{name}_normal.jpg")
+    m = look(name, f"combat/{paint or name}_albedo.jpg", rough=rough, normal=None if paint else f"combat/{name}_normal.jpg")
     obs = [o for o in bpy.data.objects if o not in before and o.type == "MESH"]
     for o in obs:
         for s in o.material_slots:
@@ -977,6 +977,7 @@ def nettles(fine):
 # Which way it is looked at from, what is up, and how far it is turned.
 THINGS = {
     "bow": (bow, (1, 0, 0), (0, 0, 1), -40), "arrows": (arrows, (0, 0, 1), (0, 1, 0), -20), "sword": (lambda _: ours("sword", 0.38), (0, -1, 0), (0, 0, 1), -42), "messer": (lambda _: ours("messer", 0.45), (0, -1, 0), (0, 0, 1), -42),
+    "arming": (lambda _: ours("arming", 0.40, "arms"), (0, -1, 0), (0, 0, 1), -42), "round": (lambda _: ours("round", 0.55, "arms"), (0.28, 1, 0.10), (0, 0, 1), 0),
     "apples": (apples, (0.2, -1, 0.55), (0, 0, 1), 0), "loaf": (loaf, (0.55, -1, 0.62), (0, 0, 1), 0), "flask": (flask, (0.2, -1, 0.28), (0, 0, 1), 0), "herbs": (herbs, (0, 0, 1), (0, 1, 0), -12),
     "cheese": (cheese, (0.80, 0.55, -0.30), (0, 1, 0), -18), "ale": (ale, (0.1, -1, 0.62), (0, 0, 1), 0), "knife": (knife, (0.12, -1, 0.06), (0, 0, 1), -40),
     "whetstone": (whetstone, (0.95, -1, 0.12), (0, 0, 1), -38), "horseshoe": (horseshoe, (0.32, -1, 0.16), (0, 0, 1), -18), "salve": (salve, (0.15, -1, 0.32), (0, 0, 1), 0),

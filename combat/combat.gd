@@ -1,7 +1,8 @@
 extends Node3D
-## The sword in the player's hands: the practice sword from the rack, or a real one that he has taken from somebody. And what happens when it meets the swordmaster, or anybody else
-## who fights, his sword, a beast or anything else. Everything here moves once a frame, after the hands and the others have
-## said what they want, in steps small enough that a fast blade cannot pass through another.
+## The sword in the player's hands: the practice sword from the rack, or a real one that he has bought or taken from
+## somebody. And what happens when it meets the swordmaster, or anybody else who fights, his sword, a beast or anything else.
+## Everything here moves once a frame, after the hands and the others have said what they want, in steps small enough that a
+## fast blade cannot pass through another. The shield, in shield.gd, is asked first.
 
 const Feel := preload("feel.gd")
 const Blade := preload("blade.gd")
@@ -16,7 +17,8 @@ const FEELERS := [.22, .42, .60, .76, .885] # where along the blade walls and fe
 
 enum {RACK, HELD, LOOSE, HIP, BAG}
 # How each looks, and whether it is wood or steel.
-const ARMS := {&"sword": [preload("sword.glb"), preload("sword.gdshader"), 0.], &"messer": [preload("messer.glb"), preload("messer.gdshader"), 1.]}
+const ARMS := {&"sword": [preload("sword.glb"), preload("sword.gdshader"), 0.], &"messer": [preload("messer.glb"), preload("messer.gdshader"), 1.],
+    &"arming": [preload("arming.glb"), preload("steel.gdshader"), 1.15]}
 const GRIP_BOXES := [[Vector3(.05, .85, .03), Vector3(0, .46, 0)], [Vector3(.21, .03, .03), Vector3(0, .064, 0)], [Vector3(.036, .22, .036), Vector3(0, -.10, 0)]]
 
 @export var world: Node3D
@@ -28,6 +30,7 @@ const GRIP_BOXES := [[Vector3(.05, .85, .03), Vector3(0, .46, 0)], [Vector3(.21,
 
 var controllers: Array[XRController3D]
 var sword := Blade.new()
+var shield: Node3D # shield.gd
 var weapon := &"sword" # which one
 var wooden := RACK # while it is another, where the practice sword is: on its rack or in the book
 var forms := {}
@@ -84,6 +87,11 @@ func _ready() -> void:
 
 static func paint_of(kind: StringName) -> ShaderMaterial:
     var m := ShaderMaterial.new()
+    if kind == &"arming" or kind == &"round": # these two share their pictures
+        m.shader = preload("steel.gdshader")
+        m.set_shader_parameter("albedo", preload("arms_albedo.jpg"))
+        m.set_shader_parameter("relief", preload("arms_surface.jpg"))
+        return m
     m.shader = ARMS[kind][1]
     m.set_shader_parameter("albedo", load("res://combat/%s_albedo.jpg" % kind))
     m.set_shader_parameter("relief", load("res://combat/%s_normal.jpg" % kind))
@@ -400,6 +408,7 @@ func _steps(delta: float, foes: Array[Person], beasts: Array[Node3D]) -> void:
     var its := beasts.map(func(b: Node3D) -> Array: return b.body())
     var eyes := head.global_position
     var down := eyes - head.global_basis.z * -.05
+    var board: bool = shield != null and shield.held()
     var yours: Array = [["head", eyes, eyes + Vector3.DOWN * .12, .11], ["chest", down + Vector3.DOWN * .34, down + Vector3.DOWN * .85, .17]] if close else []
     for i in n:
         var part := (i + 1.) / n
@@ -413,6 +422,8 @@ func _steps(delta: float, foes: Array[Person], beasts: Array[Node3D]) -> void:
                 _blades(foe)
                 for limb: Array in his[k]:
                     _land(sword, limb, foe)
+            if board:
+                shield.meet(foe)
             for limb: Array in yours:
                 _land(foe.sword, limb, null, foe)
         for k in beasts.size():
@@ -461,11 +472,14 @@ func _blades(foe: Person) -> void:
     b.shift(c[1], -n * (deep * .7 * eb / (ea + eb)))
     if apart.get(foe, 1.) > .09 and into > Feel.TOUCH:
         var where := (c[0] + c[1]) * .5
+        var heavy: bool = foe.heavy and foe.to_strike()
         var threw := foe.met(-va.dot(n), -n * maxf(-va.dot(n), 0.))
         var steel: bool = edge > .5 and foe.harm > 0.
         noise.play(("clang" if steel else "clack") if into > 3.5 else ("scrape" if steel else "knock"), where, clampf(into / 11., .15, 1.))
-        _shock(clampf(into / 10., .15, 1.), .10 if threw else .06)
-        met.emit("thrown" if threw else "blade", into)
+        _shock(1. if heavy or threw else clampf(into / 10., .15, 1.), .16 if heavy else (.12 if threw else .06))
+        if threw:
+            noise.play("clang" if steel else "clack", where, 1., .72)
+        met.emit("thrown" if threw else ("beaten through" if heavy else "blade"), into)
     apart[foe] = 0.
 
 ## A blade landing on a part of somebody. `foe` is him, or null when it is you being hit, `by` whoever does it.
@@ -503,15 +517,17 @@ func _land(blade: Blade, limb: Array, foe: Node3D, by: Person = null) -> void:
             foe.hurt(limb[0], -n, fast, edge)
         met.emit("hit " + limb[0] if real else "tap", fast)
     elif by.to_strike() and fast > 2.:
-        by.struck_him()
+        if by.heavy:
+            shield.player.shove(Vector3(v.x, 0, v.z).normalized() * 2.4)
         if by.harm > 0.:
-            get_tree().call_group(&"life", &"hit", by.harm, c[0])
+            get_tree().call_group(&"life", &"hit", by.harm * (1.6 if by.heavy else 1.), c[0])
         else:
             get_tree().call_group(&"life", &"bruise", .06)
             hurt = 1.
             noise.play("struck", c[0], 1.)
             for i in 2:
                 carry.buzz(i, 1., .16)
+        by.struck_him()
         met.emit("struck", fast)
 
 ## Those that blades and arrows meet limb by limb, and not as the round things that people bump into.

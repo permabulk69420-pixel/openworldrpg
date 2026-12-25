@@ -457,7 +457,7 @@ def picture(name, **how):
 
 
 # How each thing is drawn. Whatever is not named here gets the ordinary nib.
-PENS = dict(bow=dict(pen=0.42), arrows=dict(pen=0.42), sword=dict(pen=0.7), messer=dict(pen=0.7), herbs=dict(pen=0.5), knife=dict(pen=0.7), torch=dict(pen=0.6, hatch=0.3), cheese=dict(hatch=0.5),
+PENS = dict(bow=dict(pen=0.42), arrows=dict(pen=0.42), sword=dict(pen=0.7), messer=dict(pen=0.7), arming=dict(pen=0.7), herbs=dict(pen=0.5), knife=dict(pen=0.7), torch=dict(pen=0.6, hatch=0.3), cheese=dict(hatch=0.5),
             poppies=dict(pen=0.45), chamomile=dict(pen=0.4), nettles=dict(pen=0.45))
 
 

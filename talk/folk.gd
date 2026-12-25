@@ -57,8 +57,8 @@ const FOLK := {
         "says": [["What happened to me?", "You were in the ditch on the south road with blood all over your head. I thought you were dead. I got you on the cart and took you to Dorota's."],
             ["Did you see who did it?", "No. You were alone when I got there. If your head's still bad, go and see Marta."],
             ["Show me what you have.", "trade"], ["Goodbye.", "bye"]],
-        "sells": {&"knife": 2, &"whetstone": 3, &"horseshoe": 4},
-        "buys": [&"messer", &"knife", &"whetstone", &"horseshoe"],
+        "sells": {&"arming": 1, &"knife": 2, &"whetstone": 3, &"horseshoe": 4},
+        "buys": [&"arming", &"messer", &"knife", &"whetstone", &"horseshoe"],
         "clips": ["idle", "idle"],
     },
     "butcher": {

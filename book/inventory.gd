@@ -31,6 +31,8 @@ const HANGS := {
     &"poppies": [.82, Vector3(12, 0, 14), Vector3(0, .08, 0), .09, [Vector3(0, -.07, 0), Vector3(0, .10, 0), Vector3(0, .19, 0), .055]],
     &"chamomile": [.88, Vector3(12, 0, 14), Vector3(0, .08, 0), .09, [Vector3(0, -.07, 0), Vector3(0, .10, 0), Vector3(0, .19, 0), .050]],
     &"messer": [.44, Vector3(0, 14, 42), Vector3(0, .34, 0), .08, [Vector3(0, -.2, 0), Vector3(0, .1, 0), Vector3(-.03, .88, 0), .022]],
+    &"arming": [.44, Vector3(0, 14, 42), Vector3(0, .36, 0), .08, [Vector3(0, -.14, 0), Vector3(0, .1, 0), Vector3(0, .88, 0), .022]],
+    &"shield": [.45, Vector3(8, 162, 0), Vector3.ZERO, .10, [Vector3(0, -.12, 0), Vector3.ZERO, Vector3(0, .12, 0), .20]],
     &"mug": [1.9, Vector3(20, -25, -10), Vector3(0, .016, 0), .13, [Vector3(0, -.01, 0), Vector3(0, .02, 0), Vector3(0, .055, 0), .036]],
     &"sausage": [1.7, Vector3(8, 0, 24), Vector3(-.02, 0, 0), .10, [Vector3(-.05, -.07, 0), Vector3(0, 0, 0), Vector3(-.05, .07, 0), .018]],
     &"bacon": [1.45, Vector3(10, 30, -30), Vector3.ZERO, .11, [Vector3(0, -.06, 0), Vector3.ZERO, Vector3(0, .06, 0), .034]],
@@ -59,8 +61,10 @@ func many(k: StringName) -> int:
             return int(book.archery.mine())
         &"sword":
             return int(book.combat.mine())
-        &"messer":
+        &"messer", &"arming":
             return book.things.bag.get(k, 0) + int(book.combat.mine(k))
+        &"shield":
+            return int(book.shield.mine())
     return book.things.bag.get(k, 0)
 
 func stock(of := "All") -> Array:
@@ -110,6 +114,8 @@ func _worn(k: StringName) -> String:
         return ["", "in your hand", "", "at your hip", ""][book.combat.state]
     if k == &"bow":
         return ["", "in your hand", "", "on your back", ""][book.archery.state]
+    if k == &"shield":
+        return ["", "in your hand", "at your hip", "", ""][book.shield.state]
     return ""
 
 # ------------------------------------------------------------------ what is written
@@ -237,7 +243,7 @@ func _paint(from: String, shine: float) -> ShaderMaterial:
     m.shader = preload("shown.gdshader")
     m.set_shader_parameter("albedo", load("res://%s_albedo.jpg" % from))
     if from.begins_with("combat"):
-        m.set_shader_parameter("relief", load("res://%s_normal.jpg" % from))
+        m.set_shader_parameter("relief", load("res://%s_%s.jpg" % [from, "surface" if from == "combat/arms" else "normal"]))
         m.set_shader_parameter("bumps", true)
     m.set_shader_parameter("shine", shine)
     return m
@@ -257,6 +263,9 @@ func _hang(k: StringName) -> void:
             look = _paint("combat/bow", .1)
             look.shader = preload("shown_bow.gdshader")
             parts = [load("res://combat/bow.glb").instantiate()]
+        &"arming", &"shield":
+            look = _paint("combat/arms", .45 if k == &"arming" else .12)
+            parts = [load("res://combat/%s.glb" % ("arming" if k == &"arming" else "round")).instantiate()]
         &"sword", &"messer":
             look = _paint("combat/%s" % k, .16 if k == &"sword" else .5)
             parts = [load("res://combat/%s.glb" % k).instantiate()]
