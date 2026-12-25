@@ -4,6 +4,8 @@ Open `res://wolf/test.tscn` in Godot 4.7 and press **F6** for the practice encou
 
 [Watch the encounter](source/encounter.mp4) in the clearing. The preview uses staged cameras, slowed leaps and simulated inputs. The growls, impacts and woodland ambience are mixed from the game assets.
 
+[Compare the previous and revised wolf](source/comparison.jpg) from matching cameras in Godot.
+
 ## Surviving the leap
 
 The wolf fixes its direction as it crouches and growls. You have **0.88 seconds** before takeoff. Step to the side or put the shield across the path of its jaws. It stays exposed for 1.45 seconds after landing or 1.84 seconds after a block. Turn to face it, close the distance if you dodged, and swing down through the head, neck or body. Two solid cuts finish it.
@@ -33,7 +35,9 @@ The wolf exposes animated hit capsules through the hunting bow's `beast` group i
 
 ## Assets and checks
 
-The original mesh has 27,112 triangles at full detail, one compressed 2K atlas, and 25 bones. Keep `timber.glb` next to `timber.jpg`. The nine in-place clips are idle, stalk, run, crouch, pounce, recover, parry, hurt and fall. The script moves the wolf and samples its animated jaws and body each physics tick.
+Keep `timber.glb`, the compressed 2048 × 2048 `timber.jpg` coat and the 512 × 512 `guard.png` cutout together. The solid mesh has 26,652 triangles. At close range the guard hairs add 9,272 triangles, bringing the total to 35,924. Both meshes share the same 27 bones. The guard hairs stop drawing around 10 m with a 1 m margin and cast no extra shadows.
+
+The two eyelid bones allow the wolf to blink, narrow its eyes before lunging, and close them as it falls. The nine in-place clips are idle, stalk, run, crouch, pounce, recover, parry, hurt and fall. The script moves the wolf and samples its animated jaws and body each physics tick.
 
 Run these commands from the repository root after import.
 

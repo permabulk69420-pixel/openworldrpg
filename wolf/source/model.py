@@ -1,4 +1,4 @@
-"""Mesh builders and a compact glTF 2.0 writer. All meshes share the same skin and atlas."""
+"""Mesh builders and a compact glTF 2.0 writer. Solid surfaces and cutout hair share a rig."""
 
 import json
 import struct
@@ -110,25 +110,23 @@ def bake_shadow():
     from embreex.rtcore_scene import EmbreeScene
 
     scene = EmbreeScene()
-    _keep_alive = [
-        TriangleMesh(scene, np.array(m.xyz, "f"), np.array(m.tri, np.int32)) for m in meshes.values()
-    ]
-    for mesh in meshes.values():
-        n = np.asarray(mesh.norm)
-        xyz = (np.asarray(mesh.xyz) + n * 0.0014).astype("f")
-        occlusion = np.zeros(len(n))
-        weight = np.zeros(len(n))
-        for i in range(128):
-            y = (i + 0.5) / 64.0 - 1.0
-            r = np.sqrt(1 - y * y)
-            d = np.array([r * np.sin(i * 2.39996), y, r * np.cos(i * 2.39996)])
-            cosine = n @ d
-            ok = cosine > 0.0
-            hit = scene.run(xyz[ok], np.tile(d, (ok.sum(), 1)).astype("f"), query="DISTANCE")
-            occlusion[ok] += cosine[ok] * np.exp(-np.minimum(hit, 1) / 0.116)
-            weight[ok] += cosine[ok]
-        value = (1 - 0.86 * occlusion / np.maximum(0.01, weight)) ** 1.8
-        mesh.colors = np.stack((value, value, value, np.ones(len(n))), axis=1)
+    mesh = meshes["Pelt"]
+    _keep_alive = TriangleMesh(scene, np.array(mesh.xyz, "f"), np.array(mesh.tri, np.int32))
+    n = np.asarray(mesh.norm)
+    xyz = (np.asarray(mesh.xyz) + n * 0.0014).astype("f")
+    occlusion = np.zeros(len(n))
+    weight = np.zeros(len(n))
+    for i in range(128):
+        y = (i + 0.5) / 64.0 - 1.0
+        r = np.sqrt(1 - y * y)
+        d = np.array([r * np.sin(i * 2.39996), y, r * np.cos(i * 2.39996)])
+        cosine = n @ d
+        ok = cosine > 0.0
+        hit = scene.run(xyz[ok], np.tile(d, (ok.sum(), 1)).astype("f"), query="DISTANCE")
+        occlusion[ok] += cosine[ok] * np.exp(-np.minimum(hit, 1) / 0.116)
+        weight[ok] += cosine[ok]
+    value = (1 - 0.86 * occlusion / np.maximum(0.01, weight)) ** 1.8
+    mesh.colors = np.stack((value, value, value, np.ones(len(n))), axis=1)
 
 
 def export(path):
@@ -176,6 +174,21 @@ def export(path):
         "textures": [{"source": 0}],
         "images": [{"uri": "timber.jpg"}],
     }
+    gl["images"].append({"uri": "guard.png"})
+    gl["textures"].append({"source": 1})
+    gl["materials"].append(
+        {
+            "name": "Guard hairs",
+            "alphaMode": "MASK",
+            "alphaCutoff": 0.39,
+            "doubleSided": True,
+            "pbrMetallicRoughness": {
+                "baseColorTexture": {"index": 1},
+                "metallicFactor": 0.0,
+                "roughnessFactor": 0.94,
+            },
+        }
+    )
     nodes = gl["nodes"]
     bind = []
     for name, (parent, pos) in BONES.items():
@@ -211,7 +224,11 @@ def export(path):
             "JOINTS_0": acc(j, "B"),
             "WEIGHTS_0": acc(weights),
         }
-        pr = {"attributes": attr, "material": 0, "indices": acc(np.array(mesh.tri)[:, ::-1].flatten(), "H")}
+        pr = {
+            "attributes": attr,
+            "material": int(name == "Guard"),
+            "indices": acc(np.array(mesh.tri)[:, ::-1].flatten(), "H"),
+        }
         nodes[0]["children"].append(len(nodes))
         nodes.append({"name": name, "mesh": len(gl["meshes"]), "skin": 0})
         gl["meshes"].append({"name": name, "primitives": [pr]})

@@ -44,6 +44,7 @@ enum { REST, HUNT, CROUCH, LEAP, RECOVER, PARRY, BACK, HURT, DOWN }
 @onready var contact: AudioStreamPlayer3D = $Contact
 
 var pelt := ShaderMaterial.new()
+var guard := ShaderMaterial.new()
 var light_time := 0.
 var settled := false
 var state := REST
@@ -62,6 +63,13 @@ func _ready() -> void:
     pelt.shader = preload("pelt.gdshader")
     pelt.set_shader_parameter("coat", preload("timber.jpg"))
     $Model/Timber/Skeleton3D/Pelt.material_override = pelt
+    guard.shader = preload("guard.gdshader")
+    guard.set_shader_parameter("fibers", preload("guard.png"))
+    var fur: MeshInstance3D = $Model/Timber/Skeleton3D/Guard
+    fur.material_override = guard
+    fur.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    fur.visibility_range_end = 10.
+    fur.visibility_range_end_margin = 1.
     for clip in [&"idle", &"run", &"stalk"]:
         clips.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
     # Pose and collision checks sample the same physics tick, even at low render rates.
@@ -127,7 +135,9 @@ func _physics_process(delta: float) -> void:
         light_time -= delta
         if light_time <= 0.:
             var light: Vector3 = world.light_at(global_position + Vector3.UP * .8)
-            pelt.set_shader_parameter("shade", Vector3(light.x, maxf(light.y, .4), light.z))
+            light.y = maxf(light.y, .4)
+            pelt.set_shader_parameter("shade", light)
+            guard.set_shader_parameter("shade", light)
             light_time = .2
     elapsed += delta
     cooldown = maxf(0., cooldown - delta)

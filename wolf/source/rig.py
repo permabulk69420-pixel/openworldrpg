@@ -34,6 +34,7 @@ bone("Dock", "Chest", 0, 0.678, -0.48)
 bone("Tail", "Dock", 0, 0.556, -0.673)
 bone("Brush", "Tail", 0, 0.356, -0.786)
 for s, side in SIDES:
+    bone("Lid" + side, "Head", s * 0.071, 0.914, 0.657)
     bone("Ear" + side, "Head", s * 0.081, 0.981, 0.514)
 for fore in (False, True):
     points = (
@@ -116,9 +117,9 @@ def pose(clip, t):
     p = 2 * pi * t
     crouch = air = shock = pain = down = lean = 0.0
     pitch = bob = surge = roll = yaw = 0.0
-    neck = -0.12
-    head = 0.072
-    mouth = 0.009
+    neck = -0.142
+    head = 0.042
+    mouth = 0.003
     dock = 0.0
     swish = 0.17 * sin(p)
     ears = 0.04
@@ -147,7 +148,7 @@ def pose(clip, t):
     elif clip == "idle":
         yaw = 0.105 * sin(p)
         head += 0.03 * sin(p * 2)
-        mouth += 0.023 * (1 - cos(3 * p))
+        mouth += 0.005 * (1 - cos(3 * p))
         bob = 0.007 * sin(p * 2)
         ears = 0.24 * exp(-(((t - 0.56) / 0.064) ** 2))
     elif clip == "crouch":
@@ -212,7 +213,17 @@ def pose(clip, t):
         "Brush": (-0.38 * lean + 0.15 * swish, 0.41 * swish, 0.37 * swish),
     }
     move = {"Chest": (lean * 0.16, bob - 0.229 * lean, surge)}
+    blink = 0.0
+    if clip == "idle":
+        blink = exp(-(((t - 0.375) / 0.018) ** 2))
+    elif clip == "fall":
+        blink = smooth((t - 0.16) / 0.28)
+    elif clip in ("parry", "hurt"):
+        blink = exp(-(((t - 0.12) / 0.096) ** 2))
+    elif clip in ("crouch", "pounce"):
+        blink = 0.13 * (crouch + air)
     for s, side in SIDES:
+        move["Lid" + side] = (0.0, -0.019 * blink, 0.002 * blink)
         r["Ear" + side] = (0.83 * ears, -0.14 * s - 0.43 * s * ears, -0.31 * s * ears)
     for i, (chain, step) in enumerate(zip(CHAINS, feet)):
         turns, slide = leg_pose(chain, i >= 2, bob, surge, pitch, *step)

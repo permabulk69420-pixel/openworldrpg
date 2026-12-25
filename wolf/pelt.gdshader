@@ -18,6 +18,14 @@ void fragment() {
     vec3 light = lit(n, shade.x, sky, .085) + by_lamps(n, shade.z) + by_torch(n, HERE);
     vec3 base = texture(coat, UV).rgb;
     float edge = pow(1.-max(0., dot(n, eye)), 3.);
-    vec3 c = base * occlusion * (.78 * light + .32 * edge * sky * sky_light);
+    // Dark roots under a brighter rim. Only the nose and eyes catch a sharp reflection.
+    vec3 c = base * (.49 + .51 * base) * occlusion * (.67 * light + .37 * edge * sky * sky_light);
+    if (UV.y > .861 && UV.y < .906) {
+        float slot = floor(UV.x * 8.);
+        float nose = float(slot == 2.);
+        float eye_gloss = float(slot >= 4.);
+        float shine = pow(max(0., dot(n, normalize(eye + sun_way))), 27. + 54. * eye_gloss);
+        c += sky_light * sky * (.16 * nose + .41 * eye_gloss) * (shine + .37 * edge);
+    }
     ALBEDO = seen(mix(c, mist.rgb, mist.a));
 }

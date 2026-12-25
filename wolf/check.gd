@@ -84,8 +84,29 @@ func _tracked_hands() -> void:
     for tracker in trackers:
         XRServer.remove_tracker(tracker)
 
+func _check_model() -> void:
+    var rig := wolf.skeleton
+    var fur: MeshInstance3D = rig.get_node("Guard")
+    var body: MeshInstance3D = rig.get_node("Pelt")
+    check(fur.skin != null and body.skin != null and fur.skeleton == body.skeleton,
+        "Guard hairs and solid mesh follow the same skeleton")
+    var coat: Texture2D = wolf.pelt.get_shader_parameter("coat")
+    var mask: Texture2D = wolf.guard.get_shader_parameter("fibers")
+    check(coat.get_width() == 2048 and mask.get_width() == 512 and mask.get_image().detect_alpha() == Image.ALPHA_BLEND,
+        "Both coat textures loaded with the cutout alpha channel")
+    check(fur.visibility_range_end > wolf.notice_distance and fur.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+        "Extra fur is limited to nearby encounters and skips the shadow pass")
+    var left := rig.find_bone("LidL")
+    var right := rig.find_bone("LidR")
+    var open := rig.get_bone_pose_position(left).y
+    wolf.clips.seek(1.50, true)
+    check(open - rig.get_bone_pose_position(left).y > .012 and open - rig.get_bone_pose_position(right).y > .012,
+        "Both eyelids close during the idle blink")
+    wolf.clips.seek(0., true)
+
 func _run() -> void:
     _start()
+    _check_model()
     await _wait_for(Wolf.CROUCH)
     check(wolf.voice.stream == Wolf.GROWL, "Crouch cues the growl")
     await _tick(.74)
