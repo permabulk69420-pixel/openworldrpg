@@ -3,13 +3,13 @@ extends Node3D
 const Player := preload("res://player/player.gd")
 const Hands := preload("res://player/hands.gd")
 const Wolf := preload("wolf.gd")
-const GRIPS := preload("res://player/hands/grips.gd").GRIPS
+const Held := preload("res://weapons/held.gd")
 const Feel := preload("res://combat/feel.gd")
 @onready var player: Player = $Player
 @onready var hands: Hands = $Player/Origin/Hands
 @onready var wolf: Wolf = $Wolf
-@onready var sword: Node3D = $Sword
-@onready var shield: MeshInstance3D = $Shield
+@onready var sword: Held = $Sword
+@onready var shield: Held = $Shield
 var flash := MeshInstance3D.new()
 var hurt := 0.
 var slash := 1.
@@ -21,12 +21,6 @@ func _ready() -> void:
     # After walking but before checking the wolf's jaw and sword contacts.
     process_physics_priority = 1
     process_priority = 10
-    var paint := ShaderMaterial.new()
-    paint.shader = preload("res://combat/sword.gdshader")
-    paint.set_shader_parameter("albedo", preload("res://combat/sword_albedo.jpg"))
-    paint.set_shader_parameter("relief", preload("res://combat/sword_normal.jpg"))
-    for part: MeshInstance3D in sword.find_children("*", "MeshInstance3D", true, false):
-        part.material_override = paint
     if not player.immersive:
         player.head.rotation.x = -.27
         player.head.fov = 83.
@@ -112,22 +106,8 @@ func _physics_process(delta: float) -> void:
 
 func _equip(delta: float) -> void:
     if player.immersive:
-        var left := player.left
-        shield.visible = left.get_has_tracking_data()
-        if shield.visible:
-            var aim: Basis = (left.global_basis * hands.grip_to_forward[0]).orthonormalized()
-            shield.global_transform = Transform3D(aim, left.global_position - aim.z * .08)
-        var right := player.right
-        sword.visible = right.get_has_tracking_data()
-        if sword.visible:
-            var grip := right.global_basis.orthonormalized()
-            var ahead := -(grip * hands.grip_to_forward[1]).z
-            var along := -grip.z
-            var axis := along.cross(ahead)
-            if axis.length() > .01:
-                along = along.rotated(axis.normalized(), Feel.TILT)
-            var edge := ahead.slide(along).normalized() if axis.length() > .01 else grip.x
-            sword.global_transform = Transform3D(Basis(edge, along, edge.cross(along)), right.global_position)
+        shield.track(hands, 0)
+        sword.track(hands, 1)
     else:
         slash += delta
         var up := Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
@@ -137,11 +117,8 @@ func _equip(delta: float) -> void:
 func _process(_delta: float) -> void:
     if not player.immersive:
         return
-    for i in 2:
-        var grip: Dictionary = GRIPS["left" if i == 0 else "right"].sword
-        var handle := sword.global_transform if i else shield.global_transform.translated_local(Vector3.BACK*.08)
-        hands.grasp[i] = grip.bends
-        hands.hands[i].global_transform = handle * (grip.lies as Transform3D).affine_inverse()
+    shield.fit_hand(hands, 0)
+    sword.fit_hand(hands, 1)
 
 func _desktop(guard: float, time: float) -> void:
     var view := Transform3D(player.global_basis, player.head.global_position)

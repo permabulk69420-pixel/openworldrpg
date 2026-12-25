@@ -10,8 +10,8 @@
 [ext_resource type="Shader" path="res://wolf/ground.gdshader" id="field"]
 [ext_resource type="Texture2DArray" path="res://art/ground_paint.webp" id="grain"]
 
-[ext_resource type="Script" path="res://wolf/shield.gd" id="shield"]
-[ext_resource type="PackedScene" path="res://combat/sword.glb" id="blade"]
+[ext_resource type="PackedScene" path="res://weapons/shield.tscn" id="shield"]
+[ext_resource type="PackedScene" path="res://weapons/sword.tscn" id="blade"]
 
 [ext_resource type="AudioStream" path="res://world/sound/forest.ogg" id="birds"]
 [ext_resource type="AudioStream" path="res://combat/sound/swish_0.wav" id="swish"]
@@ -116,8 +116,7 @@ script = ExtResource("hands")
 
 [node name="Sword" parent="." instance=ExtResource("blade")]
 
-[node name="Shield" type="MeshInstance3D" parent="."]
-script = ExtResource("shield")
+[node name="Shield" parent="." instance=ExtResource("shield")]
 
 [node name="Wolf" parent="." node_paths=PackedStringArray("player", "head", "sword", "shield") instance=ExtResource("wolf")]
 position = Vector3(0, 0.01, -2.85)

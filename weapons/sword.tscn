@@ -1,0 +1,16 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://weapons/arming.glb" id="asset"]
+[ext_resource type="Material" path="res://weapons/steel.tres" id="finish"]
+[ext_resource type="Script" path="res://weapons/held.gd" id="held"]
+
+[node name="Sword" instance=ExtResource("asset")]
+script = ExtResource("held")
+
+[node name="Body" parent="Arming" index="0"]
+material_override = ExtResource("finish")
+
+[node name="Grip" type="Marker3D" parent="."]
+
+[node name="Tip" type="Marker3D" parent="."]
+position = Vector3(0, 0.885, 0)

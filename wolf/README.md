@@ -2,7 +2,7 @@
 
 Open `res://wolf/test.tscn` in Godot 4.7 and press **F6** for the practice encounter. The game's normal start, world files and quests are unchanged.
 
-[Watch the encounter](source/encounter.mp4) in the clearing. The preview uses staged cameras, slowed leaps and simulated inputs. The growls, impacts and woodland ambience are mixed from the game assets.
+[Watch the original encounter](source/encounter.mp4) in the clearing with the wooden practice sword. The playable scene now uses the [steel arming sword and painted round shield](../weapons/README.md). The preview uses staged cameras, slowed leaps and simulated inputs. The growls, impacts and woodland ambience are mixed from the game assets.
 
 [Compare the previous and revised wolf](source/comparison.jpg) from matching cameras in Godot.
 
@@ -10,7 +10,7 @@ Open `res://wolf/test.tscn` in Godot 4.7 and press **F6** for the practice encou
 
 The wolf fixes its direction as it crouches and growls. You have **0.88 seconds** before takeoff. Step to the side or put the shield across the path of its jaws. It stays exposed for 1.45 seconds after landing or 1.84 seconds after a block. Turn to face it, close the distance if you dodged, and swing down through the head, neck or body. Two solid cuts finish it.
 
-- **Quest** — The practice sword starts in your right hand and the round shield in your left. Face the shield toward the snout around waist height. A low or edge-on shield leaves you open. Use the stick to sidestep or move within your play space. No additional buttons are required.
+- **Quest** — The steel arming sword starts in your right hand and the round shield in your left. Face the shield toward the snout around waist height. A low or edge-on shield leaves you open. Use the stick to sidestep or move within your play space. No additional buttons are required.
 - **Desktop** — Use WASD and mouse look. Hold right click to guard. Look down at the wolf and left click to cut. Escape releases the mouse.
 - **Practice** — A bite darkens the edges of your view. A new wolf appears five seconds after a win or three seconds after the third bite. The scene never resets your camera.
 

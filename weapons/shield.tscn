@@ -1,0 +1,16 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://weapons/round.glb" id="asset"]
+[ext_resource type="Material" path="res://weapons/steel.tres" id="finish"]
+[ext_resource type="Script" path="res://weapons/held.gd" id="held"]
+
+[node name="Shield" instance=ExtResource("asset")]
+script = ExtResource("held")
+is_shield = true
+
+[node name="Body" parent="Round" index="0"]
+material_override = ExtResource("finish")
+
+[node name="Grip" type="Marker3D" parent="."]
+position = Vector3(0, 0, 0.08)
+rotation = Vector3(0, 1.5707963, 0)
