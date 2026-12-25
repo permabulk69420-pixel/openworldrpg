@@ -27,3 +27,10 @@ vec3 blow(vec3 at, float sway, float phase, float size) {
     vec2 push = vec2(.8, -.35) * (.35 + .9 * gust) * (.55 + .45 * slow) + vec2(.12, .16) * quick * (.3 + gust);
     return vec3(push.x, -.18 * abs(push.x), push.y) * sway * sway * size * breeze;
 }
+
+// Only the gusts, for what is further off.
+vec3 drift(vec3 at, float sway, float size) {
+    float gust = sin(TIME * .55 - at.x * .045 - at.z * .03) * .5 + .5;
+    float push = (.35 + .9 * gust) * .55 * sway * sway * size * breeze;
+    return vec3(.8, -.14, -.35) * push;
+}

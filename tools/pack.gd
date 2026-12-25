@@ -8,11 +8,15 @@ const PLANTS := ["fern_a", "fern_b", "bush_a", "grass_a", "grass_b", "turf", "cl
 const LEAFY := ["needles", "plants", "leaves"]
 const TOWN := ["lime", "daub", "beam", "boards", "rubble", "ashlar", "thatch", "shingle", "tile", "straw", "plank", "iron", "linen", "painted", "leather", "coal",
     "floor", "smoke", "wool", "pot", "pewter", "food", "wax", "flag"]
-## How far away each level takes over from the one before, and where small things stop.
-const LARGE := [28., 78., 165.]
-const SMALL := [13., 32., 62.]
-## Some are worth seeing from further.
-const SPECIAL := {"turf": [15., 38.], "wheat": [14., 40., 96.], "reeds": [15., 40., 90.], "cabbage": [12., 30., 70.], "flowers_b": [15., 40., 96.]}
+const Growth := preload("res://world/growth.gd")
+## In which order things are drawn, whatever their distance. What is solid hides leaves, and those hide the ground, which costs
+## the most to paint. Leaves have 0 to 5 by how far off they are meant for.
+const SOLID := -10
+const TOWNS := -5
+const GROUND := 6
+const PICTURES := 8
+const LAND_FAR := 10
+const WATER := 12
 const LAND := [92., 215.]
 ## Trees one cannot see through, and how far out the dark heart of the crown reaches at each level: the share of the leaves
 ## that is nearer to the stem. It hides whatever stands behind it, which else would all be drawn.
@@ -34,7 +38,7 @@ func run() -> void:
     info = JSON.parse_string(FileAccess.get_file_as_string(PACK + "far.json"))
     for dir in ["kits", "materials", "near", "mid", "far"]:
         DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://world/" + dir))
-    for n in ["ground", "ground_town", "land", "hills", "solid", "solid_far", "leaf", "far_tree", "water", "lake", "smoke", "motes", "birds", "town", "town_flat", "fence", "fence_flat"]:
+    for n in ["ground", "ground_town", "land", "hills", "solid", "solid_far", "leaf", "leaf_mid", "leaf_far", "far_tree", "water", "lake", "smoke", "motes", "birds", "town", "town_flat", "fence", "fence_flat"]:
         shaders[n] = load("res://world/shaders/%s.gdshader" % n)
     region = Vector4(info.cx[0], info.cz[0], info.cx[1] - info.cx[0], info.cz[1] - info.cz[0]) * info.chunk
     fences = JSON.parse_string(FileAccess.get_file_as_string(PACK + "fences.json")).fences
@@ -49,19 +53,40 @@ func run() -> void:
         far()
     elif "far" in what:
         far()
+    if "lists" in what:
+        # The scenes as they are, with only what grows on them read again.
+        for z in range(int(info.cz[0]), int(info.cz[1])):
+            for x in range(int(info.cx[0]), int(info.cx[1])):
+                open("near_%d_%d" % [x, z])
+                for level in ["near", "mid"]:
+                    var path := "res://world/%s/%d_%d.scn" % [level, x, z]
+                    var root: Node3D = load(path).instantiate(PackedScene.GEN_EDIT_STATE_INSTANCE)
+                    root.scene_file_path = ""
+                    for node in root.get_children():
+                        if node is MultiMeshInstance3D:
+                            root.remove_child(node)
+                            node.free()
+                        elif String(node.name).begins_with("Town"):
+                            node.material_override.render_priority = TOWNS
+                        elif node.name == &"Land" and level == "near":
+                            node.material_override.render_priority = GROUND
+                    root.set_meta("grows", lists("small" if level == "near" else "large"))
+                    save(root, path)
     print("PACKED")
     quit()
 
 # --- models ----------------------------------------------------------------------------------
 
-func material(kit: String, set_name: String, flat: bool, height: float, half: Vector2, solid := false) -> ShaderMaterial:
-    var path := "res://world/materials/%s_%s%s.res" % [kit, set_name, "_heart" if solid else ("_far" if flat else "")]
+func material(kit: String, set_name: String, level: int, height: float, half: Vector2, solid := false) -> ShaderMaterial:
+    var flat := level > 0
+    var leaf := set_name in LEAFY and not solid
+    var path := "res://world/materials/%s_%s%s.res" % [kit, set_name, "_heart" if solid else ("_mid" if leaf and level == 1 else ("_far" if flat else ""))]
     if made.has(path):
         return made[path]
     var m := ShaderMaterial.new()
     var file := "res://art/%s_albedo" % set_name
-    var leaf := set_name in LEAFY and not solid
-    m.shader = shaders.leaf if leaf else (shaders.solid_far if flat else shaders.solid)
+    m.shader = shaders[["leaf", "leaf_mid", "leaf_far"][level]] if leaf else (shaders.solid_far if flat else shaders.solid)
+    m.render_priority = level * 2 if leaf else SOLID
     m.set_shader_parameter("albedo", load(file + (".png" if ResourceLoader.exists(file + ".png") else ".jpg")))
     if not leaf and not flat:
         m.set_shader_parameter("relief", load("res://art/%s_normal.jpg" % set_name))
@@ -88,8 +113,8 @@ func material(kit: String, set_name: String, flat: bool, height: float, half: Ve
         m.set_shader_parameter("tint", Vector3(.90, .86, .86))
         if kit.begins_with("sapling"):
             m.set_shader_parameter("give", .10)
-    if kit in PLANTS and kit != "bush_a":
-        m.set_shader_parameter("fewer", SPECIAL.get(kit, SMALL)[-1])
+    if kit in Growth.THINS:
+        m.set_shader_parameter("fewer", Growth.SPECIAL.get(kit, Growth.SMALL)[-1])
     ResourceSaver.save(m, path)
     m.take_over_path(path)
     made[path] = m
@@ -133,11 +158,18 @@ func kits() -> void:
                     st.create_from_arrays(a)
                     st.generate_tangents()
                     a = st.commit_to_arrays()
-                mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
-                mesh.surface_set_material(mesh.get_surface_count() - 1, material(kit, set_name, level > 0, whole.end.y, half))
+                var solid := []
+                if leaf and level:
+                    var parts := timber(a)
+                    a = parts[0]
+                    solid = parts[1]
+                mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES if leaf else 0)
+                mesh.surface_set_material(mesh.get_surface_count() - 1, material(kit, set_name, level, whole.end.y, half))
                 if leaf and HEARTS.has(kit):
-                    mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, heart(a, HEARTS[kit][level], kit == "hedge", kit.begins_with("fir")))
-                    mesh.surface_set_material(mesh.get_surface_count() - 1, material(kit, set_name, true, whole.end.y, half, true))
+                    solid = both(solid, heart(a, HEARTS[kit][level], kit == "hedge", kit.begins_with("fir")))
+                if solid:
+                    mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, solid)
+                    mesh.surface_set_material(mesh.get_surface_count() - 1, material(kit, set_name, 1, whole.end.y, half, true))
             ResourceSaver.save(mesh, "res://world/kits/%s_LOD%d.res" % [kit, level], ResourceSaver.FLAG_COMPRESS)
         scene.free()
     # A flat card for the far trees, one metre high and half as wide. It has five pairs of corners, from the foot up, and the
@@ -159,6 +191,57 @@ func kits() -> void:
     a[Mesh.ARRAY_INDEX] = order
     card.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
     ResourceSaver.save(card, "res://world/kits/card.res")
+
+## Leaves, and what of them is only bark: further off trunks are painted with a patch that lies in the picture of the leaves.
+func timber(a: Array) -> Array:
+    var uv: PackedVector2Array = a[Mesh.ARRAY_TEX_UV]
+    var index: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+    var patches := []
+    var cards: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://source/trees_cards.json"))
+    for card: String in cards:
+        if card.ends_with("_patch"):
+            var r: Array = cards[card].uv
+            patches.append(Rect2(r[0], r[1], r[2] - r[0], r[3] - r[1]).abs().grow(.0005))
+    var leaves := PackedInt32Array()
+    var wood := PackedInt32Array()
+    for i in range(0, index.size(), 3):
+        var three := [index[i], index[i + 1], index[i + 2]]
+        if patches.any(func(r: Rect2) -> bool: return three.all(func(k: int) -> bool: return r.has_point(uv[k]))):
+            wood.append_array(three)
+        else:
+            leaves.append_array(three)
+    return [only(a, leaves), only(a, wood)] if wood and leaves else [a, []]
+
+## Those triangles alone, without the corners that nobody needs any more.
+func only(a: Array, index: PackedInt32Array) -> Array:
+    var new := {}
+    for k in index:
+        if not new.has(k):
+            new[k] = new.size()
+    var out := a.duplicate()
+    for i in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_COLOR, Mesh.ARRAY_TEX_UV]:
+        if a[i] == null:
+            continue
+        var to: Variant = a[i].duplicate()
+        to.resize(new.size())
+        for k: int in new:
+            to[new[k]] = a[i][k]
+        out[i] = to
+    out[Mesh.ARRAY_INDEX] = PackedInt32Array(Array(index).map(func(k: int) -> int: return new[k]))
+    return out
+
+func both(a: Array, b: Array) -> Array:
+    if a.is_empty() or b.is_empty():
+        return b if a.is_empty() else a
+    var out := []
+    out.resize(Mesh.ARRAY_MAX)
+    for i in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_COLOR, Mesh.ARRAY_TEX_UV]:
+        out[i] = a[i] + b[i]
+    var index: PackedInt32Array = a[Mesh.ARRAY_INDEX].duplicate()
+    for k: int in b[Mesh.ARRAY_INDEX]:
+        index.append(k + a[Mesh.ARRAY_VERTEX].size())
+    out[Mesh.ARRAY_INDEX] = index
+    return out
 
 ## A closed, dark shape inside a crown: a few rings, each round the middle of the leaves at its height.
 func heart(leaves: Array, share: float, square: bool, skirts := false) -> Array:
@@ -255,7 +338,7 @@ func tiers(points: PackedVector3Array, sides: int, card: Rect2) -> Array:
         var middle := Vector3.ZERO
         for j in sides:
             middle += points[i - k + j] / sides
-        st.set_color(Color(.62 if hem and k % 2 == 0 else (.48 if hem else .30), 0, fposmod(i / sides * .37, 1.), 1))
+        st.set_color(Color(.26 if hem and k % 2 == 0 else (.21 if hem else .15), 0, fposmod(i / sides * .37, 1.), 1))
         st.set_uv(card.position + card.size * Vector2(pingpong(k * .5, 1.), 0. if hem else 1.))
         st.set_normal(((points[i] - middle) * Vector3(1, 0, 1)).normalized() * .8 + Vector3.UP * .6)
         st.add_vertex(points[i])
@@ -273,7 +356,7 @@ func closed(points: PackedVector3Array, rings: int, sides: int, card: Rect2) -> 
     st.begin(Mesh.PRIMITIVE_TRIANGLES)
     st.set_smooth_group(0)
     for i in points.size():
-        st.set_color(Color(.46, 0, .4, 1))
+        st.set_color(Color(.24, 0, .4, 1))
         st.set_uv(card.position + card.size * Vector2(pingpong(i % sides * .5, 1.), pingpong(i / sides * .5 + i % sides * .13, 1.)))
         st.add_vertex(points[i])
     for i in rings - 1:
@@ -323,7 +406,7 @@ func repeated() -> void:
         ResourceSaver.save(mesh, "res://world/kits/wheel_LOD%d.res" % level, ResourceSaver.FLAG_COMPRESS)
     for level in 2:
         var mesh := surface("turf|LOD%d|" % level)
-        mesh.surface_set_material(0, material("turf", "plants", level > 0, 1., Vector2.ONE))
+        mesh.surface_set_material(0, material("turf", "plants", level, 1., Vector2.ONE))
         ResourceSaver.save(mesh, "res://world/kits/turf_LOD%d.res" % level, ResourceSaver.FLAG_COMPRESS)
 
 func model(kit: String, level: int) -> Mesh:
@@ -436,6 +519,7 @@ func ground(kinds: Array) -> ShaderMaterial:
         list.append(int(kinds[i]) if i < kinds.size() else 0)
     list.append(ROCK)
     m.set_shader_parameter("kind", list)
+    m.render_priority = GROUND
     return m
 
 ## Everything the town has in one square, joined.
@@ -444,6 +528,7 @@ func built(parent: Node, label: String, key: String, box: AABB, flat: bool) -> M
         return null
     var m := ShaderMaterial.new()
     m.shader = shaders.town_flat if flat else shaders.town
+    m.render_priority = TOWNS
     m.set_shader_parameter("paint", load("res://art/town_paint.webp"))
     if not flat:
         m.set_shader_parameter("relief", load("res://art/town_relief.jpg"))
@@ -468,39 +553,22 @@ func lightmap(key: String) -> ImageTexture:
     map.compress(Image.COMPRESS_ASTC, Image.COMPRESS_SOURCE_GENERIC, Image.ASTC_FORMAT_4x4)
     return ImageTexture.create_from_image(map)
 
-## Things in 16 m squares, merged into bigger squares for the levels seen from further off.
-func levels(root: Node, group: String, kit: String, squares: Dictionary, steps: Array, top: int) -> void:
-    for level in range(top, 0, -1):
-        # The last of the small levels comes in 32 m squares, like the middle one of the large.
-        var wide := 2 if (group == "large" or level == 2) else 1
-        for i in range(0, 4, wide):
-            for j in range(0, 4, wide):
-                var all := PackedFloat32Array()
-                for a in wide:
-                    for b in wide:
-                        all.append_array(squares.get(Vector2i(i + a, j + b), PackedFloat32Array()))
-                if all.is_empty():
-                    continue
-                var mesh := model(kit, level)
-                if not mesh:
-                    continue
-                var last := level == top and group == "small"
-                many(root, "%s_%s_%d_%d_%d" % [group, kit, level, i, j], mesh, all,
-                    box_of(i * 16., j * 16., wide * 16., all, mesh), steps[level - 1], steps[level] if last else 0.)
-    for at: Vector2i in squares:
-        many(root, "%s_%s_0_%d_%d" % [group, kit, at.x, at.y], model(kit, 0), squares[at], box_of(at.x * 16., at.y * 16., 16., squares[at], model(kit, 0)))
-    # Each level shows only while the next one up is still too close to.
-    for node in root.get_children():
-        var part := String(node.name).split("_")
-        if not String(node.name).begins_with("%s_%s_" % [group, kit]):
-            continue
-        var level := int(part[-3])
-        if level == top:
-            continue
-        var wide := 2 if (group == "large" or level + 1 == 2) else 1
-        var up := "%s_%s_%d_%d_%d" % [group, kit, level + 1, int(part[-2]) / wide * wide, int(part[-1]) / wide * wide]
-        if root.has_node(up):
-            node.visibility_parent = node.get_path_to(root.get_node(up))
+## What stands on a chunk: {kit: [twenty numbers for each, how many there are in each square of 16 m]}. world/growth.gd draws it.
+func lists(group: String) -> Dictionary:
+    var out := {}
+    for key: String in arrays:
+        var part := key.split("|")
+        if part[0] == group and model(part[1], 0) and not out.has(part[1]):
+            var all := PackedFloat32Array()
+            var counts := PackedInt32Array()
+            for j in 4:
+                for i in 4:
+                    var one := "%s|%s|%d|%d" % [group, part[1], i, j]
+                    counts.append(int(arrays[one][1]) / 80 if arrays.has(one) else 0)
+                    if arrays.has(one):
+                        all.append_array(floats(one))
+            out[part[1]] = [all, counts]
+    return out
 
 func near(x: int, z: int) -> void:
     var d := open("near_%d_%d" % [x, z])
@@ -555,17 +623,7 @@ func near(x: int, z: int) -> void:
         faces.set_faces(vectors("fill"))
         shape.shape = faces
         add(gaps, shape, "Fences")
-    for group in ["large", "small"]:
-        var kinds := {}
-        for key: String in arrays:
-            var part := key.split("|")
-            if part[0] == group:
-                kinds.get_or_add(part[1], {})[Vector2i(int(part[2]), int(part[3]))] = floats(key)
-        for kit in kinds:
-            var top := 1 if group == "large" else 2
-            while not model(kit, top):
-                top -= 1
-            levels(root, group, kit, kinds[kit], LARGE if group == "large" else SPECIAL.get(kit, SMALL), top)
+    root.set_meta("grows", lists("small"))
     save(root, "res://world/near/%d_%d.scn" % [x, z])
 
 func land_paint() -> ShaderMaterial:
@@ -578,6 +636,7 @@ func land_paint() -> ShaderMaterial:
         m.set_shader_parameter("light2", load("res://world/far/light2.png"))
         m.set_shader_parameter("region", region)
         m.set_shader_parameter("paint", load("res://art/ground_paint.webp"))
+        m.render_priority = LAND_FAR
         ResourceSaver.save(m, path)
         m.take_over_path(path)
         made[path] = m
@@ -592,11 +651,8 @@ func mid(x: int, z: int) -> void:
     for i in 2:
         for j in 2:
             built(root, "Town_%d_%d" % [i, j], "town|%d|%d|" % [i, j], AABB(Vector3(i * 32., 0, j * 32.), Vector3(32, 1, 32)), true)
-    for key: String in arrays:
-        if key.begins_with("large|"):
-            var kit := key.get_slice("|", 1)
-            if model(kit, 2):
-                many(root, "large_" + kit, model(kit, 2), floats(key), box_of(0, 0, info.chunk, floats(key), model(kit, 2)), 0., LARGE[2])
+    open("near_%d_%d" % [x, z])
+    root.set_meta("grows", lists("large"))
     save(root, "res://world/mid/%d_%d.scn" % [x, z])
 
 func far_paint(group := "trees", hills := false) -> ShaderMaterial:
@@ -614,6 +670,7 @@ func far_paint(group := "trees", hills := false) -> ShaderMaterial:
         m.set_shader_parameter("outline", outline)
         m.set_shader_parameter("mean", average(file + "albedo.png"))
         m.set_shader_parameter("valley", region if hills else Vector4())
+        m.render_priority = PICTURES
         ResourceSaver.save(m, path)
         m.take_over_path(path)
         made[path] = m
@@ -728,6 +785,31 @@ func alive(root: Node) -> void:
         stone.set_meta("spin", Vector3(luck.randfn(), luck.randfn(), luck.randfn()).normalized())
         stone.visibility_range_end = 55.
 
+## far_tree.gdshader leaves out more of the trees the further off they are, by a number each of them has. Here they are put in
+## the order in which they go, so that the last ones need not be drawn at all, and those that nobody could ever see are
+## dropped. Back come the list and, for each, how far that must have gone (less than nothing, and rising).
+func thinning(b: PackedFloat32Array, at: Vector3, hills: bool) -> Array:
+    var half := PackedByteArray()
+    half.resize(2)
+    var all := []
+    for i in range(0, b.size(), 20):
+        half.encode_half(0, b[i + 14])
+        var keeps := 1. - fposmod(half.decode_half(0) * 13.7, 1.)
+        var deep := 1. if hills else smoothstep(.62, .40, b[i + 15])
+        var until := keeps / maxf(.72 * deep, .0001)
+        var x := at.x + b[i + 3]
+        var z := at.z + b[i + 11]
+        var out := Vector2(maxf(maxf(region.x - x, x - region.x - region.z), 0.), maxf(maxf(region.y - z, z - region.y - region.w), 0.)).length()
+        if smoothstep(240., 620., out) < until + .02:
+            all.append([-until, i])
+    all.sort_custom(func(m: Array, n: Array) -> bool: return m[0] < n[0])
+    var list := PackedFloat32Array()
+    var goes := PackedFloat32Array()
+    for one: Array in all:
+        list.append_array(b.slice(one[1], one[1] + 20))
+        goes.append(one[0])
+    return [list, goes]
+
 func far() -> void:
     open("far")
     var root := Node3D.new()
@@ -745,7 +827,56 @@ func far() -> void:
                     var b := floats(key)
                     var box := box_of(0, 0, info.chunk, b, card)
                     box.size.y += 27.
-                    many(tile, group.capitalize(), card, b, box).material_override = far_paint(group)
+                    var sorted := thinning(b, tile.position, false)
+                    var node := many(tile, group.capitalize(), card, sorted[0], box)
+                    node.material_override = far_paint(group)
+                    node.set_meta("until", sorted[1])
+    # And the same four tiles at a time, for where none of the four has anything better. world.gd sees to that.
+    for z in range(int(info.cz[0]), int(info.cz[1]), 2):
+        for x in range(int(info.cx[0]), int(info.cx[1]), 2):
+            var block: Node3D = add(root, Node3D.new(), "block_%d_%d" % [x, z])
+            block.position = Vector3(x, 0, z) * info.chunk
+            var land := []
+            var grown := {"trees": PackedFloat32Array(), "broad": PackedFloat32Array()}
+            for j in 2:
+                for i in 2:
+                    var off: Vector3 = Vector3(i, 0, j) * info.chunk
+                    var key := "tile|%d|%d|" % [x + i, z + j]
+                    if arrays.has(key + "pos"):
+                        var part := []
+                        part.resize(Mesh.ARRAY_MAX)
+                        part[Mesh.ARRAY_VERTEX] = PackedVector3Array(Array(vectors(key + "pos")).map(func(v: Vector3) -> Vector3: return v + off))
+                        part[Mesh.ARRAY_NORMAL] = vectors(key + "normal")
+                        part[Mesh.ARRAY_INDEX] = bytes(key + "index").to_int32_array()
+                        if land:
+                            var index: PackedInt32Array = land[Mesh.ARRAY_INDEX]
+                            for k: int in part[Mesh.ARRAY_INDEX]:
+                                index.append(k + land[Mesh.ARRAY_VERTEX].size())
+                            land[Mesh.ARRAY_INDEX] = index
+                            land[Mesh.ARRAY_VERTEX] += part[Mesh.ARRAY_VERTEX]
+                            land[Mesh.ARRAY_NORMAL] += part[Mesh.ARRAY_NORMAL]
+                        else:
+                            land = part
+                    for group: String in grown:
+                        key = "%s|%d|%d" % [group, x + i, z + j]
+                        if arrays.has(key):
+                            var b := floats(key)
+                            for k in range(0, b.size(), 20):
+                                b[k + 3] += off.x
+                                b[k + 11] += off.z
+                            grown[group].append_array(b)
+            if land:
+                var mesh := ArrayMesh.new()
+                mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, land)
+                show(block, "Land", mesh, land_paint())
+            for group: String in grown:
+                if grown[group]:
+                    var box := box_of(0, 0, info.chunk * 2., grown[group], card)
+                    box.size.y += 27.
+                    var sorted := thinning(grown[group], block.position, false)
+                    var node := many(block, group.capitalize(), card, sorted[0], box)
+                    node.material_override = far_paint(group)
+                    node.set_meta("until", sorted[1])
     var colors := PackedColorArray()
     var last := PackedVector2Array()
     var lit := floats("hills|sun")
@@ -754,22 +885,32 @@ func far() -> void:
         last.append(Vector2(lit[i + 4], 0.))
     var paint := ShaderMaterial.new()
     paint.shader = shaders.hills
+    paint.render_priority = LAND_FAR + 1
     paint.set_shader_parameter("paint", load("res://art/ground_paint.webp"))
     paint.set_shader_parameter("valley", region)
     show(root, "Hills", surface("hills|", {Mesh.ARRAY_COLOR: colors, Mesh.ARRAY_TEX_UV: last}), paint)
     var woods: Node3D = add(root, Node3D.new(), "Woods")
+    var hillsides := {}
     for key: String in arrays:
         if key.begins_with("hilltrees|"):
-            var b := floats(key)
             var part := key.split("|")
-            var box := box_of(int(part[1]) * 256. - 1024., int(part[2]) * 256. - 1024., 256., b, card)
-            box.size.y += 27.
-            many(woods, "%s_%s" % [part[1], part[2]], card, b, box).material_override = far_paint("trees", true)
+            var square := Vector2i(int(part[1]) / 2, int(part[2]) / 2)
+            hillsides[square] = hillsides.get(square, PackedFloat32Array()) + floats(key)
+    for square: Vector2i in hillsides:
+        var sorted := thinning(hillsides[square], Vector3.ZERO, true)
+        if sorted[0].is_empty():
+            continue
+        var box := box_of(square.x * 512. - 1024., square.y * 512. - 1024., 512., sorted[0], card)
+        box.size.y += 27.
+        var node := many(woods, "%d_%d" % [square.x, square.y], card, sorted[0], box)
+        node.material_override = far_paint("trees", true)
+        node.set_meta("until", sorted[1])
     colors = PackedColorArray()
     for s in floats("water|deep"):
         colors.append(Color(s * .4 + .2, 0, 0))
     paint = ShaderMaterial.new()
     paint.shader = shaders.water
+    paint.render_priority = WATER
     paint.set_shader_parameter("ripple", load("res://art/ripple.png"))
     paint.set_shader_parameter("light", load("res://world/far/light.png"))
     paint.set_shader_parameter("light2", load("res://world/far/light2.png"))
@@ -807,6 +948,12 @@ func far() -> void:
         node.visibility_range_begin = 0. if level == 0 else 30.
         node.visibility_range_end = 30. if level == 0 else 260.
     alive(root)
+    var pictures := {}
+    for group in ["trees", "broad"]:
+        var rows: Array = JSON.parse_string(FileAccess.get_file_as_string("res://source/trees_far%s.json" % ("" if group == "trees" else "_broad"))).rows
+        for i in rows.size():
+            pictures[rows[i].kit] = [group, (i + .5) / 8., rows[i].height_m / 32.]
+    root.set_meta("pictures", pictures)
     root.set_meta("region", Rect2i(int(info.cx[0]), int(info.cz[0]), int(info.cx[1] - info.cx[0]), int(info.cz[1] - info.cz[0])))
     root.set_meta("chunk", float(info.chunk))
     root.set_meta("start", Vector3(info.start[0], info.start[1], info.start[2]))

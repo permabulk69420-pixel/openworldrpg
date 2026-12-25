@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode unshaded, fog_disabled, cull_disabled, world_vertex_coords, alpha_to_coverage;
+render_mode unshaded, fog_disabled, cull_disabled, world_vertex_coords;
 // A tree so far off that a picture will do. The atlas has eight views of each kind, one kind a row, `rows` of them.
 // COLOR.r says which row and COLOR.g how tall. They stand by the thousand behind each other, so what a pixel costs is kept
 // to one look at the picture: the light is worked out at the corners, which follow the outline of the tree.
@@ -49,7 +49,5 @@ void fragment() {
     vec4 t = texture(albedo, UV);
     ALPHA = t.a;
     ALPHA_SCISSOR_THRESHOLD = .32;
-    ALPHA_ANTIALIASING_EDGE = .3;
-    ALPHA_TEXTURE_COORDINATE = UV * 2048.;
     ALBEDO = t.rgb * much + more;
 }

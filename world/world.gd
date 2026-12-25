@@ -1,14 +1,12 @@
 extends Node3D
 ## Keeps the world loaded round the player. Every chunk has three versions: `near` with all its
-## detail and collision, `mid` with plain land and simple models, and a tile of `far`, which is
-## always there. Files load and are unpacked on other threads, one at a time, and join the world a few pieces a frame, so
+## detail and collision, `mid` with plain land and simple houses, and a tile of `far`, which is
+## always there. What grows and stands about on them is growth.gd's. Files load and are unpacked on other threads, one at a time, and join the world a few pieces a frame, so
 ## that no frame has to wait for them. They leave it in the same way.
 
 const NEAR := [124., 146.] # load within the first distance, drop beyond the second
 const MID := [236., 262.]
 # Where one version of a chunk hands over to the next. tools/pack.gd sets the rest.
-const TREES_MID := 78.
-const TREES_FAR := 165.
 const LAND_MID := 92.
 const LAND_FAR := 215.
 const TOWN_MID := 58.
@@ -22,6 +20,7 @@ class Chunk:
     var near: Node3D
     var mid: Node3D
     var tile: Node3D
+    var block: Node3D # that and three others in one, for when none of the four has more
 
 var chunks: Dictionary[Vector2i, Chunk] = {}
 var far: Node3D
@@ -32,6 +31,8 @@ var root: Node3D # what came out,
 var pieces: Array[Node] = [] # what is still to be hung on it, last first
 var whose: Chunk # and what it is
 var fine := false
+var growth: Node3D
+var thins: Array[MultiMeshInstance3D] = [] # the far trees, of which fewer are drawn the further off they are
 var going: Array[Node3D] = [] # those on their way out
 var turn := 0 # counts the frames, for what need not be done in every one
 var here := Vector3(1., 1., 0.)
@@ -57,6 +58,14 @@ func _ready() -> void:
     _wake(far)
     add_child(far)
     size = far.get_meta("chunk")
+    growth = preload("growth.gd").new()
+    growth.name = "Growth"
+    growth.pictures = far.get_meta("pictures")
+    growth.paints = {"trees": load("res://world/materials/far_trees.res"), "broad": load("res://world/materials/far_broad.res")}
+    add_child(growth)
+    for node: Node in far.find_children("*", "MultiMeshInstance3D", true, false):
+        if node.has_meta("until"):
+            thins.append(node)
     stream = far.get_meta("stream")
     shore = far.get_meta("shore")
     voices.start(far.get_meta("voices"))
@@ -70,6 +79,7 @@ func _ready() -> void:
             var c := Chunk.new()
             c.at = Vector2i(x, z)
             c.tile = far.get_node("tile_%d_%d" % [x, z])
+            c.block = far.get_node("block_%d_%d" % [x - posmod(x - region.position.x, 2), z - posmod(z - region.position.y, 2)])
             chunks[c.at] = c
     _edge(Rect2(Vector2(region.position) * size, Vector2(region.size) * size).grow(-12.))
     player.global_position = far.get_meta("start") + Vector3.UP * .05
@@ -80,6 +90,11 @@ func _ready() -> void:
             _join(c, true, load(_path(c, true)))
         if _away(c) < MID[0]:
             _join(c, false, load(_path(c, false)))
+    for c: Chunk in chunks.values():
+        _share(c)
+    growth.now(player.global_position)
+    for node in thins:
+        _thin(node)
 
 func loaded() -> int:
     return chunks.values().filter(func(c: Chunk): return c.near != null).size()
@@ -101,7 +116,10 @@ func _process(delta: float) -> void:
     turn += 1
     if turn % 8 == 0:
         _flow(1. - pow(.9, 8.))
+    _thin(thins[turn % thins.size()])
     # One of these things a frame at most.
+    if growth.tend(player.global_position):
+        return
     if unpacking >= 0:
         if WorkerThreadPool.is_task_completed(unpacking):
             WorkerThreadPool.wait_for_task_completion(unpacking)
@@ -189,11 +207,27 @@ func _hang() -> void:
         whose.near = root
     else:
         whose.mid = root
+    growth.plant(root, root.get_meta("grows"), fine, whose.tile)
+    root.remove_meta("grows")
     _link(whose)
     root = null
     whose = null
 
+## How many of the far trees there are to draw: tools/pack.gd has put them in the order in which far_tree.gdshader drops them.
+func _thin(node: MultiMeshInstance3D) -> void:
+    if not node.is_visible_in_tree():
+        return
+    var box := node.custom_aabb
+    box.position += node.global_position
+    var p := player.global_position
+    var off := Vector2(maxf(maxf(box.position.x - p.x, p.x - box.end.x), 0.), maxf(maxf(box.position.z - p.z, p.z - box.end.z), 0.)).length()
+    var goes: PackedFloat32Array = node.get_meta("until")
+    var n := goes.bsearch(-smoothstep(240., 620., off))
+    if node.multimesh.visible_instance_count != n:
+        node.multimesh.visible_instance_count = n
+
 func _leave(node: Node3D) -> void:
+    growth.uproot(node)
     node.visible = false
     going.append(node)
 
@@ -208,7 +242,7 @@ func _clear() -> void:
 
 ## Is everything here that ought to be, and nothing on its way?
 func settled() -> bool:
-    if waiting or root or unpacking >= 0:
+    if waiting or root or unpacking >= 0 or not growth.settled():
         return false
     return chunks.values().all(func(c: Chunk) -> bool: return (c.near or _away(c) >= NEAR[0]) and (c.mid or _away(c) >= MID[0]))
 
@@ -220,6 +254,8 @@ func _join(c: Chunk, near: bool, scene: PackedScene) -> void:
         c.near = node
     else:
         c.mid = node
+    growth.plant(node, node.get_meta("grows"), near, c.tile)
+    node.remove_meta("grows")
     _link(c)
 
 ## While SpaceWarp is on, Godot 4.7 keeps two copies of every MultiMesh and draws a newly loaded one from the copy it has
@@ -247,31 +283,41 @@ func come_back() -> void:
         if is_instance_valid(nodes[i]) and nodes[i].has_node(ups[i]):
             nodes[i].visibility_parent = ups[i]
 
+## Four tiles are drawn as one where that will do.
+func _share(c: Chunk) -> void:
+    var four := chunks.values().filter(func(o: Chunk) -> bool: return o.block == c.block)
+    var whole := four.all(func(o: Chunk) -> bool: return o.mid == null)
+    if whole == c.block.visible and c.block.has_meta("told"):
+        return
+    c.block.set_meta("told", true)
+    c.block.visible = whole
+    for o: Chunk in four:
+        for node: Node3D in o.tile.get_children():
+            if node.name != &"Town":
+                node.visible = not whole and not (o.mid and node is MultiMeshInstance3D and growth.plots.has(o.mid) and not growth.plots[o.mid].fresh)
+
 ## Tell each version of a chunk when to give way, which depends on what is loaded.
 func _link(c: Chunk) -> void:
+    _share(c)
     if c.mid:
         for node: GeometryInstance3D in c.mid.get_children():
             var land := node.name == &"Land"
             var town := node.name.begins_with("Town")
-            node.visibility_range_begin = (LAND_MID if land else (TOWN_MID if town else TREES_MID)) if c.near else 0.
+            node.visibility_range_begin = (LAND_MID if land else TOWN_MID) if c.near else 0.
             node.visibility_range_begin_margin = 2.
             var up := c.tile.get_node_or_null("Land" if land else "Town") if land or town else null
             if up:
                 node.visibility_parent = node.get_path_to(up)
     for node: GeometryInstance3D in c.tile.get_children():
-        node.visibility_range_begin = (LAND_FAR if node.name == &"Land" else (TOWN_FAR if node.name == &"Town" else TREES_FAR)) if c.mid else 0.
+        if node is MultiMeshInstance3D:
+            continue
+        node.visibility_range_begin = (LAND_FAR if node.name == &"Land" else TOWN_FAR) if c.mid else 0.
         node.visibility_range_begin_margin = 2.
     if c.near:
         for node in c.near.get_children():
             if node is not GeometryInstance3D:
                 continue
-            var part := String(node.name)
-            var up: Node
-            if c.mid:
-                if part == "Land" or part.begins_with("Town"):
-                    up = c.mid.get_node_or_null(part)
-                elif part.begins_with("large_") and part.split("_")[-3] == "1":
-                    up = c.mid.get_node_or_null(part.substr(0, part.length() - 6))
+            var up := c.mid.get_node_or_null(NodePath(node.name)) if c.mid else null
             if up:
                 node.visibility_parent = node.get_path_to(up)
 

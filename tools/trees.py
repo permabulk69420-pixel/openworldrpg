@@ -12,6 +12,7 @@ from cards import ART, ROOT, SRC, pad, raster
 
 CARDS = json.load(open(f'{SRC}/trees_cards.json'))
 UP = np.array([0.0, 1.0, 0.0])
+HIGH = 10.0  # nobody ever comes nearer than this to what grows above it, so it has less detail
 LIMITS = {'fir': (7000, 1500, 350), 'pine': (6500, 1500, 350), 'sapling': (1400, 420, 120), 'snag': (2500, 700, 200)}
 
 
@@ -128,7 +129,7 @@ class Tree:
         return np.stack([u0 + (u1 - u0) * np.abs(1 - 2 * around), v1 + (v0 - v1) * np.clip(up, 0, 1)], -1)
 
     def mesh_wood(self, mesh, lod):
-        mat = 'needles' if lod == 2 else self.bark
+        mat = 'needles' if lod else self.bark  # pack.gd puts the bark patch in with the solid heart of the crown
         for t in self.tubes:
             rank, path, r = t['rank'], t['path'], t['r']
             if lod and rank > (2 - lod + 1 if self.keep_limbs else 2 - lod):
@@ -172,7 +173,7 @@ class Tree:
                 wind = t['wind'][0] + (t['wind'][1] - t['wind'][0]) * k
             colour = np.ones((n, sides + 1, 4))
             colour[..., 0], colour[..., 1], colour[..., 2] = np.maximum(ao, 0.35), wind, t['phase']
-            if lod == 2:
+            if lod:
                 uv = self.patch_uv(np.broadcast_to(a / (2 * np.pi), (n, sides + 1)),
                                    np.broadcast_to(y / self.H, (n, sides + 1)))
             mesh.add(mat, pos.reshape(-1, 3), ring.reshape(-1, 3), uv.reshape(-1, 2), colour.reshape(-1, 4),
@@ -183,7 +184,7 @@ class Tree:
                 p = np.concatenate([top, centre[None]])
                 tri = np.array([[i, sides + 1, i + 1] for i in range(sides)])
                 c = np.tile([0.6, self.sway(centre[1]), 0, 1], (len(p), 1))
-                cap = self.patch_uv(p[:, 0] % 1, p[:, 2] % 1) if lod == 2 else p[:, [0, 2]] / 0.8
+                cap = self.patch_uv(p[:, 0] % 1, p[:, 2] % 1) if lod else p[:, [0, 2]] / 0.8
                 mesh.add(mat, p, unit(p - (centre - UP * 0.5)), cap, c, tri)
 
     # ---- foliage ----
@@ -243,7 +244,10 @@ class Tree:
         self.mesh_wood(m, lod)
         if lod == 0:
             for c in self.cards:
-                self.mesh_card(m, c, *c['res'], 1.0)
+                if c['base'][1] < HIGH:
+                    self.mesh_card(m, c, *c['res'], 1.0)
+                elif c['prio'] < 2:
+                    self.mesh_card(m, c, 1, 2, 1.0)
             return m
         # fewer cards: keep the most important ones, spread evenly over the height
         pool = [c for c in self.cards if c['name'] != 'dead']

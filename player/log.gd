@@ -11,9 +11,10 @@ const MOVED := .6 # metres that end it
 const APART := 30. # and between two places
 const SETTLES := .6 # seconds after a change that do not count
 const COUNTS := 1.5 # and those that do
-const TESTS := ["as it is", "no trees", "no far trees", "no plants", "no rocks logs or stumps", "nothing past 80 m", "no buildings", "no people or animals", "land and sky only", "scripts and physics stopped", "no smoothing", "strongest foveation", "no SpaceWarp", "as it is again"]
+const TESTS := ["as it is", "no trees", "no far trees", "no plants", "no rocks logs or stumps", "nothing far off", "no people or animals", "land water and sky only", "most scripts and physics stopped", "half the smoothing", "no smoothing", "strongest foveation", "leaves without wind and torch", "leaves as whole cards", "no SpaceWarp", "as it is again"]
+const COUNTED := [Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME, Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME, Viewport.RENDER_INFO_OBJECTS_IN_FRAME]
 const PLANTS := ["fern", "grass", "turf", "clover", "meadow", "flowers", "wheat", "nettles", "reeds", "cabbage", "herbs", "bush_a"]
-const HEAD := ["what", "seconds", "test", "x", "z", "turned", "pitch", "fps", "ms", "worst_ms", "hz", "warp", "draws", "triangles", "objects", "scripts_ms", "physics_steps", "physics_ms_worst", "render_cpu_ms", "render_setup_ms", "render_gpu_ms", "chunks", "loading"]
+const HEAD := ["what", "seconds", "test", "x", "z", "turned", "pitch", "fps", "ms", "worst_ms", "hz", "warp", "draws", "triangles", "objects", "scripts_ms", "physics_steps", "physics_ms_worst", "render_cpu_ms", "render_setup_ms", "chunks", "loading"]
 
 @onready var world: Node3D = get_node("/root/Main/World")
 @onready var player: Node3D = get_node("/root/Main/Player")
@@ -42,6 +43,7 @@ var tested: Array[Vector3] = []
 var test := -1
 var test_for := 0.
 var hidden := {} # what has been left out -> its layers
+var painted := {} # materials of leaves -> their own shader
 var smooth := Viewport.MSAA_DISABLED
 var sharp := 0
 var stopped := false
@@ -58,8 +60,10 @@ func _ready() -> void:
     end.log_ = self
     end.process_priority = 10000
     add_child(end)
+    # Asking takes time as well, so only for what says something.
     for path: String in panel.paths:
-        counters.append(path)
+        if "/app/" in path or "/compositor/gpu" in path or path.ends_with("utilization_average") or path.ends_with("gpu_utilization") or "spacewarp" in path:
+            counters.append(path)
     var xr := _xr()
     RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
     _write("Open World RPG %s, %s, Android %s, %s" % [ProjectSettings.get_setting("application/config/version", "?"), OS.get_model_name(), OS.get_version(), RenderingServer.get_video_adapter_name()])
@@ -127,7 +131,7 @@ func _process(_delta: float) -> void:
     frames += 1
     took += ms
     worst = maxf(worst, ms)
-    if frames % 6 == 1:
+    if frames % 9 == 1:
         _ask()
     if not file and not failed and clock > LASTS:
         _open()
@@ -172,6 +176,8 @@ func _begin() -> void:
 
 func _ask() -> void:
     asked += 1
+    for kind: int in COUNTED:
+        sums[kind] = sums.get(kind, 0) + get_viewport().get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, kind) + get_viewport().get_render_info(Viewport.RENDER_INFO_TYPE_SHADOW, kind)
     if panel.meter:
         for path in counters:
             var said: Dictionary = panel.meter.query_performance_metrics_counter(path)
@@ -181,14 +187,14 @@ func _line(what: String, which: String) -> void:
     var view := get_viewport()
     var id := view.get_viewport_rid()
     var n := maxi(frames, 1)
-    var drawn := func(kind: int) -> int: return view.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, kind) + view.get_render_info(Viewport.RENDER_INFO_TYPE_SHADOW, kind)
+    var drawn := func(kind: int) -> int: return sums.get(kind, 0) / maxi(asked, 1)
     var xr := _xr()
     var p := player.global_position
     var row := [what, "%.1f" % clock, which, "%.0f" % p.x, "%.0f" % p.z, "%.0f" % rad_to_deg(head.global_rotation.y), "%.0f" % rad_to_deg(head.global_rotation.x),
         "%.1f" % (1000. * n / maxf(took, .001)), "%.1f" % (took / n), "%.0f" % worst, "%.0f" % (xr.display_refresh_rate if xr else 0.), int(panel._warping()),
         drawn.call(Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME), drawn.call(Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME), drawn.call(Viewport.RENDER_INFO_OBJECTS_IN_FRAME),
         "%.2f" % (scripts / n), "%.2f" % (float(steps) / n), "%.2f" % (Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.),
-        "%.2f" % RenderingServer.viewport_get_measured_render_time_cpu(id), "%.2f" % RenderingServer.get_frame_setup_time_cpu(), "%.2f" % RenderingServer.viewport_get_measured_render_time_gpu(id),
+        "%.2f" % RenderingServer.viewport_get_measured_render_time_cpu(id), "%.2f" % RenderingServer.get_frame_setup_time_cpu(),
         world.loaded(), int(not world.settled())]
     for path in counters:
         row.append("%.2f" % (sums.get(path, 0.) / maxi(asked, 1)))
@@ -203,12 +209,20 @@ func _line(what: String, which: String) -> void:
 func _do(what: String) -> void:
     var xr := _xr()
     match what:
-        "scripts and physics stopped":
+        "most scripts and physics stopped":
             stopped = true
             get_tree().paused = true
-        "no smoothing":
+        "half the smoothing", "no smoothing":
             smooth = get_viewport().msaa_3d
-            get_viewport().msaa_3d = Viewport.MSAA_DISABLED
+            get_viewport().msaa_3d = Viewport.MSAA_2X if what.begins_with("half") else Viewport.MSAA_DISABLED
+        "leaves without wind and torch", "leaves as whole cards":
+            for g: MultiMeshInstance3D in world.growth.all:
+                for i in g.multimesh.mesh.get_surface_count():
+                    var m := g.multimesh.mesh.surface_get_material(i) as ShaderMaterial
+                    if m and not painted.has(m) and m.shader.resource_path.get_file().begins_with("leaf"):
+                        painted[m] = m.shader
+            for m: ShaderMaterial in painted:
+                m.shader = load("res://world/shaders/leaf_far.gdshader" if what.ends_with("torch") else "res://world/shaders/leaf_solid.gdshader")
         "strongest foveation":
             if xr:
                 sharp = xr.foveation_level
@@ -224,12 +238,16 @@ func _undo() -> void:
     if test < 0 or test >= TESTS.size():
         return
     match TESTS[test]:
-        "scripts and physics stopped":
+        "most scripts and physics stopped":
             if stopped and not book.opened:
                 get_tree().paused = false
             stopped = false
-        "no smoothing":
+        "half the smoothing", "no smoothing":
             get_viewport().msaa_3d = smooth
+        "leaves without wind and torch", "leaves as whole cards":
+            for m: ShaderMaterial in painted:
+                m.shader = painted[m]
+            painted.clear()
         "strongest foveation":
             if _xr():
                 _xr().foveation_level = sharp
@@ -261,8 +279,10 @@ func _hide(what: String) -> void:
     for g: GeometryInstance3D in get_node("/root/Main").find_children("*", "GeometryInstance3D", true, false):
         if player.is_ancestor_of(g) or not g.layers:
             continue
-        var close := near.has(g.get_parent())
-        var land: bool = close or mid.has(g.get_parent()) or world.far.is_ancestor_of(g)
+        var grown: bool = g.get_parent() == world.growth
+        var file: String = g.multimesh.mesh.resource_path.get_file() if grown else ""
+        var close: bool = near.has(g.get_parent()) or file.ends_with("LOD0.res") or file.ends_with("LOD1.res")
+        var land: bool = close or grown or mid.has(g.get_parent()) or world.far.is_ancestor_of(g)
         var kind := _kind(g) if land else "moving"
         var out := false
         match what:
@@ -274,13 +294,11 @@ func _hide(what: String) -> void:
                 out = kind == "plants"
             "no rocks logs or stumps":
                 out = kind == "rocks"
-            "no buildings":
-                out = kind == "town"
-            "nothing past 80 m":
+            "nothing far off":
                 out = land and not close
             "no people or animals":
                 out = kind == "moving"
-            "land and sky only":
+            "land water and sky only":
                 out = kind != "land"
         if out:
             hidden[g] = g.layers
@@ -293,8 +311,8 @@ func _kind(g: GeometryInstance3D) -> String:
         for i in mesh.get_surface_count():
             paints.append(mesh.surface_get_material(i))
     var by := paints.filter(func(m: Material) -> bool: return m is ShaderMaterial and m.shader != null).map(func(m: ShaderMaterial) -> String: return m.shader.resource_path.get_file().get_basename())
-    if "leaf" in by:
-        return "plants" if PLANTS.any(func(p: String) -> bool: return p in String(g.name)) else "trees"
+    if by.any(func(n: String) -> bool: return n.begins_with("leaf")):
+        return "plants" if PLANTS.any(func(p: String) -> bool: return String(g.name).begins_with(p)) else "trees"
     for name_: String in by:
         if name_ == "far_tree":
             return "far trees"
