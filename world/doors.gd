@@ -7,6 +7,8 @@ const NEAR := .15 # how near a hand has to be
 const FETCH := 14. # a room is loaded within this distance
 const DROP := 45. # and forgotten beyond this one
 const DARK := .22
+const LEAST := .9 # seconds it stays dark on the other side,
+const LONGEST := 4. # and how long at most, if it is slow to come to rest
 const BIG := .075 # the ring, to the middle of its bar
 const THIN := .011
 const AWAY := Vector3(0, -400, 0) # where rooms are put, far below the valley
@@ -183,6 +185,16 @@ func fade(to: float) -> void:
         (dark.material_override as ShaderMaterial).set_shader_parameter("much", shade)
         await get_tree().process_frame
 
+## Stay in the dark until the place has come to rest. The first frames that show something new are slow ones.
+func settle() -> void:
+    var t := 0.
+    var calm := 0
+    while t < LONGEST and (t < LEAST or calm < 8 or not room and not world.settled()):
+        await get_tree().process_frame
+        var took := get_process_delta_time()
+        t += minf(took, .1)
+        calm = calm + 1 if took < .034 else 0
+
 func _go() -> void:
     busy = true
     var through := door
@@ -194,9 +206,7 @@ func _go() -> void:
         _come_out()
     else:
         await _go_in(through)
-    # Two frames in the dark, so that nothing is seen arriving.
-    await get_tree().process_frame
-    await get_tree().process_frame
+    await settle()
     await fade(0.)
     busy = false
 

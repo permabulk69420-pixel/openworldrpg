@@ -43,7 +43,8 @@ func _begin() -> void:
     doors._stand(room.to_global(BED), room.global_basis * Vector3(-1., 0., -.33).normalized())
     var origin: Node3D = head.get_parent()
     origin.position.y = -SITS
-    await get_tree().create_timer(1.6).timeout
+    await doors.settle()
+    await get_tree().create_timer(1.2).timeout
     # They open a little, fall shut, and open again.
     await _to(.55, .9)
     await _to(1., .35)

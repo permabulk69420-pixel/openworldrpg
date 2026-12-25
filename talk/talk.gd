@@ -407,6 +407,7 @@ func _sleep() -> void:
     await doors.fade(1.)
     day.skip_to(Folk.WAKES)
     await get_tree().create_timer(1.4).timeout
+    await doors.settle()
     await doors.fade(0.)
     doors.busy = false
     asleep = false

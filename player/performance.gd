@@ -1,15 +1,22 @@
 extends MeshInstance3D
 ## A single stereo-safe panel, redrawn twice a second only while visible.
-## The timestamp interval measures delivered app frames, not GPU duration.
+## FPS counts delivered app frames. SLOWEST is the longest there has been between two of them since the last look. GPU and
+## CPU are what the headset says a frame took, out of what there is for one.
 
-const SIZE := Vector2i(1296, 150)
+const SIZE := Vector2i(1296, 292)
+# What stands in each row, and how wide.
+const ROWS := [["FPS", 200., "SLOWEST MS", 256., "GPU MS", 420., "CPU MS", 420.], ["TRIANGLES", 340., "DRAW CALLS", 256., "CHUNKS", 220., "SPACEWARP", 260., "SCREEN HZ", 220.]]
 const PERIOD_USEC := 500000
 @onready var world: Node = get_node("/root/Main/World")
 var display: SubViewport
 var canvas: Control
 var start_usec: int
+var last_usec: int
 var start_frames: int
 var values: Array[String] = []
+var slowest := 0.
+var meter: Object # the headset's own numbers
+var paths := []
 
 func _ready() -> void:
     hide()
@@ -57,10 +64,13 @@ func toggle() -> void:
         hide()
         set_process(false)
         display.render_target_update_mode = SubViewport.UPDATE_DISABLED
+        _measure(false)
         return
     if not display:
         _build_panel()
+    _measure(true)
     start_usec = Time.get_ticks_usec()
+    last_usec = start_usec
     start_frames = Engine.get_frames_drawn()
     _sample(Engine.get_frames_per_second())
     show()
@@ -68,6 +78,8 @@ func toggle() -> void:
 
 func _process(_delta: float) -> void:
     var now := Time.get_ticks_usec()
+    slowest = maxf(slowest, (now - last_usec) / 1000.)
+    last_usec = now
     var elapsed := now - start_usec
     if elapsed < PERIOD_USEC:
         return
@@ -88,9 +100,40 @@ func _sample(fps: float) -> void:
     var count := str(tris)
     for pos in range(count.length()-3, 0, -3):
         count = count.insert(pos, ",")
-    values = ["%.1f" % fps, "%.1f" % (1000. / fps) if fps > 0. else "–", count, str(calls), str(world.loaded()), "ON" if _warping() else "OFF"]
+    var xr := XRServer.find_interface("OpenXR") as OpenXRInterface
+    var hz: float = xr.display_refresh_rate if xr and xr.is_initialized() else 0.
+    var warp := _warping()
+    var room := 1000. / (hz / 2. if warp else hz) if hz > 0. else 0.
+    var gpu := _told("app/gpu_frametime")
+    var cpu := _told("app/cpu_frametime")
+    values = ["%.1f" % fps, "%.0f" % slowest, _of(gpu, room), _of(cpu, room), count, str(calls),
+        str(world.loaded()), "ON" if warp else "OFF", "%.0f" % hz if hz > 0. else "–"]
+    slowest = 0.
     canvas.queue_redraw()
     display.render_target_update_mode = SubViewport.UPDATE_ONCE
+
+## Milliseconds out of those there are.
+func _of(took: float, room: float) -> String:
+    if took < 0.:
+        return "–"
+    return "%.1f / %.1f" % [took, room] if room > 0. else "%.1f" % took
+
+## What the headset itself has measured, or less than nothing if it does not say.
+func _told(what: String) -> float:
+    if not meter:
+        return -1.
+    for path: String in paths:
+        if path.ends_with(what):
+            var said: Dictionary = meter.query_performance_metrics_counter(path)
+            return said.get("float_value", said.get("uint_value", -1.))
+    return -1.
+
+func _measure(on: bool) -> void:
+    if not meter and Engine.has_singleton(&"OpenXRVendorPerformanceMetrics"):
+        meter = Engine.get_singleton(&"OpenXRVendorPerformanceMetrics")
+    if meter:
+        meter.capture_performance_metrics = on
+        paths = meter.get_performance_metrics_counter_paths()
 
 ## With SpaceWarp the game draws every other frame and the headset makes the ones between, so half the usual rate is right.
 func _warping() -> bool:
@@ -104,13 +147,16 @@ func _draw_readout() -> void:
     plate.set_border_width_all(2)
     plate.set_corner_radius_all(16)
     canvas.draw_style_box(plate, Rect2(Vector2.ZERO, Vector2(SIZE)))
-    var labels := ["FPS", "MS / FRAME", "TRIANGLES", "DRAW CALLS", "CHUNKS", "SPACEWARP"]
-    var bounds := [0, 174, 392, 674, 896, 1096, SIZE.x]
     var font := ThemeDB.fallback_font
-    for i in labels.size():
-        var x: int = bounds[i]
-        var w: int = bounds[i + 1] - x
-        if i:
-            canvas.draw_line(Vector2(x,30), Vector2(x,120), Color("47443b"), 2.)
-        canvas.draw_string(font, Vector2(x,49),labels[i],HORIZONTAL_ALIGNMENT_CENTER,w,26,Color("dfbd80"))
-        canvas.draw_string(font, Vector2(x,112),values[i],HORIZONTAL_ALIGNMENT_CENTER,w,46,Color("f9f6e9"))
+    var at := 0
+    for row: Array in ROWS:
+        var y := ROWS.find(row) * 142.
+        var x := 0.
+        for i in range(0, row.size(), 2):
+            var w: float = row[i + 1]
+            if i:
+                canvas.draw_line(Vector2(x, y + 30), Vector2(x, y + 120), Color("47443b"), 2.)
+            canvas.draw_string(font, Vector2(x, y + 49), row[i], HORIZONTAL_ALIGNMENT_CENTER, w, 26, Color("dfbd80"))
+            canvas.draw_string(font, Vector2(x, y + 112), values[at], HORIZONTAL_ALIGNMENT_CENTER, w, 46, Color("f9f6e9"))
+            x += w
+            at += 1

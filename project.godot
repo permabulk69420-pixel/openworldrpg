@@ -14,7 +14,7 @@ window/size/viewport_height=800
 window/handheld/orientation=0
 
 [physics]
-common/physics_ticks_per_second=72
+common/physics_ticks_per_second=90
 
 [rendering]
 renderer/rendering_method="gl_compatibility"
@@ -30,6 +30,9 @@ openxr/reference_space=2
 openxr/foveation_level=2
 openxr/foveation_eye_tracked=false
 openxr/extensions/meta/application_space_warp=true
+openxr/extensions/meta/dynamic_resolution=false
+openxr/extensions/vendor_performance_metrics=true
+openxr/extensions/vendor_performance_metrics/capture_on_startup=false
 shaders/enabled=true
 
 [shader_globals]

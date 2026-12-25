@@ -120,7 +120,7 @@ current = true
 [node name="Performance" type="MeshInstance3D" parent="Player/Origin/Head"]
 process_mode = 3
 visible = false
-position = Vector3(-0.39, 0.335, -1.2)
+position = Vector3(-0.39, 0.29, -1.2)
 script = ExtResource("4")
 
 [node name="Left" type="XRController3D" parent="Player/Origin"]

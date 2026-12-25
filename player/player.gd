@@ -6,6 +6,7 @@ const SPEED := 1.94
 const SPRINT := 3.
 const SPRINT_GRACE := .4
 const TURN := 1.76
+const RATES := [90., 72.] # of the screen, the best first. With SpaceWarp the game draws every other picture
 const DEADZONE := .16
 
 @onready var origin: XROrigin3D = $Origin
@@ -24,6 +25,7 @@ func _ready() -> void:
         get_viewport().use_xr = true
         DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
         xr.session_focussed.connect(_focussed.bind(xr))
+        xr.refresh_rate_changed.connect(_beat)
         left.button_pressed.connect(_left_pressed)
     else:
         head.position.y = 1.64
@@ -31,13 +33,20 @@ func _ready() -> void:
             Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 func _focussed(xr: OpenXRInterface) -> void:
-    # Ask for full clocks, so that the picture is not made smaller to keep up.
     xr.set_cpu_level(OpenXRInterface.PERF_SETTINGS_LEVEL_SUSTAINED_HIGH)
     xr.set_gpu_level(OpenXRInterface.PERF_SETTINGS_LEVEL_SUSTAINED_HIGH)
-    for hz in xr.get_available_display_refresh_rates():
-        if is_equal_approx(hz, 72.):
-            xr.display_refresh_rate = hz
-            break
+    var has := xr.get_available_display_refresh_rates()
+    for want: float in RATES:
+        for hz: float in has:
+            if is_equal_approx(hz, want):
+                xr.display_refresh_rate = hz
+                _beat(hz)
+                return
+
+## As many steps in every picture as in the last, or walking is uneven. The headset goes slower by itself when it is hot.
+func _beat(hz: float) -> void:
+    if hz > 1.:
+        Engine.physics_ticks_per_second = roundi(hz)
 
 func _left_pressed(button: StringName) -> void:
     if button == &"primary_click":

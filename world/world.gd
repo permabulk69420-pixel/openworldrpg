@@ -1,7 +1,8 @@
 extends Node3D
 ## Keeps the world loaded round the player. Every chunk has three versions: `near` with all its
 ## detail and collision, `mid` with plain land and simple models, and a tile of `far`, which is
-## always there. Files load on another thread and at most one joins the world each frame.
+## always there. Files load and are unpacked on other threads, one at a time, and join the world a few pieces a frame, so
+## that no frame has to wait for them. They leave it in the same way.
 
 const NEAR := [124., 146.] # load within the first distance, drop beyond the second
 const MID := [236., 262.]
@@ -12,6 +13,7 @@ const LAND_MID := 92.
 const LAND_FAR := 215.
 const TOWN_MID := 58.
 const TOWN_FAR := 172.
+const SPARE := 1100 # microseconds of a frame that may go to putting pieces in or taking them out
 
 @export var player: Node3D
 
@@ -25,6 +27,12 @@ var chunks: Dictionary[Vector2i, Chunk] = {}
 var far: Node3D
 var size := 64.
 var waiting := {} # path -> [chunk, is it near]
+var unpacking := -1 # the task that does it
+var root: Node3D # what came out,
+var pieces: Array[Node] = [] # what is still to be hung on it, last first
+var whose: Chunk # and what it is
+var fine := false
+var going: Array[Node3D] = [] # those on their way out
 var here := Vector3(1., 1., 0.)
 var stream: PackedVector3Array
 var shore: PackedVector3Array # of the lake
@@ -87,7 +95,20 @@ func _by_distance() -> Array:
 func _process(delta: float) -> void:
     _shade(delta)
     _flow()
-    # One finished chunk a frame at most.
+    # One of these things a frame at most.
+    if unpacking >= 0:
+        if WorkerThreadPool.is_task_completed(unpacking):
+            WorkerThreadPool.wait_for_task_completion(unpacking)
+            unpacking = -1
+            root.visible = false
+            add_child(root)
+        return
+    if root:
+        _hang()
+        return
+    if going:
+        _clear()
+        return
     for path: String in waiting:
         var state := ResourceLoader.load_threaded_get_status(path)
         if state == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
@@ -96,23 +117,25 @@ func _process(delta: float) -> void:
         var near: bool = waiting[path][1]
         waiting.erase(path)
         if state == ResourceLoader.THREAD_LOAD_LOADED:
-            var scene := ResourceLoader.load_threaded_get(path)
+            var scene: PackedScene = ResourceLoader.load_threaded_get(path)
             if _away(c) < (NEAR if near else MID)[1]:
-                _join(c, near, scene)
+                whose = c
+                fine = near
+                unpacking = WorkerThreadPool.add_task(_unpack.bind(scene))
         return
     for c: Chunk in chunks.values():
         var away := _away(c)
         if c.near and away > NEAR[1]:
-            c.near.queue_free()
+            _leave(c.near)
             c.near = null
             _link(c)
             return
         if c.mid and away > MID[1]:
-            c.mid.queue_free()
+            _leave(c.mid)
             c.mid = null
             _link(c)
             return
-    if waiting.size() < 2:
+    if waiting.is_empty():
         var best: Chunk
         var near := false
         var least := INF
@@ -131,6 +154,55 @@ func _process(delta: float) -> void:
             waiting[path] = [best, near]
             ResourceLoader.load_threaded_request(path)
 
+## On another thread: make the nodes and take them apart again. In the order they were packed, for some look for others.
+func _unpack(scene: PackedScene) -> void:
+    var made: Node3D = scene.instantiate()
+    var all := made.get_children()
+    for node in all:
+        node.owner = null
+        made.remove_child(node)
+    all.reverse()
+    pieces.assign(all)
+    root = made
+
+func _hang() -> void:
+    var from := Time.get_ticks_usec()
+    while pieces and Time.get_ticks_usec() - from < SPARE:
+        var node: Node = pieces.pop_back()
+        _wake_one(node)
+        root.add_child(node)
+        if node is PhysicsBody3D or node is MeshInstance3D:
+            return # big enough to have a frame to itself
+    if pieces:
+        return
+    root.visible = true
+    if fine:
+        whose.near = root
+    else:
+        whose.mid = root
+    _link(whose)
+    root = null
+    whose = null
+
+func _leave(node: Node3D) -> void:
+    node.visible = false
+    going.append(node)
+
+func _clear() -> void:
+    var from := Time.get_ticks_usec()
+    var node: Node3D = going.back()
+    while node.get_child_count() and Time.get_ticks_usec() - from < SPARE:
+        node.get_child(-1).free()
+    if not node.get_child_count():
+        node.queue_free()
+        going.pop_back()
+
+## Is everything here that ought to be, and nothing on its way?
+func settled() -> bool:
+    if waiting or root or unpacking >= 0:
+        return false
+    return chunks.values().all(func(c: Chunk) -> bool: return (c.near or _away(c) >= NEAR[0]) and (c.mid or _away(c) >= MID[0]))
+
 func _join(c: Chunk, near: bool, scene: PackedScene) -> void:
     var node: Node3D = scene.instantiate()
     _wake(node)
@@ -145,9 +217,12 @@ func _join(c: Chunk, near: bool, scene: PackedScene) -> void:
 ## not filled. Writing any one instance makes it fill both. Without this the trees and grass of new chunks do not show.
 func _wake(scene: Node) -> void:
     for node: MultiMeshInstance3D in scene.find_children("*", "MultiMeshInstance3D", true, false):
-        var many := node.multimesh
-        if many and many.instance_count > 0 and many.use_custom_data:
-            many.set_instance_custom_data(0, many.get_instance_custom_data(0))
+        _wake_one(node)
+
+func _wake_one(node: Node) -> void:
+    var many: MultiMesh = node.multimesh if node is MultiMeshInstance3D else null
+    if many and many.instance_count > 0 and many.use_custom_data:
+        many.set_instance_custom_data(0, many.get_instance_custom_data(0))
 
 ## Show the world again after it was hidden. The engine then forgets which pieces wait for which, and leaves holes in the
 ## ground where one of them should have given way: they have to be told once more, when all of them are there.
