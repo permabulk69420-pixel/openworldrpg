@@ -62,3 +62,9 @@ The book's pages: "50 RPG sound effects" by Kenney, CC0. https://opengameart.org
 The stag: SikaStag, made with Astra for this game. tools/stag.py adds the lighter bodies and the grazing.
 
 The book's letters, all under the SIL Open Font License 1.1 (book/fonts/OFL.txt): Almendra by Ana Sanfelippo, UnifrakturCook by j. 'mach' wust and Peter Wiegel, Uncial Antiqua by Astigmatic.
+
+Footsteps, all CC0: "Fantozzi's footsteps (grass/sand & stone)", "42 snow and gravel footsteps" by Corsica_S, "Different steps on wood, stone, leaves, gravel and mud". https://opengameart.org
+
+Music, from Pixabay under its Content License:
+"Eldenwood" by medieval_horizons
+"The Piper" by Kaazoom

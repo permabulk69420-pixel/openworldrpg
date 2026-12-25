@@ -23,6 +23,8 @@
 [ext_resource type="AudioStream" path="res://world/sound/night.ogg" id="19"]
 [ext_resource type="Script" path="res://talk/talk.gd" id="20"]
 [ext_resource type="Script" path="res://brew/brew.gd" id="21"]
+[ext_resource type="Script" path="res://player/steps/steps.gd" id="22"]
+[ext_resource type="Script" path="res://music/music.gd" id="23"]
 
 [sub_resource type="ShaderMaterial" id="SkyPaint"]
 shader = ExtResource("5")
@@ -202,3 +204,13 @@ carry = NodePath("../Carry")
 hands = NodePath("../Player/Origin/Hands")
 head = NodePath("../Player/Origin/Head")
 combat = NodePath("../Combat")
+
+[node name="Steps" type="Node3D" parent="." node_paths=PackedStringArray("world", "doors", "player")]
+script = ExtResource("22")
+world = NodePath("../World")
+doors = NodePath("../Doors")
+player = NodePath("../Player")
+
+[node name="Music" type="AudioStreamPlayer" parent="."]
+process_mode = 3
+script = ExtResource("23")
