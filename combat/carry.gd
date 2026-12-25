@@ -85,14 +85,14 @@ func at_side(side: int) -> Transform3D:
     var y := t.basis * Vector3(.10 * out, -.80, .55).normalized()
     var x := t.basis * Vector3(0, .55, .80)
     x = (x - y * x.dot(y)).normalized()
-    return Transform3D(Basis(x, y, x.cross(y)), _hip_spot(side) + t.basis * Vector3(.02 * out, .10, -.13))
+    return Transform3D(Basis(x, y, x.cross(y)), _hip_spot(side) + t.basis * Vector3(.05 * out, .10, -.08))
 
 ## Across the back, for the bow, with its string away from the body.
 func on_back() -> Transform3D:
     var t := trunk()
-    return t * Transform3D(Basis(Vector3.BACK, .55), Vector3(0, -.32, .20))
+    return t * Transform3D(Basis(Vector3.BACK, .55), Vector3(0, -.32, .30))
 
 ## Its mouth is behind the shoulder of the hand that draws: `side` is 1 for the right and -1 for the left.
 func quiver(side: float) -> Transform3D:
     var t := trunk()
-    return t * Transform3D(Basis(Vector3.BACK, -.32 * side) * Basis(Vector3.RIGHT, .10), Vector3(.13 * side, -.10, .17))
+    return t * Transform3D(Basis(Vector3.BACK, -.32 * side) * Basis(Vector3.RIGHT, .10), Vector3(.13 * side, -.10, .27))

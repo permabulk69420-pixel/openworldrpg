@@ -26,6 +26,7 @@
 [ext_resource type="Script" path="res://player/steps/steps.gd" id="22"]
 [ext_resource type="Script" path="res://music/music.gd" id="23"]
 [ext_resource type="Script" path="res://talk/opening.gd" id="24"]
+[ext_resource type="Script" path="res://player/body.gd" id="25"]
 
 [sub_resource type="ShaderMaterial" id="SkyPaint"]
 shader = ExtResource("5")
@@ -124,6 +125,14 @@ pose = &"grip"
 [node name="Hands" type="Node3D" parent="Player/Origin"]
 process_mode = 3
 script = ExtResource("3")
+
+[node name="Body" type="Node3D" parent="Player" node_paths=PackedStringArray("hands", "carry", "player", "head")]
+process_mode = 3
+script = ExtResource("25")
+hands = NodePath("../Origin/Hands")
+carry = NodePath("../../Carry")
+player = NodePath("..")
+head = NodePath("../Origin/Head")
 
 [node name="Carry" type="Node3D" parent="." node_paths=PackedStringArray("hands", "head")]
 process_mode = 3

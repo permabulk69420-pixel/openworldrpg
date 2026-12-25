@@ -247,7 +247,7 @@ func _place() -> void:
     var turn := Basis(x, y, -way)
     for g in glints:
         (g.material_override as ShaderMaterial).set_shader_parameter("book_turn", turn)
-    for h: Node3D in hands.hands:
+    for h: Node3D in hands.hands + [player.get_node("Body")]:
         h.paint.set_shader_parameter("book_turn", turn)
     for layer in layers:
         layer.quad_size = PAGE * BIG * room
@@ -294,7 +294,7 @@ func _move() -> void:
     for side in layers.size():
         layers[side].global_transform = sheets[side].global_transform.orthonormalized()
     RenderingServer.global_shader_parameter_set(&"dim", lerpf(1., DARK, smoothstep(0., .7, much)))
-    for h: Node3D in hands.hands:
+    for h: Node3D in hands.hands + [player.get_node("Body")]:
         h.paint.set_shader_parameter("by_lamp", e)
     for g in glints:
         (g.material_override as ShaderMaterial).set_shader_parameter("much", smoothstep(.85, 1., much))

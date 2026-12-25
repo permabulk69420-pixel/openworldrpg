@@ -18,6 +18,7 @@ import people_cast
 import people_folk
 import people_herbs
 import people_sit
+import people_you
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "people")
@@ -67,7 +68,9 @@ def finish(p, quick=False):
         mats.append(m)
     lod0 = assemble(p, name + "_LOD0", p.parts, mats, arm)
     ntri = sum(len(f.vertices) - 2 for f in lod0.data.polygons)
-    if cards:                                  # far off, the painted shells under the cards are enough
+    if getattr(p, "lod1", 2600) == 0:          # never seen from afar
+        lod1 = lod0
+    elif cards:                                # far off, the painted shells under the cards are enough
         solid = assemble(p, name + "_solid", [x for x in p.parts if not getattr(x, "cards", False)], mats, arm)
         lod1 = lod_down(solid, name + "_LOD1", p, mats, arm, getattr(p, "lod1", 2600))
         bpy.data.objects.remove(solid)
@@ -186,7 +189,7 @@ if __name__ == "__main__":
         bpy.ops.wm.read_factory_settings(use_empty=True)
         t = time.time()
         base = MH.Base()
-        module = next(m for m in (people_folk, people_herbs, people_sit, people_cast) if hasattr(m, who))
+        module = next(m for m in (people_folk, people_herbs, people_sit, people_you, people_cast) if hasattr(m, who))
         person = getattr(module, who)(base)
         print("built", who, round(time.time() - t, 1), {x.name: len(G.tris_of(x.F)) for x in person.parts})
         finish(person, quick)
