@@ -29,6 +29,7 @@
 [ext_resource type="Script" path="res://player/body.gd" id="25"]
 [ext_resource type="AudioStream" path="res://world/sound/lap.ogg" id="26"]
 [ext_resource type="Script" path="res://animals/dress.gd" id="27"]
+[ext_resource type="Script" path="res://animals/horses.gd" id="28"]
 
 [sub_resource type="ShaderMaterial" id="SkyPaint"]
 shader = ExtResource("5")
@@ -192,6 +193,11 @@ world = NodePath("..")
 head = NodePath("../../Player/Origin/Head")
 day = NodePath("../../Day")
 combat = NodePath("../../Combat")
+
+[node name="Horses" type="Node3D" parent="World" node_paths=PackedStringArray("world", "head")]
+script = ExtResource("28")
+world = NodePath("..")
+head = NodePath("../../Player/Origin/Head")
 
 [node name="Dress" type="Node3D" parent="." node_paths=PackedStringArray("wild", "things", "carry", "combat")]
 script = ExtResource("27")
