@@ -29,6 +29,7 @@ var warned := 0. # seconds since they first said something
 var calm := 0.
 var laid := false
 var clock := 0.
+var dark := 0. # 1 at night
 var fire: Node3D
 var blood: Node3D:
     get: return wild.blood
@@ -68,6 +69,12 @@ func _ready() -> void:
         b.swung.connect(func() -> void: noise.play("swish", b.sword.point(.6), .9, 1.05))
         men.append(b)
 
+## Which way their fire is from somebody, as long as it is bright there.
+func glow_on(p: Vector3) -> Vector3:
+    var to := fire.global_position + Vector3.UP * .35 - p
+    var off := to.length()
+    return to / maxf(off, .1) * lerpf(.12, 2.5, dark) / (1. + pow(off / 2.4, 2.)) if off < 14. else Vector3.ZERO
+
 func spot(p: Vector2) -> Vector3:
     return global_position + Vector3(p.x, 0, p.y)
 
@@ -76,6 +83,7 @@ func living() -> Array:
 
 func _process(delta: float) -> void:
     clock += delta
+    dark = smoothstep(19., 21., world.hour) if world.hour > 12. else 1. - smoothstep(4.8, 6.6, world.hour)
     if men.is_empty():
         return
     var far := head.global_position.distance_to(global_position)

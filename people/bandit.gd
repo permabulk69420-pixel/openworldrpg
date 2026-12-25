@@ -123,6 +123,9 @@ func act(delta: float) -> void:
     var light: Vector3 = world.light_at(global_position + Vector3.UP)
     for m in irons:
         m.set_shader_parameter("shade", light if light.y > 0. else Vector3(1., 1., 0.))
+    var glow: Vector3 = camp.glow_on(global_position + Vector3.UP * .9)
+    for m in paints:
+        m.set_shader_parameter("fire", glow)
     var to := player.global_position - global_position
     to.y = 0.
     var far := to.length()
