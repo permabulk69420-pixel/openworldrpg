@@ -21,6 +21,7 @@ const LINE := 74.
 @export var book: Node3D
 @export var day: Node3D
 @export var brew: Node3D
+@export var life: Node3D
 
 var who: Node3D # somebody of the town, or a guest in a room
 var folk: Dictionary
@@ -395,7 +396,7 @@ func _trade() -> void:
 
 func _sleep() -> void:
     if book.coins < _cost():
-        _say("You're short, and I don't do beds on trust.")
+        _say("You don't have enough for a bed. Come back when you do.")
         return
     if _cost():
         book.coins -= _cost()
@@ -406,6 +407,7 @@ func _sleep() -> void:
     had = true
     await doors.fade(1.)
     day.skip_to(Folk.WAKES)
+    life.wounds = 0.
     await get_tree().create_timer(1.4).timeout
     await doors.settle()
     await doors.fade(0.)

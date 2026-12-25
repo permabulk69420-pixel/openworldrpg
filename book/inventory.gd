@@ -147,6 +147,10 @@ func _write_left(c: Control) -> void:
             var m := r.get_center()
             var on: bool = sheet + way >= 0 and sheet + way < sheets()
             c.draw_colored_polygon(PackedVector2Array([m + Vector2(20. * way, 0), m + Vector2(-14. * way, -20.), m + Vector2(-14. * way, 20.)]), Color(Pen.RED if over is Vector2i and over.x == way else Pen.INK, 1. if on else .25))
+    # How one feels, when it is not well.
+    var life: Node = book.get_tree().get_first_node_in_group(&"life")
+    if life and life.feels():
+        Pen.write(c, Vector2(112., 1524.), life.feels(), "ital", 49, Pen.RED)
     # The purse.
     Pen.drawing(c, "coin", Vector2(1042., 1508.), 62.)
     Pen.write(c, Vector2(1080., 1524.), str(book.coins), "bold", 49)

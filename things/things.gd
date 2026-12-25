@@ -1,19 +1,23 @@
 extends Node3D
 ## What you carry and what you have put down. Things come out of the book into a hand. Let go of one and it falls, and it
 ## lies there until it is picked up again. Let go while the book is open, or behind a shoulder, and it goes back in.
-## Some of what grows about can be picked: close a hand on it.
+## Some of what grows about can be picked: close a hand on it. What can be eaten or drunk goes up to the mouth, and salve is
+## rubbed into the other arm.
 
 const List := preload("list.gd")
 const Loose := preload("res://combat/loose.gd")
 const Torch := preload("torch.gd")
 const REACH := .17
 const PICKS := .32 # how near the hand has to be to a plant
+const MOUTH := Vector3(0, -.085, -.075) # from between the eyes
+const CHEWS := .75 # seconds before the next bite
 
 @export var world: Node3D
 @export var hands: Node3D
 @export var head: Node3D
 @export var carry: Node3D
 @export var combat: Node3D
+@export var body: Node3D
 
 class Thing:
     var kind: StringName
@@ -22,14 +26,20 @@ class Thing:
     var hand := -1 # the one that has it
     var body: Loose # or how it falls
     var speed := Vector3.ZERO
+    var bites := PackedVector4Array()
+    var used := 0. # how much of it has been drunk or rubbed in
+    var chew := 0.
+    var last := Vector3.ZERO # where the salve was on the arm
 
 var bag := {} # how many of each
 var out: Array[Thing] = []
 var still := false # the book is open
 var near: Array[bool] = [false, false]
 var paint: ShaderMaterial
+var begun := {} # what has gone back in with bites out of it
 var grown := {} # what stands in the squares of plants that a hand has been in
 signal changed
+signal eaten(much: float) # what it does for wounds
 
 func _ready() -> void:
     process_priority = 11
@@ -63,6 +73,9 @@ func _bring(kind: StringName, i: int) -> void:
     add_child(t.node)
     if kind == &"torch":
         t.node.add_child(Torch.new())
+    if begun.get(kind):
+        t.bites = begun[kind].pop_back()
+        _show_bites(t)
     out.append(t)
     _hold(t, i)
 
@@ -152,6 +165,97 @@ func turn_into(t: Thing, kind: StringName) -> void:
     t.node.global_transform = was.global_transform
     was.queue_free()
 
+# ------------------------------------------------------------------ eating and drinking
+
+## How far a point is from the outside of a thing, by the boxes it falls with.
+func _off(t: Thing, p: Vector3) -> float:
+    var own := t.node.global_transform.affine_inverse() * p
+    var least := INF
+    for s: Array in List.KINDS[t.kind].solid:
+        least = minf(least, own.distance_to(s[1]) - s[0] if s[0] is float else ((own - s[1]).abs() - s[0] / 2.).max(Vector3.ZERO).length())
+    return least
+
+func _use(t: Thing, delta: float) -> void:
+    var k: Dictionary = List.KINDS[t.kind]
+    var mouth := head.global_transform * MOUTH
+    t.chew -= delta
+    if k.has("eat"):
+        if t.chew < 0. and _off(t, mouth) < .03:
+            _bite(t, k, mouth)
+    elif k.has("drink"):
+        # Tipped up, with its rim at the mouth.
+        var rim := t.node.global_transform * Vector3(0, .085, 0)
+        if rim.distance_to(mouth) < .095 and t.node.global_basis.y.normalized().y < .55:
+            t.used += delta / 1.5
+            if t.chew < 0.:
+                t.chew = .46
+                combat.noise.play("gulp", mouth, .5)
+                carry.buzz(t.hand, .15, .05)
+            if t.used >= 1.:
+                eaten.emit(k.drink)
+                t.used = 0.
+                turn_into(t, k.leaves)
+    elif k.has("rub"):
+        var other: Transform3D = hands.hands[1 - t.hand].global_transform
+        var arm := other.origin
+        var up := arm.lerp(body.bends[1 - t.hand], .75)
+        var at := Geometry3D.get_closest_point_to_segment(t.node.global_position, arm, up)
+        if carry.seen[1 - t.hand] and at.distance_to(t.node.global_position) < .11:
+            if t.last != Vector3.ZERO:
+                t.used += minf(.03, (other.affine_inverse() * t.node.global_position).distance_to(t.last)) / .9
+            t.last = other.affine_inverse() * t.node.global_position
+            if t.chew < 0. and t.used > 0.:
+                t.chew = .35
+                combat.noise.play("grab", t.node.global_position, .25, 1.4)
+                carry.buzz(1 - t.hand, .2, .05)
+            if t.used >= 1.:
+                eaten.emit(k.rub)
+                _gone(t)
+        else:
+            t.last = Vector3.ZERO
+
+func _bite(t: Thing, k: Dictionary, mouth: Vector3) -> void:
+    t.chew = CHEWS
+    combat.noise.play("bite", mouth, .8, 1.15 if t.kind == &"apples" else .8)
+    carry.buzz(t.hand, .3, .05)
+    eaten.emit(k.eat[1])
+    if t.bites.size() + 1 >= k.eat[0]:
+        combat.noise.play("chew", mouth, .7)
+        _gone(t)
+        return
+    # The piece nearest the mouth that is still there.
+    var own := t.node.global_transform.affine_inverse() * mouth
+    var best := Vector3.ZERO
+    var least := INF
+    for mesh: MeshInstance3D in t.node.find_children("*", "MeshInstance3D", true, false):
+        var at: Transform3D = t.node.global_transform.affine_inverse() * mesh.global_transform
+        for p: Vector3 in mesh.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+            p = at * p
+            var free := true
+            for b in t.bites:
+                free = free and p.distance_to(Vector3(b.x, b.y, b.z)) > b.w * .95
+            if free and p.distance_to(own) < least:
+                least = p.distance_to(own)
+                best = p
+    t.bites.append(Vector4(best.x, best.y, best.z, k.eat[2]))
+    _show_bites(t)
+    get_tree().create_timer(.3).timeout.connect(func() -> void: combat.noise.play("chew", head.global_transform * MOUTH, .6))
+
+func _show_bites(t: Thing) -> void:
+    t.paint.shader = preload("bitten.gdshader")
+    t.paint.set_shader_parameter("inside", List.KINDS[t.kind].inside)
+    var all := t.bites.duplicate()
+    all.resize(6)
+    t.paint.set_shader_parameter("bites", all)
+    t.paint.set_shader_parameter("many", t.bites.size())
+
+## There is nothing left of it.
+func _gone(t: Thing) -> void:
+    carry.holds[t.hand] = &""
+    out.erase(t)
+    t.node.queue_free()
+    changed.emit()
+
 func _hold(t: Thing, i: int) -> void:
     if t.body:
         t.node.reparent(self)
@@ -206,8 +310,12 @@ func _follow(t: Thing, delta: float) -> void:
     hands.grasp[i] = grip.bends
     t.node.global_transform = hands.hands[i].global_transform * (grip.lies as Transform3D)
     t.speed = t.speed.lerp((t.node.global_position - was) / delta, 1. - exp(-delta * 25.))
+    if not still:
+        _use(t, delta)
 
 func _put_in(t: Thing, i: int) -> void:
+    if t.bites:
+        begun[t.kind] = begun.get(t.kind, []) + [t.bites]
     bag[t.kind] = bag.get(t.kind, 0) + 1
     out.erase(t)
     t.node.queue_free()

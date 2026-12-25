@@ -43,11 +43,11 @@ const FOLK := {
     },
     "innkeeper": {
         "name": "Dorota",
-        "hello": ["Sit down, if you can find a stool that stands.", "There's ale, and there's more ale."],
+        "hello": ["What can I get you?", "Sit down. I'll be with you in a moment."],
         "says": [["What is there to eat and drink?", "trade"], ["I need a bed for the night. (4)", "bed"],
-            ["Any news?", "Marta at the herb shop is paying for flowers. For flowers! And the smith's in a mood again."], ["Goodbye.", "bye"]],
+            ["Any news?", "Not much. Marta's buying herbs, if you find any. And keep off the south road at night."], ["Goodbye.", "bye"]],
         "sells": {&"torch": 4, &"ale": 9, &"loaf": 4, &"cheese": 2, &"apples": 6},
-        "buys": [&"apples", &"loaf", &"cheese", &"herbs", &"chamomile"],
+        "buys": [&"apples", &"loaf", &"cheese", &"mug", &"venison"],
         "clips": ["lean", "lean"],
     },
     "smith": {
@@ -70,13 +70,13 @@ const FOLK := {
             ["Do you buy game?", "Yes. Bring me the meat and the hide, and I'll pay you for both. You'll need a knife for it. Bohdan sells them."],
             ["Show me what you have.", "trade"], ["Goodbye.", "bye"]],
         "sells": {&"sausage": 8, &"bacon": 4},
-        "buys": [&"venison", &"hide", &"sausage", &"bacon"],
+        "buys": [&"venison", &"hide", &"pelt", &"sausage", &"bacon"],
         "clips": ["idle", "idle"],
     },
 }
 # Said by the game itself, whatever has been asked.
 const MORE := {
-    "innkeeper": ["You're short, and I don't do beds on trust.", "Anything else?", "Is that all?"],
+    "innkeeper": ["You don't have enough for a bed. Come back when you do.", "Anything else?", "Is that all?"],
     "herbalist": ["Anything else?", "Is that all?"],
     "smith": ["Anything else?", "Is that all?"],
     "butcher": ["Anything else?", "Is that all?"],

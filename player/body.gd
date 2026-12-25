@@ -32,6 +32,7 @@ var pivot: Vector3 # the top of the neck
 var tall := 0. # how high the player's eyes are when he stands up straight
 var feet: Array[Foot] = [Foot.new(), Foot.new()]
 var elbows: Array[Vector3] = [Vector3.BACK, Vector3.BACK]
+var bends: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO] # where the elbows are in the world
 var turned := 0. # how far the chest has turned, to give one arm more reach than the other
 var pace := Vector3.ZERO
 var was := Vector3.INF
@@ -157,6 +158,7 @@ func _arm(i: int, delta: float) -> void:
     var side := elbows[i] - along * elbows[i].dot(along)
     side = side.normalized() if side.length() > .02 else Vector3.DOWN
     var joint := _joint(arm, along, gap, one, two, side)
+    bends[i] = to_global(joint)
     now["upperarm_" + s] = Transform3D(_turn(joint - arm, side, _rest("lowerarm_" + s) - _rest("upperarm_" + s), Vector3.FORWARD) * rest["upperarm_" + s].basis, arm)
     var fore := _rest("hand_" + s) - _rest("lowerarm_" + s)
     var turn := _turn(wrist - joint, side, fore, Vector3.FORWARD)

@@ -406,6 +406,7 @@ func _land(blade: Blade, limb: Array, foe: Person) -> void:
     elif master.to_strike() and fast > 2.:
         master.struck_him()
         hurt = 1.
+        get_tree().call_group(&"life", &"bruise", .06)
         noise.play("struck", c[0], 1.)
         for i in 2:
             carry.buzz(i, 1., .16)

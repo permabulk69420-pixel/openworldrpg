@@ -2,7 +2,7 @@
 
     python3 /home/claude/work/hh/bl.py - tools/things.py [models] [renders] [name ...]
 
-`models` makes things/<name>.glb and their paint, things/things_albedo.jpg, a square of it each (4 x 5). `renders` takes a picture
+`models` makes things/<name>.glb and their paint, things/things_albedo.jpg, a square of it each (4 x 6). `renders` takes a picture
 of each one, with its depth, normals and colours, for tools/book_art.py to make its pen drawing from (tools/cache/book). The
 bow, arrows and sword come from combat/. Every model has its middle where the hand holds it, with y to the thumb's side.
 """
@@ -341,7 +341,7 @@ def cheese(fine):
     return out
 
 
-def ale(fine):
+def ale(fine, full=True):
     """A turned wooden mug with two iron hoops, filled to the brim."""
     n = 40 if fine else 20
     wood = mottled("mug", (0.17, 0.075, 0.024), (0.33, 0.17, 0.062), 60, 0.55, (2.2, 2.2, 0.22))
@@ -353,6 +353,10 @@ def ale(fine):
     for z in (0.017, 0.086):
         r = 0.0398 if z < 0.05 else 0.0394
         out.append(lathe("hoop", [(r - 0.001, z + low - 0.0062), (r + 0.0016, z + low - 0.0050), (r + 0.0018, z + low + 0.0050), (r - 0.001, z + low + 0.0062)], iron, n))
+    if not full:
+        wet = mottled("wet", (0.075, 0.032, 0.012), (0.12, 0.055, 0.02), 40, 0.25)
+        out.append(lathe("inside", [(r, z + low) for r, z in [(0.0348, 0.096), (0.0342, 0.050), (0.0335, 0.010), (0, 0.010)]], wet, n))
+        return stand(out, fine)
     rnd = random.Random(5)
     bump = [rnd.uniform(-1, 1) for _ in range(400)]
 
@@ -661,10 +665,10 @@ def venison(fine):
     return out
 
 
-def hide(fine):
-    """The skin of a deer rolled up, hair out, tied twice."""
-    hair = mottled("hair", (0.115, 0.044, 0.016), (0.245, 0.105, 0.040), 26, 0.85, (1, 1, 0.35))
-    white = look("spot", col=(0.42, 0.30, 0.19), rough=0.85)
+def hide(fine, wolf=False):
+    """The skin of a deer rolled up, hair out, tied twice. Or a wolf's."""
+    hair = mottled("hair", *(((0.040, 0.033, 0.027), (0.215, 0.175, 0.130), 34) if wolf else ((0.115, 0.044, 0.016), (0.245, 0.105, 0.040), 26)), 0.85, (1, 1, 0.35))
+    white = look("spot", col=(0.10, 0.085, 0.07) if wolf else (0.42, 0.30, 0.19), rough=0.85)
     raw = mottled("raw", (0.46, 0.26, 0.19), (0.62, 0.42, 0.32), 50, 0.6)
     cord = look("cord", col=(0.42, 0.30, 0.16))
     L, turns, m = 0.165, 2.6, 110 if fine else 46
@@ -981,9 +985,10 @@ THINGS = {
     "torch": (torch, (0.1, -1, -0.08), (0, 0, 1), -40),
     "sausage": (sausage, (0.1, -1, 0.12), (0, 0, 1), 70), "bacon": (bacon, (0.62, -1, 0.30), (0, 0, 1), -28),
     "venison": (venison, (0.25, -1, 0.10), (0, 0, 1), -42), "hide": (hide, (0.45, -1, 0.62), (0, 0, 1), 62),
+    "mug": (lambda fine: ale(fine, False), (0.1, -1, 0.62), (0, 0, 1), 0), "pelt": (lambda fine: hide(fine, True), (0.45, -1, 0.62), (0, 0, 1), 62),
 }
-MODELS = ("apples", "loaf", "flask", "herbs", "cheese", "ale", "knife", "whetstone", "horseshoe", "salve", "draught", "poppies", "chamomile", "nettles", "torch", "sausage", "bacon", "venison", "hide")
-ACROSS, DOWN = 4, 5  # squares of the sheet, filled in the order of MODELS
+MODELS = ("apples", "loaf", "flask", "herbs", "cheese", "ale", "knife", "whetstone", "horseshoe", "salve", "draught", "poppies", "chamomile", "nettles", "torch", "sausage", "bacon", "venison", "hide", "mug", "pelt")
+ACROSS, DOWN = 4, 6  # squares of the sheet, filled in the order of MODELS
 
 
 def points(obs):
