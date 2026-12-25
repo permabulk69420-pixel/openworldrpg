@@ -496,6 +496,11 @@ func alive(root: Node) -> void:
     for p: Array in info.maid:
         way.append(Vector3(p[0], 0, p[1]))
     who.maid.append(way)
+    for kind: String in info.rounds:
+        var round_ := PackedVector3Array()
+        for p: Array in info.rounds[kind]:
+            round_.append(Vector3(p[0], p[2], p[1])) # how long he stands there goes where the height would
+        who[kind].append(round_)
     root.set_meta("people", who)
     var stands := func(m: Array) -> Transform3D:
         return Transform3D(Vector3(m[0][0], m[1][0], m[2][0]), Vector3(m[0][1], m[1][1], m[2][1]), Vector3(m[0][2], m[1][2], m[2][2]), Vector3(m[0][3], m[1][3], m[2][3]))

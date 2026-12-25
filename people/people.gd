@@ -3,7 +3,7 @@ extends Node3D
 
 const Person := preload("person.gd")
 
-const HOURS := {"smith": Vector2(6.7, 20.2), "farmer": Vector2(5.9, 20.4), "maid": Vector2(6.2, 20.8), "swordmaster": Vector2(7., 21.)}
+const HOURS := {"guard_a": Vector2(-1., 25.), "guard_b": Vector2(-1., 25.), "smith": Vector2(6.7, 20.2), "farmer": Vector2(5.9, 20.4), "maid": Vector2(6.2, 20.8), "swordmaster": Vector2(7., 21.)}
 
 @export var world: Node3D
 @export var head: Node3D
@@ -13,7 +13,7 @@ func _ready() -> void:
     for kind: String in who:
         if not ResourceLoader.exists("res://people/%s.glb" % kind):
             continue
-        var script: Script = {"smith": Smith, "swordmaster": preload("swordmaster.gd"), "maid": Maid}.get(kind, Person)
+        var script: Script = {"smith": Smith, "swordmaster": preload("swordmaster.gd"), "maid": Maid, "guard_a": preload("guard.gd"), "guard_b": preload("guard.gd")}.get(kind, Person)
         var p: Node3D = script.new()
         add_child(p)
         var at: Array = who[kind]

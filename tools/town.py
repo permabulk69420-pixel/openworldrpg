@@ -25,6 +25,11 @@ STREETS = {
     "mage": (0.9, 0.2, [(-122, 418), (-139, 400), (-146, 380), (-142, 362), (-135, 351)]),
     "yard": (1.6, 0.8, [(-26, 402), (-24, 412), (-22, 418)]),
 }
+# What each guard walks: out along one side of these streets and back on the other. The third number is how long he stands there.
+ROUNDS = {
+    "guard_a": [(-20.5, 289, 12), (-28, 310, 0), (-37, 336, 0), (-45, 358, 0), (-49, 378, 0), (-48.5, 391, 0), (-49.5, 401, 7), (-54, 409.5, 0), (-66, 410, 9), (-78, 407.2, 0), (-88, 406.2, 0), (-104, 412, 0), (-128, 419, 6), (-154, 420, 0), (-172, 419, 12)],
+    "guard_b": [(18.5, 409, 14), (8, 408, 0), (-12, 405, 0), (-34, 402, 0), (-47, 402, 8), (-54, 409, 0), (-62, 413, 0), (-69, 432, 0), (-71, 458, 6), (-67, 490, 0), (-60, 525, 0), (-53, 565, 0), (-50, 584, 12)],
+}
 GREEN = (-66, 398, 24, 15)  # the open place in the middle: centre and half sizes
 POND = (-83, 399, 6.6, 4.4)
 BRIDGE = (30.6, 409.0)
@@ -203,6 +208,21 @@ def smooth_way(way, step=1.0):
 
 
 @lru_cache(None)
+def rounds(side=0.95):
+    """The guards' rounds as closed ways: x, z, and how long he stands there."""
+    out = {}
+    for who, way in ROUNDS.items():
+        p, stay = np.float64([q[:2] for q in way]), [q[2] for q in way]
+        d = np.diff(p, axis=0)
+        d /= np.linalg.norm(d, axis=1)[:, None]
+        t = np.vstack([d[:1], d[:-1] + d[1:], d[-1:]])
+        t /= np.linalg.norm(t, axis=1)[:, None]
+        right = np.c_[-t[:, 1], t[:, 0]] * side
+        there, back = p + right, (p - right)[::-1]
+        out[who] = [[*a.round(2).tolist(), s] for a, s in zip(there, stay)] + [[*a.round(2).tolist(), 0] for a in back]
+    return out
+
+
 def gardens():
     """A fenced plot behind each home, where there is room: its corners, and which house it belongs to."""
     blank = np.zeros((RH, RW), np.uint8)

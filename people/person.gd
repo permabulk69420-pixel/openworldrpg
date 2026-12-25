@@ -30,7 +30,7 @@ func setup(name_: String, world_: Node3D, player_: Node3D) -> void:
     clips = body.find_children("*", "AnimationPlayer", true, false)[0]
     skeleton = body.find_children("*", "Skeleton3D", true, false)[0]
     for clip in clips.get_animation_list():
-        if clip in ["idle", "guard", "work", "walk"]:
+        if clip in ["idle", "guard", "work", "walk", "idle_torch", "walk_torch"]:
             clips.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
     for mesh: MeshInstance3D in body.find_children("*", "MeshInstance3D", true, false):
         mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

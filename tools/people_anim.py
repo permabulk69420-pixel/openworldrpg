@@ -365,4 +365,4 @@ def bake_clips(arm, rig, clips):
 
 
 def loops(name):
-    return name in ("idle", "guard", "work", "walk", "wipe", "lean", "drink", "talk", "eat", "listen", "doze", "warm")
+    return name in ("idle", "guard", "work", "walk", "wipe", "lean", "drink", "talk", "eat", "listen", "doze", "warm", "idle_torch", "walk_torch")
