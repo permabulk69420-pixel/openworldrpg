@@ -14,6 +14,9 @@ const SMALL := [13., 32., 62.]
 ## Some are worth seeing from further.
 const SPECIAL := {"turf": [15., 38.], "wheat": [14., 40., 96.], "reeds": [15., 40., 90.], "cabbage": [12., 30., 70.], "flowers_b": [15., 40., 96.]}
 const LAND := [92., 215.]
+## Trees one cannot see through, and how far out the dark heart of the crown reaches at each level: the share of the leaves
+## that is nearer to the stem. It hides whatever stands behind it, which else would all be drawn.
+const HEARTS := {"fir_a": [.07, .24, .42], "fir_b": [.07, .24, .42], "linden": [.12, .22, .36], "oak": [.12, .22, .36], "willow": [.12, .22, .36], "hedge": [.5, .5, .5]}
 const ROCK := 5
 
 var info: Dictionary
@@ -31,7 +34,7 @@ func run() -> void:
     info = JSON.parse_string(FileAccess.get_file_as_string(PACK + "far.json"))
     for dir in ["kits", "materials", "near", "mid", "far"]:
         DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://world/" + dir))
-    for n in ["ground", "ground_town", "land", "hills", "solid", "solid_far", "leaf", "far_tree", "water", "smoke", "motes", "birds", "town", "town_flat", "fence", "fence_flat"]:
+    for n in ["ground", "ground_town", "land", "hills", "solid", "solid_far", "leaf", "far_tree", "water", "lake", "smoke", "motes", "birds", "town", "town_flat", "fence", "fence_flat"]:
         shaders[n] = load("res://world/shaders/%s.gdshader" % n)
     region = Vector4(info.cx[0], info.cz[0], info.cx[1] - info.cx[0], info.cz[1] - info.cz[0]) * info.chunk
     fences = JSON.parse_string(FileAccess.get_file_as_string(PACK + "fences.json")).fences
@@ -51,13 +54,13 @@ func run() -> void:
 
 # --- models ----------------------------------------------------------------------------------
 
-func material(kit: String, set_name: String, flat: bool, height: float, half: Vector2) -> ShaderMaterial:
-    var path := "res://world/materials/%s_%s%s.res" % [kit, set_name, "_far" if flat else ""]
+func material(kit: String, set_name: String, flat: bool, height: float, half: Vector2, solid := false) -> ShaderMaterial:
+    var path := "res://world/materials/%s_%s%s.res" % [kit, set_name, "_heart" if solid else ("_far" if flat else "")]
     if made.has(path):
         return made[path]
     var m := ShaderMaterial.new()
     var file := "res://art/%s_albedo" % set_name
-    var leaf := set_name in LEAFY
+    var leaf := set_name in LEAFY and not solid
     m.shader = shaders.leaf if leaf else (shaders.solid_far if flat else shaders.solid)
     m.set_shader_parameter("albedo", load(file + (".png" if ResourceLoader.exists(file + ".png") else ".jpg")))
     if not leaf and not flat:
@@ -85,6 +88,8 @@ func material(kit: String, set_name: String, flat: bool, height: float, half: Ve
         m.set_shader_parameter("tint", Vector3(.90, .86, .86))
         if kit.begins_with("sapling"):
             m.set_shader_parameter("give", .10)
+    if kit in PLANTS and kit != "bush_a":
+        m.set_shader_parameter("fewer", SPECIAL.get(kit, SMALL)[-1])
     ResourceSaver.save(m, path)
     m.take_over_path(path)
     made[path] = m
@@ -130,18 +135,121 @@ func kits() -> void:
                     a = st.commit_to_arrays()
                 mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
                 mesh.surface_set_material(mesh.get_surface_count() - 1, material(kit, set_name, level > 0, whole.end.y, half))
+                if leaf and HEARTS.has(kit):
+                    mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, heart(a, HEARTS[kit][level], kit == "hedge"))
+                    mesh.surface_set_material(mesh.get_surface_count() - 1, material(kit, set_name, true, whole.end.y, half, true))
             ResourceSaver.save(mesh, "res://world/kits/%s_LOD%d.res" % [kit, level], ResourceSaver.FLAG_COMPRESS)
         scene.free()
-    # A flat card for the far trees, one metre high and half as wide.
+    # A flat card for the far trees, one metre high and half as wide. It has five pairs of corners, from the foot up, and the
+    # shader puts them where the outline of the tree is. UV says which corner it is.
     var card := ArrayMesh.new()
     var a := []
     a.resize(Mesh.ARRAY_MAX)
-    a[Mesh.ARRAY_VERTEX] = PackedVector3Array([Vector3(-.25, 0, 0), Vector3(.25, 0, 0), Vector3(.25, 1, 0), Vector3(-.25, 1, 0)])
-    a[Mesh.ARRAY_TEX_UV] = PackedVector2Array([Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0)])
-    a[Mesh.ARRAY_NORMAL] = PackedVector3Array([Vector3.BACK, Vector3.BACK, Vector3.BACK, Vector3.BACK])
-    a[Mesh.ARRAY_INDEX] = PackedInt32Array([0, 1, 2, 0, 2, 3])
+    var corners := PackedVector3Array()
+    var which := PackedVector2Array()
+    var order := PackedInt32Array()
+    for i in 5:
+        for side in 2:
+            corners.append(Vector3(side * .5 - .25, i / 4., 0))
+            which.append(Vector2(side, i / 4.))
+        if i:
+            order.append_array([i * 2 - 2, i * 2 - 1, i * 2 + 1, i * 2 - 2, i * 2 + 1, i * 2])
+    a[Mesh.ARRAY_VERTEX] = corners
+    a[Mesh.ARRAY_TEX_UV] = which
+    a[Mesh.ARRAY_INDEX] = order
     card.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
     ResourceSaver.save(card, "res://world/kits/card.res")
+
+## A closed, dark shape inside a crown: a few rings, each round the middle of the leaves at its height.
+func heart(leaves: Array, share: float, square: bool) -> Array:
+    const RINGS := 6
+    const SIDES := 7
+    var v: PackedVector3Array = leaves[Mesh.ARRAY_VERTEX]
+    var index: PackedInt32Array = leaves[Mesh.ARRAY_INDEX]
+    var parts := []
+    var sum := 0.
+    for i in range(0, index.size(), 3):
+        var p := v[index[i]]
+        var q := v[index[i + 1]]
+        var r := v[index[i + 2]]
+        var area := (q - p).cross(r - p).length()
+        parts.append([(p + q + r) / 3., area])
+        sum += area
+    parts.sort_custom(func(m: Array, n: Array): return m[0].y < n[0].y)
+    var low := INF
+    var high := 0.
+    var so_far := 0.
+    for part: Array in parts:
+        so_far += part[1]
+        if so_far > sum * .12:
+            low = minf(low, part[0].y)
+        if so_far < sum * .95:
+            high = part[0].y
+    # What it is painted with: the thick of the first card.
+    var uv: PackedVector2Array = leaves[Mesh.ARRAY_TEX_UV]
+    var card := Rect2(uv[index[0]], Vector2.ZERO)
+    for i in 6:
+        card = card.expand(uv[index[i]])
+    card = card.grow_individual(-card.size.x * .28, -card.size.y * .30, -card.size.x * .28, -card.size.y * .15)
+    var points := PackedVector3Array()
+    var luck := RandomNumberGenerator.new()
+    luck.seed = 5
+    if square:
+        var box := AABB(v[0], Vector3.ZERO)
+        for p in v:
+            box = box.expand(p)
+        var half := box.size * Vector3(.49, .40, .5 * share)
+        for y: float in [box.position.y + .05, box.position.y + half.y * 2.]:
+            for corner: Vector2 in [Vector2(1, 1), Vector2(-1, 1), Vector2(-1, -1), Vector2(1, -1)]:
+                points.append(Vector3(box.get_center().x + corner.x * half.x, y, box.get_center().z + corner.y * half.z))
+        return closed(points, 2, 4, card)
+    for i in RINGS:
+        var y := lerpf(low, high, i / float(RINGS - 1))
+        var tall := (high - low) / (RINGS - 1) * .6
+        var near := parts.filter(func(part: Array): return absf(part[0].y - y) < tall)
+        var middle := Vector2.ZERO
+        var weight := 0.
+        for part: Array in near:
+            middle += Vector2(part[0].x, part[0].z) * part[1]
+            weight += part[1]
+        middle /= maxf(weight, .0001)
+        var out := near.map(func(part: Array): return [Vector2(part[0].x, part[0].z).distance_to(middle), part[1]])
+        out.sort_custom(func(m: Array, n: Array): return m[0] < n[0])
+        var reach := .05
+        var passed := 0.
+        for o: Array in out:
+            passed += o[1]
+            reach = o[0]
+            if passed > weight * share:
+                break
+        for k in SIDES:
+            var turn := (k + i * .5) * TAU / SIDES
+            var r := reach * luck.randf_range(.82, 1.1) * (.3 if i == 0 else (.55 if i == RINGS - 1 else 1.))
+            points.append(Vector3(middle.x + cos(turn) * r, y, middle.y + sin(turn) * r))
+    return closed(points, RINGS, SIDES, card)
+
+## Rings of points, made into one shape with a lid at each end. Little light gets into it.
+func closed(points: PackedVector3Array, rings: int, sides: int, card: Rect2) -> Array:
+    var st := SurfaceTool.new()
+    st.begin(Mesh.PRIMITIVE_TRIANGLES)
+    st.set_smooth_group(0)
+    for i in points.size():
+        st.set_color(Color(.34, 0, .4, 1))
+        st.set_uv(card.position + card.size * Vector2(pingpong(i % sides * .5, 1.), pingpong(i / sides * .5 + i % sides * .13, 1.)))
+        st.add_vertex(points[i])
+    for i in rings - 1:
+        for k in sides:
+            var a := i * sides + k
+            var b := i * sides + (k + 1) % sides
+            for corner: int in [a, b, a + sides, b, b + sides, a + sides]:
+                st.add_index(corner)
+    for k in range(1, sides - 1):
+        for corner: int in [0, k + 1, k]:
+            st.add_index(corner)
+        for corner: int in [0, k, k + 1]:
+            st.add_index((rings - 1) * sides + corner)
+    st.generate_normals()
+    return st.commit_to_arrays()
 
 ## Fences and the like, which are drawn as instances but cut from the town's stack.
 func repeated() -> void:
@@ -452,19 +560,40 @@ func mid(x: int, z: int) -> void:
                 many(root, "large_" + kit, model(kit, 2), floats(key), box_of(0, 0, info.chunk, floats(key), model(kit, 2)), 0., LARGE[2])
     save(root, "res://world/mid/%d_%d.scn" % [x, z])
 
-func far_paint(group := "trees") -> ShaderMaterial:
-    var path := "res://world/materials/far_%s.res" % group
+func far_paint(group := "trees", hills := false) -> ShaderMaterial:
+    var path := "res://world/materials/far_%s.res" % ("hills" if hills else group)
     var file := "res://art/far_" if group == "trees" else "res://art/far_broad_"
     if not made.has(path):
         var m := ShaderMaterial.new()
         m.shader = shaders.far_tree
         m.set_shader_parameter("albedo", load(file + "albedo.png"))
-        m.set_shader_parameter("facing", load(file + "normal.png"))
         m.set_shader_parameter("rows", info.big.size() if group == "trees" else info.broad.size())
+        var outline := PackedVector2Array()
+        for row: Dictionary in JSON.parse_string(FileAccess.get_file_as_string("res://source/trees_far%s.json" % ("" if group == "trees" else "_broad"))).rows:
+            for p: Array in row.outline:
+                outline.append(Vector2(p[0], p[1]))
+        m.set_shader_parameter("outline", outline)
+        m.set_shader_parameter("mean", average(file + "albedo.png"))
+        m.set_shader_parameter("valley", region if hills else Vector4())
         ResourceSaver.save(m, path)
         m.take_over_path(path)
         made[path] = m
     return made[path]
+
+## The colour of what is not see-through in a picture, on the whole.
+func average(path: String) -> Vector3:
+    var picture := Image.load_from_file(ProjectSettings.globalize_path(path))
+    picture.resize(256, 256, Image.INTERPOLATE_NEAREST)
+    var sum := Vector3.ZERO
+    var n := 0
+    for y in 256:
+        for x in 256:
+            var c := picture.get_pixel(x, y)
+            if c.a > .5:
+                c = c.srgb_to_linear()
+                sum += Vector3(c.r, c.g, c.b)
+                n += 1
+    return sum / n
 
 ## A MultiMesh drawn by one of the shaders that move things by themselves. Each of `at` is a place, `custom` its numbers.
 func swarm(root: Node, label: String, shader: String, mesh: Mesh, at: Array, custom: Callable, room: float) -> ShaderMaterial:
@@ -587,6 +716,7 @@ func far() -> void:
     var paint := ShaderMaterial.new()
     paint.shader = shaders.hills
     paint.set_shader_parameter("paint", load("res://art/ground_paint.webp"))
+    paint.set_shader_parameter("valley", region)
     show(root, "Hills", surface("hills|", {Mesh.ARRAY_COLOR: colors, Mesh.ARRAY_TEX_UV: last}), paint)
     var woods: Node3D = add(root, Node3D.new(), "Woods")
     for key: String in arrays:
@@ -595,7 +725,7 @@ func far() -> void:
             var part := key.split("|")
             var box := box_of(int(part[1]) * 256. - 1024., int(part[2]) * 256. - 1024., 256., b, card)
             box.size.y += 27.
-            many(woods, "%s_%s" % [part[1], part[2]], card, b, box).material_override = far_paint()
+            many(woods, "%s_%s" % [part[1], part[2]], card, b, box).material_override = far_paint("trees", true)
     colors = PackedColorArray()
     for s in floats("water|deep"):
         colors.append(Color(s * .4 + .2, 0, 0))
@@ -605,7 +735,6 @@ func far() -> void:
     paint.set_shader_parameter("light", load("res://world/far/light.png"))
     paint.set_shader_parameter("light2", load("res://world/far/light2.png"))
     paint.set_shader_parameter("region", region)
-    paint.set_shader_parameter("basin", Vector4(info.basin[0], info.basin[1], info.basin[2], info.basin[3]))
     show(root, "Stream", surface("water|", {Mesh.ARRAY_COLOR: colors}), paint)
     colors = PackedColorArray()
     for s in floats("pond|deep"):
@@ -614,6 +743,9 @@ func far() -> void:
     colors = PackedColorArray()
     for s in floats("lake|deep"):
         colors.append(Color(s * .4 + .2, 1, 1))
+    paint = paint.duplicate()
+    paint.shader = shaders.lake
+    paint.set_shader_parameter("basin", Vector4(info.basin[0], info.basin[1], info.basin[2], info.basin[3]))
     show(root, "Lake", surface("lake|", {Mesh.ARRAY_COLOR: colors}), paint)
     # Nobody wades in over his chest.
     var wade: StaticBody3D = add(root, StaticBody3D.new(), "Wade")

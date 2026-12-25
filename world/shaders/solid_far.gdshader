@@ -16,7 +16,7 @@ varying vec4 mist;
 
 void vertex() {
     vec3 at = (MODEL_MATRIX * vec4(VERTEX, 1.)).xyz;
-    shade = vec3(sun_at(suns_of(INSTANCE_CUSTOM), VERTEX), COLOR.r, .84 + .32 * fract(COLOR.b * 7.31));
+    shade = vec3(sun_at(suns_of(INSTANCE_CUSTOM), VERTEX) * min(1., COLOR.r * 2.5), COLOR.r, .84 + .32 * fract(COLOR.b * 7.31));
     if (tall > 0.) {
         shade.y = mix(shade.y, COLOR.r, clamp(VERTEX.y / tall, 0., 1.));
     }
@@ -37,6 +37,8 @@ void fragment() {
     vec2 b = texture(relief, UV).xy * 2. - 1.;
     vec3 n = normalize(normalize(along) * b.x + normalize(across) * b.y + normalize(up) * sqrt(max(.05, 1. - dot(b, b))));
 #endif
-    c *= lit(n, shade.x, shade.y, 0.) + by_lamps(n, glow) + by_torch(n, HERE);
+    vec3 l = lit(n, shade.x, shade.y, 0.) + by_lamps(n, glow);
+    if (torch.w > 0.) l += by_torch(n, HERE);
+    c *= l;
     ALBEDO = seen(mix(c, mist.rgb, mist.a));
 }

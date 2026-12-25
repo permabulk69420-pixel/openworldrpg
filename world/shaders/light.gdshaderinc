@@ -98,5 +98,5 @@ vec3 seen_by(vec3 c) {
     c *= 1.17;
     return c * (1. + c * .20) / (1. + c * .66 + c * c * .215);
 }
-#define seen(c) (seen_by(hush(c, hushed)) * dim)
-#define held(c) seen_by(hush(c, hushed))
+#define seen(c) (seen_by(hushed > 0. ? hush(c, hushed) : (c)) * dim)
+#define held(c) seen_by(hushed > 0. ? hush(c, hushed) : (c))

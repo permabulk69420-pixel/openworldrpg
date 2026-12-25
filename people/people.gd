@@ -34,6 +34,7 @@ class Smith extends "res://people/person.gd":
 
     func act(delta: float) -> void:
         if not ring:
+            sharp = true
             ring = AudioStreamPlayer3D.new()
             ring.unit_size = 7.
             ring.max_distance = 130.

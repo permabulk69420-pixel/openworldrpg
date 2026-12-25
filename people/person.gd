@@ -1,6 +1,7 @@
 extends Node3D
 ## One of the townspeople: a body with its clips, who looks at the player when he comes close.
 
+const Pace := preload("pace.gd")
 const FULL := 9. # metres within which the detailed body is drawn
 const GONE := 110.
 
@@ -18,6 +19,7 @@ var settled := false
 var hours := Vector2(6.2, 20.6) # when he is out and about
 var home := false # he has gone in for the night
 var next_light := 0.
+var sharp := false # what he does goes by his own hand, so he needs every pose
 var minding := "" # what he does while somebody talks to him, in place of his work
 
 func setup(name_: String, world_: Node3D, player_: Node3D) -> void:
@@ -134,6 +136,8 @@ func _process(delta: float) -> void:
     if not awake:
         settled = false
         return
+    if not sharp:
+        Pace.keep(clips, away, delta)
     next_light -= delta
     if not settled or next_light < 0.:
         next_light = .5 # the light changes with the hour

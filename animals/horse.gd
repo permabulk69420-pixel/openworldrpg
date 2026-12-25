@@ -156,6 +156,7 @@ func _process(delta: float) -> void:
         else:
             _begin(GRAZE if randf() < .75 else STAND)
     _move(delta, y)
+    preload("res://people/pace.gd").keep(clips, away, delta)
     next_light -= delta
     if next_light < 0.:
         next_light = .3

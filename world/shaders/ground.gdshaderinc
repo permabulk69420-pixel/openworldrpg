@@ -41,54 +41,46 @@ void vertex() {
 #endif
 }
 
+// Keep the two strongest, and how strong the third is.
+#define TAKE(much, i) { float m = much; if (m > wa) { third = wb; wb = wa; kb = ka; wa = m; ka = kind[i]; } else if (m > wb) { third = wb; wb = m; kb = kind[i]; } else { third = max(third, m); } }
+
 void fragment() {
     vec4 l = texture(layers, UV);
     vec3 n = normalize(up);
-    float steep = smoothstep(.80, .66, n.y);
-    float w[KINDS];
-    w[1] = l.r;
-    w[2] = l.g;
-    w[3] = l.b;
-    w[4] = l.a;
     float rest = 1. - l.r - l.g - l.b - l.a;
+    float wa = -1.;
+    float wb = -1.;
+    float third = 0.;
+    int ka = kind[0];
+    int kb = kind[0];
+    TAKE(l.r, 1)
+    TAKE(l.g, 2)
+    TAKE(l.b, 3)
+    TAKE(l.a, 4)
 #ifdef MORE
     l = texture(more, UV);
-    w[5] = l.r;
-    w[6] = l.g;
-    w[7] = l.b;
-    w[8] = l.a;
+    TAKE(l.r, 5)
+    TAKE(l.g, 6)
+    TAKE(l.b, 7)
+    TAKE(l.a, 8)
     rest -= l.r + l.g + l.b + l.a;
 #endif
-    w[0] = max(0., rest);
-    w[KINDS - 1] = steep * 1.6;
-    int a = 0;
-    for (int i = 1; i < KINDS; i++) {
-        if (w[i] > w[a]) a = i;
-    }
-    int b = a == 0 ? 1 : 0;
-    for (int i = 0; i < KINDS; i++) {
-        if (i != a && w[i] > w[b]) b = i;
-    }
+    TAKE(max(0., rest), 0)
+    TAKE(smoothstep(.80, .66, n.y) * 1.6, KINDS - 1)
     // What the third strongest has is taken off both, so that nothing jumps where it takes over.
-    float third = 0.;
-    for (int i = 0; i < KINDS; i++) {
-        if (i != a && i != b) third = max(third, w[i]);
-    }
+    wa -= third;
+    wb -= third;
     vec2 uv = at.xz * tile;
-    vec2 dx = dFdx(uv);
-    vec2 dy = dFdy(uv);
-    int ka = kind[a];
-    int kb = kind[b];
     // Most ground is all one kind, and far off the bumps do not show: what is not needed is not read.
-    bool both = w[b] - third > .02 * (w[a] - third);
-    float fine = smoothstep(.020, .010, max(length(dx), length(dy)));
-    vec4 one = textureGrad(paint, vec3(uv, float(ka)), dx, dy);
+    bool both = wb > .02 * wa;
+    float fine = smoothstep(.020, .010, max(length(dFdx(uv)), length(dFdy(uv))));
+    vec4 one = texture(paint, vec3(uv, float(ka)));
     vec4 two = one;
     float k = 0.;
     if (both) {
-        two = textureGrad(paint, vec3(uv, float(kb)), dx, dy);
-        float ha = (w[a] - third) * (.15 + one.a * one.a * 2.);
-        float hb = (w[b] - third) * (.15 + two.a * two.a * 2.);
+        two = texture(paint, vec3(uv, float(kb)));
+        float ha = wa * (.15 + one.a * one.a * 2.);
+        float hb = wb * (.15 + two.a * two.a * 2.);
         k = smoothstep(.25, .75, hb / max(ha + hb, .0001));
     }
     vec3 color = mix(one.rgb, two.rgb, k);
@@ -96,8 +88,8 @@ void fragment() {
     float broad = texture(paint, vec3(uv.yx * .137, 0.)).a;
     color *= .72 + .56 * broad;
     if (fine > 0.) {
-        vec3 bump = textureGrad(relief, vec3(uv, float(ka)), dx, dy).xyz;
-        if (both) bump = mix(bump, textureGrad(relief, vec3(uv, float(kb)), dx, dy).xyz, k);
+        vec3 bump = texture(relief, vec3(uv, float(ka))).xyz;
+        if (both) bump = mix(bump, texture(relief, vec3(uv, float(kb))).xyz, k);
         bump = bump * 2. - 1.;
         n = normalize(n + vec3(bump.x, 0., -bump.y) * 1.1 * fine);
     }

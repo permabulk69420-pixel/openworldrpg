@@ -33,6 +33,7 @@ var pieces: Array[Node] = [] # what is still to be hung on it, last first
 var whose: Chunk # and what it is
 var fine := false
 var going: Array[Node3D] = [] # those on their way out
+var turn := 0 # counts the frames, for what need not be done in every one
 var here := Vector3(1., 1., 0.)
 var stream: PackedVector3Array
 var shore: PackedVector3Array # of the lake
@@ -94,7 +95,9 @@ func _by_distance() -> Array:
 
 func _process(delta: float) -> void:
     _shade(delta)
-    _flow()
+    turn += 1
+    if turn % 8 == 0:
+        _flow(1. - pow(.9, 8.))
     # One of these things a frame at most.
     if unpacking >= 0:
         if WorkerThreadPool.is_task_completed(unpacking):
@@ -122,6 +125,9 @@ func _process(delta: float) -> void:
                 whose = c
                 fine = near
                 unpacking = WorkerThreadPool.add_task(_unpack.bind(scene))
+        return
+    # Nobody gets far enough in these few frames to need more land.
+    if turn % 6:
         return
     for c: Chunk in chunks.values():
         var away := _away(c)
@@ -304,15 +310,18 @@ func height_at(x: float, z: float) -> float:
     return lerpf(lerpf(h[k], h[k + 1], u - i), lerpf(h[k + map.map_width], h[k + map.map_width + 1], u - i), v - j) * step
 
 ## The brook and the lake are heard from their nearest points.
-func _flow() -> void:
-    brook.global_position = brook.global_position.lerp(_nearest(stream), .1)
-    lap.global_position = lap.global_position.lerp(_nearest(shore), .1)
+func _flow(step: float) -> void:
+    brook.global_position = brook.global_position.lerp(_nearest(stream), step)
+    lap.global_position = lap.global_position.lerp(_nearest(shore), step)
 
 func _nearest(line: PackedVector3Array) -> Vector3:
     var best := line[0]
     var p := player.global_position
+    var least := INF
     for at in line:
-        if at.distance_squared_to(p) < best.distance_squared_to(p):
+        var far := at.distance_squared_to(p)
+        if far < least:
+            least = far
             best = at
     return best
 

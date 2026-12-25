@@ -83,16 +83,19 @@ void fragment() {
 #ifndef FLAT
     // A little sky on what is smooth: glass, iron, wet wood.
     vec3 look = normalize(at - eye);
-    float f = .04 + .96 * pow(1. - clamp(-dot(look, n), 0., 1.), 5.);
+    float f = 1. - clamp(-dot(look, n), 0., 1.);
+    f = .04 + .96 * f * f * f * f * f;
     float smooth_ = (1. - t.a) * (1. - t.a) * (1. - v.a) * (1. - moss);
     vec3 r = reflect(look, n);
     c += mix(ground_light * .5, sky_light * .9, smoothstep(-.15, .35, r.y)) * f * smooth_ * s.y;
 #endif
     // What gives light of its own. Runes are blue, and breathe.
-    v.a *= t.b > t.r ? .62 + .38 * sin(TIME * .9 + UV.y * 9.) : 1.;
-    vec3 shine = t.rgb * (.6 + 2.4 * t.a);
-    // Anything else that glows is hot.
-    if (layer < 12.5 || layer > 13.5) shine = mix(vec3(.9, .10, .01), vec3(3.2, 1.0, .16), smoothstep(.25, .8, grey + .22 * sin(TIME * 2.3 + UV.x * 31.) * sin(TIME * 1.7 + UV.y * 23.)));
-    c = mix(c, shine, v.a);
+    if (v.a > 0.) {
+        v.a *= t.b > t.r ? .62 + .38 * sin(TIME * .9 + UV.y * 9.) : 1.;
+        vec3 shine = t.rgb * (.6 + 2.4 * t.a);
+        // Anything else that glows is hot.
+        if (layer < 12.5 || layer > 13.5) shine = mix(vec3(.9, .10, .01), vec3(3.2, 1.0, .16), smoothstep(.25, .8, grey + .22 * sin(TIME * 2.3 + UV.x * 31.) * sin(TIME * 1.7 + UV.y * 23.)));
+        c = mix(c, shine, v.a);
+    }
     ALBEDO = seen(mix(c, mist.rgb, mist.a));
 }

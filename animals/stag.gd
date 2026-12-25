@@ -280,6 +280,7 @@ func _process(delta: float) -> void:
         if state != DOWN:
             _move(delta, y)
             _bleed(delta)
+    preload("res://people/pace.gd").keep(clips, away, delta)
     next_light -= delta
     if next_light < 0.:
         next_light = .2
