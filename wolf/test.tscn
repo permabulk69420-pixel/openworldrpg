@@ -1,0 +1,128 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://wolf/wolf.tscn" id="wolf"]
+[ext_resource type="Script" path="res://wolf/test.gd" id="demo"]
+[ext_resource type="Script" path="res://player/player.gd" id="player"]
+[ext_resource type="Script" path="res://player/hands.gd" id="hands"]
+[ext_resource type="Script" path="res://wolf/clearing.gd" id="clearing"]
+[ext_resource type="Shader" path="res://world/shaders/sky.gdshader" id="sky"]
+[ext_resource type="Texture2D" path="res://world/sky/moon.png" id="moon"]
+[ext_resource type="Shader" path="res://wolf/ground.gdshader" id="field"]
+[ext_resource type="Texture2DArray" path="res://art/ground_paint.webp" id="grain"]
+
+[ext_resource type="Script" path="res://wolf/shield.gd" id="shield"]
+[ext_resource type="PackedScene" path="res://combat/sword.glb" id="blade"]
+
+[ext_resource type="AudioStream" path="res://world/sound/forest.ogg" id="birds"]
+[ext_resource type="AudioStream" path="res://combat/sound/swish_0.wav" id="swish"]
+
+[sub_resource type="ShaderMaterial" id="sky_paint"]
+shader = ExtResource("sky")
+shader_parameter/moon = ExtResource("moon")
+
+[sub_resource type="Sky" id="sky"]
+sky_material = SubResource("sky_paint")
+radiance_size = 0
+
+[sub_resource type="Environment" id="day"]
+background_mode = 2
+sky = SubResource("sky")
+ambient_light_source = 2
+ambient_light_color = Color(0.91, 0.91, 1, 1)
+ambient_light_energy = 0.53
+reflected_light_source = 1
+
+[sub_resource type="BoxShape3D" id="floor"]
+size = Vector3(320, 0.5, 320)
+
+[sub_resource type="ShaderMaterial" id="turf"]
+shader = ExtResource("field")
+shader_parameter/grain = ExtResource("grain")
+
+[sub_resource type="PlaneMesh" id="plane"]
+material = SubResource("turf")
+size = Vector2(320, 320)
+
+[sub_resource type="CapsuleShape3D" id="capsule"]
+radius = 0.22
+height = 1.68
+
+[node name="Test" type="Node3D"]
+script = ExtResource("demo")
+
+[node name="Environment" type="WorldEnvironment" parent="."]
+environment = SubResource("day")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-41, -76, 0)
+light_color = Color(1, 0.91, 0.84, 1)
+light_energy = 0.81
+shadow_enabled = true
+directional_shadow_mode = 0
+directional_shadow_max_distance = 13.0
+shadow_bias = 0.055
+
+[node name="Forest" type="AudioStreamPlayer" parent="."]
+stream = ExtResource("birds")
+volume_db = -6.0
+
+[node name="Swish" type="AudioStreamPlayer3D" parent="."]
+stream = ExtResource("swish")
+volume_db = -4.0
+
+[node name="Ground" type="StaticBody3D" parent="."]
+
+[node name="Surface" type="CollisionShape3D" parent="Ground"]
+position = Vector3(0, -0.25, 0)
+shape = SubResource("floor")
+
+[node name="Grass" type="MeshInstance3D" parent="Ground"]
+mesh = SubResource("plane")
+cast_shadow = 0
+
+[node name="Wood" type="StaticBody3D" parent="."]
+script = ExtResource("clearing")
+
+[node name="Player" type="CharacterBody3D" parent="."]
+position = Vector3(0, 0.02, 2.72)
+collision_layer = 2
+collision_mask = 9
+floor_snap_length = 0.27
+floor_constant_speed = true
+script = ExtResource("player")
+
+[node name="Capsule" type="CollisionShape3D" parent="Player"]
+position = Vector3(0, 0.84, 0)
+shape = SubResource("capsule")
+
+[node name="Origin" type="XROrigin3D" parent="Player"]
+current = true
+
+[node name="Head" type="XRCamera3D" parent="Player/Origin"]
+near = 0.05
+far = 240.0
+current = true
+
+[node name="Left" type="XRController3D" parent="Player/Origin"]
+tracker = &"left_hand"
+pose = &"grip"
+
+[node name="Right" type="XRController3D" parent="Player/Origin"]
+tracker = &"right_hand"
+pose = &"grip"
+
+[node name="Hands" type="Node3D" parent="Player/Origin"]
+script = ExtResource("hands")
+
+[node name="Sword" parent="." instance=ExtResource("blade")]
+
+[node name="Shield" type="MeshInstance3D" parent="."]
+script = ExtResource("shield")
+
+[node name="Wolf" parent="." node_paths=PackedStringArray("player", "head", "sword", "shield") instance=ExtResource("wolf")]
+position = Vector3(0, 0.01, -2.85)
+rotation = Vector3(0, 3.141593, 0)
+player = NodePath("../Player")
+head = NodePath("../Player/Origin/Head")
+sword = NodePath("../Sword")
+shield = NodePath("../Shield")
