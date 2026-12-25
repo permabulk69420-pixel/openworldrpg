@@ -49,6 +49,65 @@ def write(name, x, peak=0.8, soft=0.006):
     print("%-10s %.2f s" % (name, len(x) / SR))
 
 
+def brewing():
+    """What is heard at the herbalist's bench, all of it made up: grit under a pestle, dry leaves, and water."""
+    rng = np.random.default_rng(12)
+    band = lambda x, a, b: signal.sosfilt(signal.butter(2, [a, b], "band", fs=SR, output="sos"), x)
+    span = lambda s: np.arange(int(s * SR)) / SR
+    put = lambda name, x, peak=0.7, soft=0.004: write(f"../../brew/sound/{name}", x, peak, soft)
+
+    def grains(t, n, life):
+        """Many small cracks at odd moments."""
+        x = np.zeros(len(t))
+        x[rng.integers(0, len(t), n)] = rng.exponential(1, n) * rng.choice((-1, 1), n)
+        return np.convolve(x, np.exp(-span(life * 6) / life) * rng.normal(size=int(life * 6 * SR)))[: len(t)]
+
+    def bubble(size, up=1.9):
+        """A bubble rings, and rises as it comes to the top."""
+        t = span(0.05 + size * 0.10)
+        f = 1500 * (1 - size) ** 1.6 + 190
+        return np.sin(2 * np.pi * np.cumsum(f * (1 + (up - 1) * (t / t[-1]) ** 1.5)) / SR) * np.exp(-t * (75 - 45 * size)) * (1 - np.exp(-t * 900))
+
+    def bubbles(s, many, small, big, round_=False):
+        n = int(s * SR)
+        x = np.zeros(n)
+        for _ in range(many):
+            b = bubble(rng.uniform(small, big)) * rng.uniform(0.2, 1) ** 2
+            at = rng.integers(0, n if round_ else max(1, n - len(b)))
+            x[(at + np.arange(len(b))) % n] += b
+        return x
+
+    for i in range(5):
+        t = span(rng.uniform(0.20, 0.30))
+        swell = np.sin(np.pi * (t / t[-1]) ** 0.7) ** 1.2
+        x = band(grains(t, 420, 0.0012), 700, 5200) + 0.35 * band(rng.normal(size=len(t)), 1500, 3500) * 0.3 + 0.8 * band(grains(t, 90, 0.004), 260, 700)
+        put(f"grind_{i}", x * swell, 0.6, 0.02)
+    for i in range(3):
+        t = span(0.32)
+        put(f"rustle_{i}", band(grains(t, 130, 0.0016), 1800, 9000) * np.exp(-t * 7) * (1 - np.exp(-t * 60)), 0.5)
+    for i in range(3):
+        x = np.zeros(int(0.35 * SR))
+        for at, size in ((0.0, 0.5 + 0.1 * i), (0.05, 0.3), (0.11, 0.2)):
+            b = bubble(size, 2.3)
+            x[int(at * SR) : int(at * SR) + len(b)] += b * (1 - at * 4)
+        t = span(0.35)
+        put(f"plop_{i}", x + 0.25 * band(rng.normal(size=len(t)), 900, 5000) * np.exp(-t * 40))
+    t = span(1.1)
+    swell = np.clip(t / 0.08, 0, 1) * np.clip((1.1 - t) / 0.35, 0, 1)
+    put("pour", (bubbles(1.1, 260, 0.05, 0.55) + 0.12 * band(rng.normal(size=len(t)), 600, 4500)) * swell, 0.6)
+    t = span(0.7)
+    put("sift", band(rng.normal(size=len(t)), 2500, 9000) * np.clip(t / 0.05, 0, 1) * np.exp(-t * 5) + band(grains(t, 160, 0.001), 2000, 8000) * np.exp(-t * 4), 0.4)
+    x = np.zeros(int(0.85 * SR))
+    for k in range(7):
+        b = bubble(0.62 - 0.055 * k, 1.6)
+        at = int((0.02 + 0.10 * k) * SR)
+        x[at : at + len(b)] += b
+    put("glug", x)
+    x = bubbles(6.0, 420, 0.25, 0.85, True)
+    x = x / np.abs(x).max() * 0.6
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(SR), "-ac", "1", "-i", "-", "-c:a", "libvorbis", "-q:a", "5", "brew/sound/boil.ogg"], input=x.astype(np.float32).tobytes(), check=True)
+
+
 def night():
     """Crickets near and far for half a minute, and it goes round without a seam."""
     x = clean(read("crickets.mp3"), 900)
@@ -145,6 +204,7 @@ if __name__ == "__main__":
             write(f"../../book/sound/{name}", clean(read(f"{was}.ogg"), 90), 0.7, 0.003)
     night()
     owls()
+    brewing()
     # A bell of about half a tonne, struck once: hum, prime, tierce, quint, nominal and what is above them.
     t = np.arange(int(9 * SR)) / SR
     rng = np.random.default_rng(3)

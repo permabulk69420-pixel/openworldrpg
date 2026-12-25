@@ -8,6 +8,7 @@ const FOLK := {
         "hello": ["Mind the jars. What ails you?", "Shut the door, the damp gets in the sage."],
         "says": [["Show me what you have.", "trade"],
             ["What would you buy?", "Poppies, chamomile, nettles, St John's wort. It all grows out there for nothing, and my knees don't."],
+            ["Can I use your bench?", "If you wipe it after. The book's open at poppy draught, so start with that."],
             ["Goodbye.", "bye"]],
         "sells": {&"salve": 3, &"draught": 2, &"flask": 5, &"herbs": 4, &"chamomile": 3},
         "buys": [&"poppies", &"chamomile", &"nettles", &"herbs", &"flask", &"salve", &"draught"],

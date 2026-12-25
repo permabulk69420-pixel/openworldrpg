@@ -92,7 +92,7 @@ HIGH = {"ground_": 3, "town_": 6}  # stacks, four tiles wide and so many high
 
 
 def settings():
-    for f in [*Path("art").glob("*.png"), *Path("art").glob("*.jpg"), *Path("art").glob("*.webp"), *Path("people").glob("*.jpg"), *Path("people").glob("*.png"), *Path("animals").glob("*.*g"), *Path("world/far").glob("*.png"), *Path("world/sky").glob("*.*[gp]"), *Path("things").glob("*.jpg"), *Path("book").glob("*.jpg"), *Path("book").glob("*.webp")]:
+    for f in [*Path("art").glob("*.png"), *Path("art").glob("*.jpg"), *Path("art").glob("*.webp"), *Path("people").glob("*.jpg"), *Path("people").glob("*.png"), *Path("animals").glob("*.*g"), *Path("world/far").glob("*.png"), *Path("world/sky").glob("*.*[gp]"), *Path("things").glob("*.jpg"), *Path("brew").glob("*.jpg"), *Path("book").glob("*.jpg"), *Path("book").glob("*.webp")]:
         i = f.with_name(f.name + ".import")
         if f.stem == "painted":
             continue

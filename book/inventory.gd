@@ -26,7 +26,7 @@ const HANGS := {
     &"whetstone": [1.35, Vector3(8, 18, -38), Vector3(0, .02, 0), .07, [Vector3(0, -.06, 0), Vector3.ZERO, Vector3(0, .055, 0), .017]],
     &"horseshoe": [1.8, Vector3(10, -16, 14), Vector3(.056, .01, 0), .08, [Vector3(0, -.045, 0), Vector3(.056, .10, 0), Vector3(.112, -.045, 0), .012]],
     &"salve": [2.9, Vector3(24, -20, -8), Vector3.ZERO, .13, [Vector3(0, -.006, 0), Vector3.ZERO, Vector3(0, .008, 0), .034]],
-    &"draught": [2.1, Vector3(14, -20, -11), Vector3(0, .022, 0), .12, [Vector3(0, -.008, 0), Vector3(0, .02, 0), Vector3(0, .06, 0), .022]],
+    &"draught": [1.95, Vector3(16, 0, -12), Vector3(0, .030, 0), .12, [Vector3.ZERO, Vector3(0, .02, 0), Vector3(0, .08, 0), .030]],
     &"poppies": [.82, Vector3(12, 0, 14), Vector3(0, .08, 0), .09, [Vector3(0, -.07, 0), Vector3(0, .10, 0), Vector3(0, .19, 0), .055]],
     &"chamomile": [.88, Vector3(12, 0, 14), Vector3(0, .08, 0), .09, [Vector3(0, -.07, 0), Vector3(0, .10, 0), Vector3(0, .19, 0), .050]],
     &"nettles": [.74, Vector3(12, 0, 14), Vector3(0, .11, 0), .09, [Vector3(0, -.07, 0), Vector3(0, .12, 0), Vector3(0, .25, 0), .060]],

@@ -114,6 +114,16 @@ func _pick(i: int) -> void:
     combat.noise.play("grab", p, .4)
     _bring(List.GROWS[kit], i)
 
+## One thing becomes another in the hand: an empty flask that has been filled.
+func turn_into(t: Thing, kind: StringName) -> void:
+    t.kind = kind
+    t.paint.set_shader_parameter("shine", List.KINDS[kind].shine)
+    var was := t.node
+    t.node = model(kind, t.paint)
+    was.add_sibling(t.node)
+    t.node.global_transform = was.global_transform
+    was.queue_free()
+
 func _hold(t: Thing, i: int) -> void:
     if t.body:
         t.node.reparent(self)

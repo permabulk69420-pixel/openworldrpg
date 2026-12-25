@@ -1068,17 +1068,98 @@ def bench(b):
     for i, z in enumerate((-0.6, -0.36, -0.1, 0.16, 0.42, 0.62)):
         bunch(b, -4.45, 1.5, z, 0.2, (i * 3 + 1) % 10, tie=0.03, spread=0.6)
     # the two lights
-    T.candle(b, -4.2, y, 0.12, 0.13, 0.016, "dish")
+    T.candle(b, -4.22, y, 0.45, 0.13, 0.016, "dish")
     T.rushlight(b, -4.17, y, -0.92, 100)
 
 
-def bench_tools(b):
-    """Every tool that lies on the bench (the game may hide or move them)."""
+# Where the brewing goes on. The game puts the mortar, the pan, what is in the bowls and the flasks there: see brew/brew.gd.
+BREW = dict(
+    bowls=[(-3.85, BENCH_TOP, 0.44), (-3.85, BENCH_TOP, 0.63), (-4.03, BENCH_TOP, 0.44), (-4.03, BENCH_TOP, 0.63)],
+    mortar=(-3.93, BENCH_TOP, 0.19), fire=(-3.93, BENCH_TOP, -0.23), pan=(-3.90, BENCH_TOP, -0.52), flasks=[(-3.86, BENCH_TOP + 0.012, z) for z in (-0.71, -0.79, -0.87)],
+    book=dict(middle=(-4.18, BENCH_TOP + 0.165, 0.03), tilt=52, wide=0.235, high=0.31))
+
+
+def on_book(u, h, w):
+    """A place on the open book: across to the reader's right, out of the page, and down it."""
+    t = math.radians(BREW["book"]["tilt"])
+    return V(BREW["book"]["middle"]) + V((math.sin(t) * h + math.cos(t) * w, math.cos(t) * h - math.sin(t) * w, -u))
+
+
+def recipe_book(b):
+    """An open book on a slanted rest. Its pages are empty: the game writes on them."""
+    wide, high = BREW["book"]["wide"], BREW["book"]["high"]
+    out = on_book(0, 1, 0) - on_book(0, 0, 0)
+
+    def slab(u0, u1, h0, h1, w0, w1, mat, bevel=0.003, **kw):
+        bar(b, on_book(u0, (h0 + h1) / 2, (w0 + w1) / 2), on_book(u1, (h0 + h1) / 2, (w0 + w1) / 2), abs(w1 - w0), abs(h1 - h0), mat, bevel, up=out, **kw)
+
     y = BENCH_TOP
-    # the great mortar and its pestle
-    mortar(b, -4.02, y, 0.42, 0.125)
+    slab(-0.27, 0.27, -0.032, -0.016, -0.165, 0.175, "plank", segs=6, tone=0.36)
+    slab(-0.27, 0.27, -0.016, 0.026, 0.166, 0.182, "plank", tone=0.4)
+    for u in (-0.2, 0.2):
+        p = on_book(u, -0.032, -0.12)
+        bar(b, p, (p.x - 0.03, y, p.z), 0.022, 0.016, "beam", 0.003, up=(0, 0, 1))
+    slab(-wide - 0.012, wide + 0.012, -0.016, -0.006, -high / 2 - 0.008, high / 2 + 0.008, "leather", 0.004, tone=0.42)
+    n = 9
+    page = lambda s, i, w, k=1.0: on_book(s * (0.003 + wide * i / n), k * (0.006 + 0.026 * math.sin(math.pi * min(1, i / n * 1.3) * 0.75) * (1 - 0.35 * i / n)), w * high / 2)
+    for s in (-1, 1):
+        for i in range(n):
+            for k in range(4):
+                w0, w1 = -1 + k / 2, -0.5 + k / 2
+                q = [page(s, i, w0), page(s, i + 1, w0), page(s, i + 1, w1), page(s, i, w1)]
+                g = lambda e: 0.8 if e else 1.0
+                facing(b, q, "linen", out, tone=0.80, grime=0.78 if i == 0 else 0.97, group=("page", s))
+            for w in (-1, 1):
+                facing(b, [page(s, i, w), page(s, i + 1, w), page(s, i + 1, w, -0.7), page(s, i, w, -0.7)], "wax", on_book(0, 0, w) - on_book(0, 0, 0), tone=0.55, grime=0.7)
+        facing(b, [page(s, n, -1), page(s, n, 1), page(s, n, 1, -0.7), page(s, n, -1, -0.7)], "wax", on_book(s, 0, 0) - on_book(0, 0, 0), tone=0.55, grime=0.7)
+    # a ribbon hanging over the foot of it
+    tube(b, [on_book(0.004, 0.012, 0.1), on_book(0.012, 0.03, 0.165), on_book(0.02, 0.034, 0.2), on_book(0.018, 0.03, 0.225)], 0.003, 4, "wool", tone=0.3)
+
+
+def rounder(prof, k=4):
+    """A profile with a smooth curve through its points."""
+    p = [prof[0], *prof, prof[-1]]
+    out = []
+    for a, b, c, d in zip(p, p[1:], p[2:], p[3:]):
+        for i in range(k):
+            t = i / k
+            out.append(tuple(0.5 * (2 * q + (r - o) * t + (2 * o - 5 * q + 4 * r - s) * t * t + (3 * q - o - 3 * r + s) * t ** 3) for o, q, r, s in zip(a, b, c, d)))
+    return [(max(r, 0.0), h) for r, h in out] + [prof[-1]]
+
+
+def bowl(b, x, y, z, r=0.078):
+    """A turned wooden bowl, empty."""
+    lathe(b, (x, y, z), [(0, 0.004), (0.036, 0), (0.040, 0.006), (0.062, 0.022), (r * 0.97, 0.046), (r, 0.054), (r - 0.004, 0.057), (r - 0.009, 0.053), (0.060, 0.030),
+                         (0.036, 0.013), (0, 0.010)], 26, "plank", tone=b.tone(0.16, 0.42), grime=0.9)
+
+
+def bench_tools(b):
+    """Every tool that lies on the bench. From left to right: herbs, mortar, fire, pan and flasks, with the recipe behind."""
+    y = BENCH_TOP
+    recipe_book(b)
+    for p in BREW["bowls"]:
+        bowl(b, *p)
+    # a flat clay dish for the coals, black inside
+    x, _, z = BREW["fire"]
+    lathe(b, (x, y, z), [(0, 0.004), (0.078, 0), (0.084, 0.008), (0.116, 0.030), (0.126, 0.052), (0.122, 0.057), (0.114, 0.052), (0.104, 0.034), (0.07, 0.02), (0, 0.018)],
+          30, "pot", rough=0.02, tone=0.4, grime=0.6)
+    for k in range(3):
+        a = TAU * k / 3 + 0.3
+        blob(b, (x + math.cos(a) * 0.075, y + 0.006, z + math.sin(a) * 0.075), 0.02, 0.014, 0.02, "pot", 8, 5, 0.1, tone=0.35)
+    # a straw ring where the pan stands when it is off the fire
+    x, _, z = BREW["pan"]
+    for r, h in ((0.075, 0.006), (0.064, 0.007), (0.053, 0.006)):
+        hoop(b, (x, y + h, z), r, 0.0065, "straw", 24, sect=5, tone=b.tone(0.1, 0.32))
+    # a tray for the flasks
+    zs = [p[2] for p in BREW["flasks"]]
+    x = BREW["flasks"][0][0]
+    block(b, (x - 0.05, y, min(zs) - 0.052), (x + 0.05, y + 0.012, max(zs) + 0.052), "plank", 0.003, tone=0.35)
+    for s in (-1, 1):
+        block(b, (x + s * 0.05 - 0.005, y, min(zs) - 0.057), (x + s * 0.05 + 0.005, y + 0.026, max(zs) + 0.057), "plank", 0.002, tone=0.4)
+    for z in (min(zs) - 0.052, max(zs) + 0.052):
+        block(b, (x - 0.05, y, z - 0.005), (x + 0.05, y + 0.026, z + 0.005), "plank", 0.002, tone=0.4)
     # balance scales
-    sx, sz = -4.17, 0.71
+    sx, sz = -4.24, 0.76
     lathe(b, (sx, y, sz), [(0, 0), (0.07, 0), (0.072, 0.02), (0.03, 0.03), (0.012, 0.05), (0.009, 0.3), (0.017, 0.315), (0.006, 0.335), (0, 0.34)], 16,
           "painted", uv=BRASS, tone=0.55)
     bar(b, (sx, y + 0.315, sz - 0.17), (sx, y + 0.3, sz + 0.17), 0.012, 0.012, "iron", 0.002, tone=0.45)
@@ -1090,34 +1171,14 @@ def bench_tools(b):
             tube(b, [top, (sx + math.cos(a) * 0.063, py + 0.012, top.z + math.sin(a) * 0.063)], 0.0016, 4, "iron", tone=0.5, caps=(False, False))
         lathe(b, (sx, py, top.z), [(0, 0), (0.04, 0.003), (0.068, 0.018), (0.064, 0.019), (0.038, 0.008), (0, 0.006)], 18, "painted", uv=BRASS, tone=0.7)
     for i, (dz, r) in enumerate(((0.0, 0.024), (0.055, 0.019), (0.1, 0.014), (0.138, 0.011))):
-        lathe(b, (-4.0, y, 0.66 + dz), [(r, 0), (r, r * 1.4), (r * 0.4, r * 1.55), (r * 0.45, r * 2.0), (0, r * 2.05)], 12, "iron", tone=0.35)
-    # the open book, ink blotched, with a quill and an ink pot
-    with b.at(-3.9, y, 0.66, -84):
-        block(b, (-0.19, 0.0, -0.125), (0.19, 0.012, 0.125), "leather", 0.004, tone=0.45)
-        for s in (-1, 1):
-            n = 8
-            page = lambda i, v: V((s * (0.004 + 0.172 * i / n), 0.014 + 0.022 * math.sin(math.pi * min(1, i / n * 1.3) * 0.75) * (1 - 0.3 * i / n), v * 0.112))
-            for i in range(n):
-                facing(b, [page(i, -1), page(i + 1, -1), page(i + 1, 1), page(i, 1)], "linen", UP, tone=0.92, grime=1.0 if i else 0.7)
-                for v in (-1, 1):
-                    facing(b, [page(i, v), page(i + 1, v), page(i + 1, v) * 1 - V((0, page(i + 1, v).y - 0.012, 0)), V((page(i, v).x, 0.012, v * 0.112))],
-                           "wax", (0, 0, v), tone=0.6)
-            for row in range(9):
-                v = -0.8 + row * 0.2
-                e = n - 1 - b.rng.randrange(3)
-                for i in range(1, e):
-                    a, c = page(i, v) + V((0, 0.0012, 0)), page(i + 1, v) + V((0, 0.0012, 0))
-                    c = a.lerp(c, 0.82)
-                    facing(b, [a, c, c + V((0, 0, 0.006)), a + V((0, 0, 0.006))], "coal", UP, tone=0.3)
-        for _ in range(4):
-            p = V((b.rng.uniform(-0.15, 0.15), 0.037, b.rng.uniform(-0.09, 0.09)))
-            r = b.rng.uniform(0.005, 0.013)
-            facing(b, [p + V((math.cos(TAU * k / 8) * r * b.rng.uniform(.6, 1.3), 0, math.sin(TAU * k / 8) * r)) for k in range(8)], "coal", UP, tone=0.25)
-    lathe(b, (-4.2, y, 0.42), [(0, 0.003), (0.028, 0), (0.031, 0.035), (0.018, 0.048), (0.015, 0.05), (0.01, 0.04)], 14, "pot", tone=0.25)
-    tube(b, [(-4.2, y + 0.04, 0.42), (-4.23, y + 0.19, 0.38)], 0.0022, 5, "wax", tone=0.7)
-    leaf(b, (-4.213, y + 0.1, 0.403), (-0.022, 0.11, -0.03), "pale", 0.2)
+        lathe(b, (-4.10 + dz, y, 0.86), [(r, 0), (r, r * 1.4), (r * 0.4, r * 1.55), (r * 0.45, r * 2.0), (0, r * 2.05)], 12, "iron", tone=0.35)
+    # an ink pot with a quill
+    ix, iz = -4.26, -0.32
+    lathe(b, (ix, y, iz), [(0, 0.003), (0.028, 0), (0.031, 0.035), (0.018, 0.048), (0.015, 0.05), (0.01, 0.04)], 14, "pot", tone=0.25)
+    tube(b, [(ix, y + 0.04, iz), (ix - 0.03, y + 0.19, iz - 0.04)], 0.0022, 5, "wax", tone=0.7)
+    leaf(b, (ix - 0.013, y + 0.1, iz - 0.017), (-0.022, 0.11, -0.03), "pale", 0.2)
     # sand glass
-    gx, gz = -4.22, 0.27
+    gx, gz = -4.24, 0.345
     for yy in (0.0, 0.15):
         lathe(b, (gx, y + yy, gz), [(0, 0), (0.045, 0), (0.047, 0.006), (0.045, 0.012), (0, 0.012)], 14, "plank", tone=0.4)
     for k in range(3):
@@ -1137,49 +1198,16 @@ def bench_tools(b):
         if k in (0, 2, 4):
             facing(b, [c + side * math.cos(TAU * i / 10) * r + UP * math.sin(TAU * i / 10) * r for i in range(10)], "coal", (math.cos(a), 0, math.sin(a)), tone=0.15, grime=0.3)
     cu = BRASS
-    lathe(b, (ax, y + 0.17, az), [(0.05, 0), (0.092, 0.025), (0.1, 0.07), (0.082, 0.115), (0.048, 0.14), (0.052, 0.152)], 22, "leather", tone=0.62)
+    lathe(b, (ax, y + 0.17, az), rounder([(0.05, 0), (0.092, 0.025), (0.1, 0.07), (0.082, 0.115), (0.048, 0.14), (0.052, 0.152)]), 28, "leather", tone=0.62)
     hoop(b, (ax, y + 0.318, az), 0.052, 0.006, "leather", 20, sect=5, tone=0.3)
-    lathe(b, (ax, y + 0.322, az), [(0.05, 0), (0.066, 0.02), (0.07, 0.055), (0.054, 0.09), (0.02, 0.112), (0.012, 0.125), (0, 0.128)], 22, "pot", tone=0.7)
+    lathe(b, (ax, y + 0.322, az), rounder([(0.05, 0), (0.066, 0.02), (0.07, 0.055), (0.054, 0.09), (0.02, 0.112), (0.012, 0.125), (0, 0.128)]), 28, "pot", tone=0.7)
     spout = [V((ax, y + 0.372, az + 0.062)), V((ax + 0.012, y + 0.36, az + 0.13)), V((ax + 0.025, y + 0.29, az + 0.215)), V((ax + 0.035, y + 0.2, az + 0.27))]
     tube(b, spout, [0.02, 0.015, 0.01, 0.008], 10, "leather", tone=0.55)
     rx, rz = ax + 0.037, az + 0.285
     hoop(b, (rx, y + 0.012, rz), 0.04, 0.012, "straw", 16, sect=6, tone=0.3)
-    lathe(b, (rx, y + 0.012, rz), [(0, 0.004), (0.035, 0.006), (0.056, 0.032), (0.058, 0.058), (0.043, 0.09), (0.016, 0.108), (0.013, 0.165), (0.019, 0.172)],
-          18, "painted", uv=GLASS["green"], tone=0.42)
-    # a rack of empty flasks at the back
-    for x in (-4.3, -4.2):
-        bar(b, (x, y + 0.052, -0.46), (x, y + 0.052, -0.1), 0.018, 0.016, "plank", 0.003)
-    for z in (-0.46, -0.1):
-        block(b, (-4.31, y, z - 0.008), (-4.19, y + 0.066, z + 0.008), "plank", 0.004)
-    for i in range(5):
-        z = -0.42 + i * 0.07
-        lathe(b, (-4.25, y + 0.004, z), [(0, 0.003), (0.022, 0), (0.026, 0.012), (0.027, 0.05), (0.01, 0.075), (0.009, 0.11), (0.0135, 0.116)], 14,
-              "painted", uv=GLASS["green" if i % 2 else "blue" if i == 2 else "green"], tone=0.45)
-    # board with a root half chopped, and two knives
-    with b.at(-3.87, y, -0.46, 6):
-        block(b, (-0.11, 0.0, -0.15), (0.11, 0.024, 0.15), "plank", 0.006, tone=0.68)
-        tube(b, [(-0.03, 0.043, -0.11), (-0.015, 0.046, -0.05), (-0.028, 0.042, 0.01)], [0.008, 0.022, 0.02], 10, "beam", tone=0.75)
-        for i in range(2):
-            tube(b, [(-0.015, 0.042 - i * 0.008, -0.07 + i * 0.03), (-0.07, 0.03, -0.09 + i * 0.05)], [0.007, 0.001], 5, "beam", tone=0.75)
-        lathe(b, (-0.028, 0.042, 0.01), [(0.02, 0), (0.0, 0.002)], 10, "wax", axis=(-0.2, 0, 1), tone=0.45)
-        for i in range(7):
-            lathe(b, (-0.04 + b.rng.uniform(-0.035, 0.045), 0.026 + (i % 2) * 0.004, 0.05 + b.rng.uniform(-0.02, 0.06)),
-                  [(0.019, 0), (0.018, 0.008), (0.0, 0.009)], 10, "wax", axis=(b.rng.uniform(-.3, .3), 1, b.rng.uniform(-.3, .3)), tone=0.45)
-        T.knife(b, 0.055, 0.025, 0.02, 80)
-    T.knife(b, -3.79, y, -0.72, 15)
-    # sieve leaning flat, with a little powder
-    px, pz = -3.9, -0.83
-    lathe(b, (px, y, pz), [(0.092, 0), (0.096, 0.005), (0.096, 0.055), (0.086, 0.055), (0.084, 0.008)], 24, "plank", tone=0.6)
-    for i in range(-5, 6):
-        w = math.sqrt(max(0.0, 0.084 ** 2 - (i * 0.015) ** 2))
-        tube(b, [(px - w, y + 0.012, pz + i * 0.015), (px + w, y + 0.012, pz + i * 0.015)], 0.0016, 3, "straw", caps=(False, False))
-        tube(b, [(px + i * 0.015, y + 0.0135, pz - w), (px + i * 0.015, y + 0.0135, pz + w)], 0.0016, 3, "straw", caps=(False, False))
-    # measuring spoons on a ring of cord
-    for k, (ang, s) in enumerate(((150, 1.0), (175, 0.8), (200, 0.62))):
-        with b.at(-3.8, y + 0.002 * k, -0.24, ang + 180):
-            blob(b, (0.13 * s, 0.006 * s, 0), 0.026 * s, 0.009 * s, 0.022 * s, "pewter", 12, 5, 0.0, tone=0.6)
-            tube(b, [(0.02, 0.005, 0), (0.11 * s, 0.006, 0)], 0.004, 6, "pewter")
-    hoop(b, (-3.8, y + 0.006, -0.24), 0.02, 0.0025, "straw", 12, sect=4)
+    lathe(b, (rx, y + 0.012, rz), rounder([(0, 0.004), (0.035, 0.006), (0.056, 0.032), (0.058, 0.058), (0.043, 0.09), (0.016, 0.108), (0.013, 0.165), (0.019, 0.172)]),
+          24, "painted", uv=GLASS["green"], tone=0.42)
+    T.knife(b, -3.79, y, 0.84, 100)
 
 
 # ---------------------------------------------------------------- the rest of the tower
@@ -1691,6 +1719,8 @@ def write_places():
         keeper=dict(pos=r3(KEEPER), facing=[-1, 0, 0], yaw_deg=-90),
         mortar=r3(MORTAR),
         bench=dict(pos=[-3.35, FY, 0.0], facing=[-1, 0, 0], yaw_deg=-90, top_y=round(BENCH_TOP, 3)),
+        brew=BREW,
+        glows=[[BREW["fire"][0], BREW["fire"][1] + 0.055, BREW["fire"][2]]],
         counter_top_y=round(CTOP, 3),
         windows=T.EXTRA.get("windows", []),
     )

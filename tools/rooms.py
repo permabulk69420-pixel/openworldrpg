@@ -93,7 +93,7 @@ def for_the_game(places, R):
     stand = [ring[0], places["floor_y_at_door"], ring[2]] + faces * 0.75
     return dict(
         fire=places["fire"], flames=places["flames"], floor=places["floor_y"], stair=places.get("stair"), door=dict(ring=ring.tolist(), faces=faces.tolist(), stand=stand.tolist()),
-        guests=[dict(who=who, at=seats[seat][0], faces=np.radians(seats[seat][1]), does=does) for who, seat, does in R["guests"]],
+        brew=places.get("brew"), guests=[dict(who=who, at=seats[seat][0], faces=np.radians(seats[seat][1]), does=does) for who, seat, does in R["guests"]],
     )
 
 
@@ -116,6 +116,8 @@ def room(name):
     lamps = [w for _, p, _ in pieces for w in M.windows(p[0], p[4], p[3][p[4]][:, :, 3].min(1) > 0.5, R["day"])]
     say(len(lamps), "windows,", len(places["flames"]), "flames")
     candles = [flame(np.add(f, (0, 0.022, 0)), 0.011, R["candle"]) for f in places["flames"]]
+    # A dish of coals: wider, redder and weaker than a candle.
+    candles += [flame(f, 0.05, np.multiply(R["candle"], (0.026, 0.019, 0.012))) for f in places.get("glows", [])]
     lamps += candles
     hearth = np.array(places["fire"], float)
     fire = [flame(hearth + (0, 0.16, 0), R["hearth_wide"], (R["hearth"],) * 3)]

@@ -523,40 +523,38 @@ def salve(fine):
 
 
 def draught(fine):
-    """Amber glass with something dark red in it, corked and sealed, with a paper label."""
+    """The flask again, filled to the shoulder with a dark red brew, with a tag on a string."""
     n = 40 if fine else 22
-    red = look("red", col=(0.16, 0.012, 0.006), rough=0.07)
-    amber = look("amber", col=(0.46, 0.17, 0.012), rough=0.07)
-    cork = look("cork", col=(0.36, 0.22, 0.10))
-    wax = mottled("wax", (0.26, 0.018, 0.010), (0.40, 0.040, 0.018), 120, 0.35)
-    paper = mottled("paper", (0.72, 0.60, 0.38), (0.82, 0.72, 0.50), 90, 0.85)
-    ink = look("ink", col=(0.035, 0.018, 0.010), rough=0.8)
-    low = -0.033
+    brew = mottled("brew", (0.090, 0.004, 0.003), (0.052, 0.022, 0.007), 45, 0.07)
+    rim = look("level", col=(0.36, 0.085, 0.035), rough=0.1)
+    glass, cork = look("glass", col=(0.05, 0.12, 0.07), rough=0.08), look("cork", col=(0.34, 0.2, 0.1))
+    twine = look("twine", col=(0.42, 0.30, 0.16))
+    skin = mottled("parchment", (0.66, 0.52, 0.30), (0.76, 0.64, 0.41), 140, 0.9)
+    low = -0.028
     lay = lambda name, prof, m, k=n: lathe(name, [(r, z + low) for r, z in prof], m, k)
-    out = [lay("belly", [(0, 0), (0.022, 0), (0.0268, 0.003), (0.0282, 0.010), (0.0280, 0.030), (0.0280, 0.048), (0.0268, 0.056)], red),
-           lay("neck", [(0.0268, 0.056), (0.0215, 0.064), (0.0135, 0.071), (0.0100, 0.077), (0.0096, 0.090), (0.0122, 0.092), (0.0122, 0.096), (0.0090, 0.097)], amber),
-           lay("cork", [(0.0085, 0.096), (0.0094, 0.104), (0.0080, 0.106)], cork, n // 2)]
-    seal = [(0.0130, 0.0915), (0.0136, 0.096), (0.0112, 0.0985), (0.0110, 0.1065), (0.0090, 0.1095), (0, 0.1100)]
-
-    def drip(i, k):
-        a = TAU * k / n
-        r, z = seal[i]
-        if i == 0:
-            z -= max(0, math.sin(3 * a + 1.3)) ** 3 * 0.009 + max(0, math.sin(5 * a)) ** 4 * 0.004
-        return (r * math.cos(a), r * math.sin(a), z + low)
-
-    out.append(faces("wax", grid(drip, range(len(seal)), range(n + 1)), wax, 55, core=(0, 0, low + 0.095)))
-    face = -math.pi / 2
-
-    def on(a, z, up=0.0):
-        r = 0.0287 + up
-        return (r * math.cos(face + a), r * math.sin(face + a), z + low)
-
-    m = 12 if fine else 8
-    out.append(faces("label", grid(on, span(-0.95, 0.95, m), [0.0145, 0.028, 0.0445]), paper))
-    for z, a0, a1 in ((0.0375, -0.55, 0.50), (0.0300, -0.68, 0.66), (0.0225, -0.50, 0.28)):
-        wave = lambda a, v: on(a, z + v * 0.0013 + 0.0009 * math.sin(a * 17 + z * 900), 0.0005)
-        out.append(faces("ink", grid(wave, span(a0, a1, 7), [-1, 1]), ink))
+    # the flask's own outline, cut at the level
+    out = [lay("brew", [(0, 0), (0.024, 0), (0.034, 0.003), (0.0395, 0.012), (0.041, 0.024), (0.0385, 0.038), (0.031, 0.051), (0.0295, 0.0525)], brew),
+           lay("level", [(0.0295, 0.0525), (0.0275, 0.0545)], rim),
+           lay("flask", [(0.0275, 0.0545), (0.021, 0.061), (0.0140, 0.069), (0.0115, 0.078), (0.0110, 0.094), (0.0150, 0.097), (0.0152, 0.102), (0.0115, 0.104), (0, 0.104)], glass),
+           lay("cork", [(0, 0.1), (0.0098, 0.1), (0.0108, 0.117), (0.0095, 0.1185), (0, 0.1185)], cork, n // 2)]
+    for i in range(2):
+        out.append(tube("twine", [(math.cos(t) * 0.0127, math.sin(t) * 0.0127, 0.0775 + low + i * 0.0027) for t in [TAU * k / 18 for k in range(18)]], 0.0014, twine, True))
+    a = -1.95
+    way, side = Vector((math.cos(a), math.sin(a), 0)), Vector((-math.sin(a), math.cos(a), 0))
+    at = lambda r, z, s=0.0: way * r + side * s + Vector((0, 0, z + low))
+    out.append(tube("twine", [at(0.013, 0.079), at(0.0195, 0.075), at(0.0255, 0.0655), at(0.0275, 0.0600)], 0.0008, twine, fine=1 if fine else 0))
+    # the tag lies out over the shoulder
+    top, foot = at(0.0262, 0.0635), at(0.0438, 0.0405)
+    down = (foot - top).normalized()
+    off = side.cross(down).normalized()
+    if off.dot(way) < 0:
+        off = -off
+    ring = [top + side * s + down * d for s, d in ((-0.0045, 0), (0.0045, 0), (0.0095, 0.006), (0.0095, 0.029), (-0.0095, 0.029), (-0.0095, 0.006))]
+    out.append(loft("tag", [[q for q in ring], [q + off * 0.0009 for q in ring]], skin, 30))
+    hole = [top + down * 0.0045 + off * 0.0012 + side * 0.0016 * math.cos(t) + down * 0.0016 * math.sin(t) for t in [TAU * k / 6 for k in range(6)]]
+    if (hole[1] - hole[0]).cross(hole[2] - hole[1]).dot(off) < 0:
+        hole = hole[::-1]
+    out.append(faces("hole", [hole], look("hole", col=(0.05, 0.03, 0.015), rough=0.9)))
     return out
 
 
@@ -781,7 +779,7 @@ THINGS = {
     "apples": (apples, (0.2, -1, 0.55), (0, 0, 1), 0), "loaf": (loaf, (0.55, -1, 0.62), (0, 0, 1), 0), "flask": (flask, (0.2, -1, 0.28), (0, 0, 1), 0), "herbs": (herbs, (0, 0, 1), (0, 1, 0), -12),
     "cheese": (cheese, (0.80, 0.55, -0.30), (0, 1, 0), -18), "ale": (ale, (0.1, -1, 0.62), (0, 0, 1), 0), "knife": (knife, (0.12, -1, 0.06), (0, 0, 1), -40),
     "whetstone": (whetstone, (0.95, -1, 0.12), (0, 0, 1), -38), "horseshoe": (horseshoe, (0.32, -1, 0.16), (0, 0, 1), -18), "salve": (salve, (0.15, -1, 0.32), (0, 0, 1), 0),
-    "draught": (draught, (0.12, -1, 0.26), (0, 0, 1), 0), "poppies": (poppies, (0, 0, 1), (0, 1, 0), -8), "chamomile": (chamomile, (0, 0, 1), (0, 1, 0), 10),
+    "draught": (draught, (0.2, -1, 0.28), (0, 0, 1), 0), "poppies": (poppies, (0, 0, 1), (0, 1, 0), -8), "chamomile": (chamomile, (0, 0, 1), (0, 1, 0), 10),
     "nettles": (nettles, (0, 0, 1), (0, 1, 0), -10),
 }
 MODELS = ("apples", "loaf", "flask", "herbs", "cheese", "ale", "knife", "whetstone", "horseshoe", "salve", "draught", "poppies", "chamomile", "nettles")
