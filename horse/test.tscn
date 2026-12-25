@@ -1,0 +1,108 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://horse/horse.tscn" id="horse"]
+[ext_resource type="Script" path="res://horse/ride.gd" id="ride"]
+[ext_resource type="Script" path="res://player/player.gd" id="player"]
+[ext_resource type="Script" path="res://player/hands.gd" id="hands"]
+[ext_resource type="Script" path="res://horse/paddock.gd" id="paddock"]
+[ext_resource type="Shader" path="res://world/shaders/sky.gdshader" id="sky"]
+[ext_resource type="Texture2D" path="res://world/sky/moon.png" id="moon"]
+[ext_resource type="Shader" path="res://horse/field.gdshader" id="field"]
+[ext_resource type="Texture2DArray" path="res://art/ground_paint.webp" id="grain"]
+
+[sub_resource type="ShaderMaterial" id="sky_paint"]
+shader = ExtResource("sky")
+shader_parameter/moon = ExtResource("moon")
+
+[sub_resource type="Sky" id="sky"]
+sky_material = SubResource("sky_paint")
+radiance_size = 0
+
+[sub_resource type="Environment" id="day"]
+background_mode = 2
+sky = SubResource("sky")
+ambient_light_source = 2
+ambient_light_color = Color(0.91, 0.91, 1, 1)
+ambient_light_energy = 0.59
+reflected_light_source = 1
+
+[sub_resource type="BoxShape3D" id="floor"]
+size = Vector3(320, 0.5, 320)
+
+[sub_resource type="ShaderMaterial" id="turf"]
+shader = ExtResource("field")
+shader_parameter/grain = ExtResource("grain")
+
+[sub_resource type="PlaneMesh" id="plane"]
+material = SubResource("turf")
+size = Vector2(320, 320)
+
+[sub_resource type="CapsuleShape3D" id="capsule"]
+radius = 0.22
+height = 1.68
+
+[node name="Test" type="Node3D"]
+
+[node name="Environment" type="WorldEnvironment" parent="."]
+environment = SubResource("day")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-34, -57, 0)
+light_color = Color(1, 0.91, 0.84, 1)
+light_energy = 1.02
+shadow_enabled = true
+directional_shadow_mode = 0
+directional_shadow_max_distance = 13.0
+shadow_bias = 0.055
+
+[node name="Ground" type="StaticBody3D" parent="."]
+
+[node name="Surface" type="CollisionShape3D" parent="Ground"]
+position = Vector3(0, -0.25, 0)
+shape = SubResource("floor")
+
+[node name="Grass" type="MeshInstance3D" parent="Ground"]
+mesh = SubResource("plane")
+cast_shadow = 0
+
+[node name="Paddock" type="StaticBody3D" parent="."]
+script = ExtResource("paddock")
+
+[node name="Horse" parent="." instance=ExtResource("horse")]
+
+[node name="Player" type="CharacterBody3D" parent="."]
+position = Vector3(-2.54, 0.02, -1.23)
+rotation = Vector3(0, -2.015, 0)
+collision_layer = 2
+collision_mask = 9
+floor_snap_length = 0.27
+floor_constant_speed = true
+script = ExtResource("player")
+
+[node name="Capsule" type="CollisionShape3D" parent="Player"]
+position = Vector3(0, 0.84, 0)
+shape = SubResource("capsule")
+
+[node name="Origin" type="XROrigin3D" parent="Player"]
+current = true
+
+[node name="Head" type="XRCamera3D" parent="Player/Origin"]
+near = 0.05
+far = 240.0
+current = true
+
+[node name="Left" type="XRController3D" parent="Player/Origin"]
+tracker = &"left_hand"
+pose = &"grip"
+
+[node name="Right" type="XRController3D" parent="Player/Origin"]
+tracker = &"right_hand"
+pose = &"grip"
+
+[node name="Hands" type="Node3D" parent="Player/Origin"]
+script = ExtResource("hands")
+
+[node name="Ride" type="Node" parent="." node_paths=PackedStringArray("horse", "player")]
+script = ExtResource("ride")
+horse = NodePath("../Horse")
+player = NodePath("../Player")
