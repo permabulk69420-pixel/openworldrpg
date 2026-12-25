@@ -1,10 +1,7 @@
 extends Node3D
-## Taking a deer apart. Hold a knife to him where he lies and draw it over him: first the hide comes off, and then the meat,
-## a piece at a time. What comes off lies there to be picked up.
+## Taking a deer apart, or a wolf. Hold a knife to him where he lies and draw it over him: first the hide comes off, and then
+## the meat, a piece at a time. What comes off lies there to be picked up. What there is on each he says himself, in GIVES.
 
-const HIDE := 2.6 # metres of cutting until the hide is off
-const PIECE := 1.0 # and for each piece of meat
-const MEAT := 4
 const SOUNDS := .15 # metres from one sound of cutting to the next
 
 @export var wild: Node3D
@@ -12,7 +9,7 @@ const SOUNDS := .15 # metres from one sound of cutting to the next
 @export var carry: Node3D
 @export var combat: Node3D
 
-var was: Array[Vector3] = [Vector3.INF, Vector3.INF] # where the blade was, seen from the deer
+var was: Array[Vector3] = [Vector3.INF, Vector3.INF] # where the blade was, seen from him
 var since := 0.
 
 func _ready() -> void:
@@ -34,8 +31,8 @@ func _process(delta: float) -> void:
 func _under(knife: Node3D) -> Node3D:
     var a := knife.global_transform * Vector3(0, .055, 0)
     var b := knife.global_transform * Vector3(0, .168, 0)
-    for s: Node3D in wild.all:
-        if s.state != s.DOWN or s.fell < 1.4 or s.taken > MEAT or s.global_position.distance_squared_to(a) > 4.:
+    for s: Node3D in wild.all + wild.wolves:
+        if s.state != s.DOWN or s.fell < 1.4 or s.taken >= s.GIVES.size() or s.global_position.distance_squared_to(a) > 4.:
             continue
         for part: Array in s.body():
             if part[0] in ["head"] or part[3] < .05 * s.size:
@@ -54,14 +51,13 @@ func _cut(s: Node3D, i: int, far: float, at: Vector3) -> void:
     if since > SOUNDS:
         since = 0.
         combat.noise.play("cut", at, .8)
+    var piece: Array = s.GIVES[s.taken]
     if s.taken == 0:
-        s.skinned(clampf(s.cut / HIDE, 0., 1.))
-        if s.cut >= HIDE:
-            _off(s, &"hide", at, i)
-    elif s.cut >= PIECE:
-        _off(s, &"venison", at, i)
-        s.spent(float(s.taken - 1) / MEAT)
-        if s.taken > MEAT:
+        s.skinned(clampf(s.cut / piece[1], 0., 1.))
+    if s.cut >= piece[1]:
+        _off(s, piece[0], at, i)
+        s.spent(float(s.taken - 1) / maxi(1, s.GIVES.size() - 1))
+        if s.taken >= s.GIVES.size():
             was[i] = Vector3.INF
 
 func _off(s: Node3D, kind: StringName, at: Vector3, i: int) -> void:

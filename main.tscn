@@ -189,12 +189,14 @@ hands = NodePath("../Player/Origin/Hands")
 carry = NodePath("../Carry")
 combat = NodePath("../Combat")
 
-[node name="Wild" type="Node3D" parent="World" node_paths=PackedStringArray("world", "head", "day", "combat")]
+[node name="Wild" type="Node3D" parent="World" node_paths=PackedStringArray("world", "head", "day", "combat", "things", "life")]
 script = ExtResource("15")
 world = NodePath("..")
 head = NodePath("../../Player/Origin/Head")
 day = NodePath("../../Day")
 combat = NodePath("../../Combat")
+things = NodePath("../../Things")
+life = NodePath("../../Life")
 
 [node name="Horses" type="Node3D" parent="World" node_paths=PackedStringArray("world", "head")]
 script = ExtResource("28")

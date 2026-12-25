@@ -37,6 +37,9 @@ var turn := 0 # counts the frames, for what need not be done in every one
 var here := Vector3(1., 1., 0.)
 var stream: PackedVector3Array
 var shore: PackedVector3Array # of the lake
+var lake := PackedVector2Array()
+var basin := Rect2()
+var brooks := {} # points of the stream by squares of eight metres
 var sun_way := Vector3.UP # day.gd sets this and the next two
 var suns := Vector3(0, 0, 1) # how much each of the baked suns counts now
 var lows := Vector2.ZERO
@@ -308,6 +311,26 @@ func height_at(x: float, z: float) -> float:
     var h := map.map_data
     var k := j * map.map_width + i
     return lerpf(lerpf(h[k], h[k + 1], u - i), lerpf(h[k + map.map_width], h[k + map.map_width + 1], u - i), v - j) * step
+
+## Is there water there, too deep to walk in dry?
+func wet(x: float, z: float) -> bool:
+    var p := Vector2(x, z)
+    if lake.is_empty():
+        for at in shore:
+            lake.append(Vector2(at.x, at.z))
+            basin = basin.expand(lake[-1]) if lake.size() > 1 else Rect2(lake[-1], Vector2.ZERO)
+        for at in stream:
+            var c := Vector2i(floori(at.x / 8.), floori(at.z / 8.))
+            brooks.get_or_add(c, []).append(Vector2(at.x, at.z))
+    if basin.has_point(p) and Geometry2D.is_point_in_polygon(p, lake):
+        return true
+    var c := Vector2i(floori(x / 8.), floori(z / 8.))
+    for i in range(-1, 2):
+        for j in range(-1, 2):
+            for q: Vector2 in brooks.get(c + Vector2i(i, j), []):
+                if q.distance_squared_to(p) < 9.:
+                    return true
+    return false
 
 ## The brook and the lake are heard from their nearest points.
 func _flow(step: float) -> void:

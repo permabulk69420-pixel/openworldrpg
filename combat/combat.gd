@@ -1,7 +1,7 @@
 extends Node3D
-## The practice sword that the player takes from the rack, and what happens when it meets the swordmaster, his sword or
-## anything else. Everything here moves once a frame, after the hands and the swordmaster have said what they want, in
-## steps small enough that a fast blade cannot pass through another.
+## The practice sword that the player takes from the rack, and what happens when it meets the swordmaster, or anybody else
+## who fights, his sword, a beast or anything else. Everything here moves once a frame, after the hands and the others have
+## said what they want, in steps small enough that a fast blade cannot pass through another.
 
 const Feel := preload("feel.gd")
 const Blade := preload("blade.gd")
@@ -11,6 +11,7 @@ const GRIPS := preload("res://player/hands/grips.gd").GRIPS
 const STEP := .05 # how far a tip may go in one step
 const MOST := 14
 const HILT := -.15 # your blade stops his from here up: the hilt counts too
+const MANY := 3 # how many swords can be at you at once
 const FEELERS := [.22, .42, .60, .76, .885] # where along the blade walls and fences are felt for
 
 enum {RACK, HELD, LOOSE, HIP, BAG}
@@ -33,9 +34,10 @@ var near: Array[bool] = [false, false]
 var fallen: Loose
 var hip := 0 # which one it hangs at
 var master: Person
-var side := Vector3.ZERO # which side of his blade yours is on
-var apart := 1. # seconds since they last touched
-var clear := {} # when a blade was last on him, and on you, and how hard
+var side := {} # for each who fights, which side of his blade yours is on
+var apart := {} # and seconds since they last touched
+var clear := {} # when a blade was last on him, and his on you, and how hard
+var edge := 0. # 0 is wood and 1 is steel
 var felt := PackedVector3Array()
 var hissed := 0.
 var knocked := 1.
@@ -92,31 +94,47 @@ func _process(delta: float) -> void:
         _find_master()
     delta = clampf(delta, .001, .05)
     _hands(delta)
-    apart += delta
+    for k: Object in apart:
+        apart[k] += delta
     knocked += delta
     for k: String in clear:
         clear[k] += Vector2(delta, 0.)
-    var foe := master if master and master.armed() else null
+    var foes := in_arms()
+    var beasts: Array[Node3D] = []
+    if state == HELD:
+        for b: Node3D in get_tree().get_nodes_in_group(&"beast"):
+            if b.settled and b.has_method("spoil") and b.alive() and b.global_position.distance_squared_to(head.global_position) < 16.:
+                beasts.append(b)
     if state == HELD:
         sword.aim(_wanted())
         # Pulled too far from the hand, by a wall or by going somewhere fast.
         if sword.at.distance_to(sword.goal.origin) > .55:
             sword.place(sword.goal)
             felt.clear()
-    if state == HELD or foe:
-        _steps(delta, foe)
+    if state == HELD or foes:
+        _steps(delta, foes, beasts)
     if state == HELD:
         _walls()
         _hiss(delta)
-    if master and master.fighting():
-        master.follow_sword()
-    if master:
-        master.foe = sword if state == HELD else null
+    for who: Person in get_tree().get_nodes_in_group(&"fighters"):
+        if who.fighting():
+            who.follow_sword()
+        who.foe = sword if state == HELD else null
     _show()
     hurt = move_toward(hurt, 0., delta * 2.6)
     flash.visible = hurt > .01
     if flash.visible:
         (flash.material_override as ShaderMaterial).set_shader_parameter("much", hurt)
+
+## Those with a sword in their hands who are near enough to matter, the nearest first.
+func in_arms() -> Array[Person]:
+    var out: Array[Person] = []
+    var here := head.global_position
+    for who: Person in get_tree().get_nodes_in_group(&"fighters"):
+        if who.armed() and who.global_position.distance_squared_to(here) < 64.:
+            out.append(who)
+    out.sort_custom(func(a: Person, b: Person) -> bool: return a.global_position.distance_squared_to(here) < b.global_position.distance_squared_to(here))
+    return out.slice(0, MANY)
 
 # ------------------------------------------------------------------ in the hand
 
@@ -296,34 +314,41 @@ func hold(i: int, what: String, handle: Transform3D) -> void:
 
 # ------------------------------------------------------------------ meeting things
 
-func _steps(delta: float, foe: Person) -> void:
+func _steps(delta: float, foes: Array[Person], beasts: Array[Node3D]) -> void:
     var mine := state == HELD
-    var close := foe != null and (not mine or sword.at.distance_to(foe.sword.at) < 2.6)
+    var close := foes.filter(func(f: Person) -> bool: return not mine or sword.at.distance_to(f.sword.at) < 2.6)
     var fast := 0.
     if mine:
         fast = maxf(sword.spin.length() * Blade.TIP + sword.speed.length(), (sword.goal.origin - sword.was.origin).length() / delta)
-    if foe:
-        fast += foe.sword.spin.length() * Blade.TIP + foe.sword.speed.length()
-    var n := clampi(ceili(fast * delta / STEP), 2, MOST) if close else 2
+    var his_fast := 0.
+    for foe: Person in close:
+        his_fast = maxf(his_fast, foe.sword.spin.length() * Blade.TIP + foe.sword.speed.length())
+    for b in beasts:
+        his_fast = maxf(his_fast, b.travel.length())
+    var n := clampi(ceili((fast + his_fast) * delta / STEP), 2, MOST) if close or beasts else 2
     var h := delta / n
-    var his: Array = foe.body() if foe and close and mine else []
+    var his := close.map(func(f: Person) -> Array: return f.body() if mine else [])
+    var its := beasts.map(func(b: Node3D) -> Array: return b.body())
     var eyes := head.global_position
     var down := eyes - head.global_basis.z * -.05
-    var yours: Array = [["head", eyes, eyes + Vector3.DOWN * .12, .11], ["chest", down + Vector3.DOWN * .34, down + Vector3.DOWN * .85, .17]] if foe and close else []
+    var yours: Array = [["head", eyes, eyes + Vector3.DOWN * .12, .11], ["chest", down + Vector3.DOWN * .34, down + Vector3.DOWN * .85, .17]] if close else []
     for i in n:
         var part := (i + 1.) / n
         if mine:
             sword.step(part, h, delta)
-        if foe:
+        for foe in foes:
             foe.sword.step(part, h, delta)
-        if not close:
-            continue
-        if mine:
-            _blades(foe)
-            for limb: Array in his:
-                _land(sword, limb, foe)
-        for limb: Array in yours:
-            _land(foe.sword, limb, null)
+        for k in close.size():
+            var foe: Person = close[k]
+            if mine:
+                _blades(foe)
+                for limb: Array in his[k]:
+                    _land(sword, limb, foe)
+            for limb: Array in yours:
+                _land(foe.sword, limb, null, foe)
+        for k in beasts.size():
+            for limb: Array in its[k]:
+                _land(sword, limb, beasts[k])
 
 ## Your blade against his.
 func _blades(foe: Person) -> void:
@@ -334,17 +359,18 @@ func _blades(foe: Person) -> void:
     var far := gap.length()
     var ya := (c[0] - a.at).dot(a.along)
     var yb := (c[1] - b.at).dot(b.along)
+    var over: Vector3 = side.get(foe, Vector3.ZERO)
     var crossing := ya > HILT + .004 and ya < Blade.TIP - .004 and yb > Blade.HEEL + .004 and yb < Blade.TIP - .004
     var n: Vector3
     var deep: float
-    if crossing and side != Vector3.ZERO and gap.dot(side) < 0.:
+    if crossing and over != Vector3.ZERO and gap.dot(over) < 0.:
         # It has gone through since the last step: put it back on the side it came from.
-        n = -gap / far if far > 1e-5 else side
+        n = -gap / far if far > 1e-5 else over
         deep = Feel.THICK + far
     else:
-        n = gap / far if far > 1e-5 else (side if side != Vector3.ZERO else Vector3.UP)
+        n = gap / far if far > 1e-5 else (over if over != Vector3.ZERO else Vector3.UP)
         deep = Feel.THICK - far
-        side = n if crossing else Vector3.ZERO
+        side[foe] = n if crossing else Vector3.ZERO
     if deep <= 0.:
         return
     var va := a.speed_at(c[0])
@@ -364,16 +390,16 @@ func _blades(foe: Person) -> void:
             b.push(c[1], rub)
     a.shift(c[0], n * (deep * .7 * ea / (ea + eb)))
     b.shift(c[1], -n * (deep * .7 * eb / (ea + eb)))
-    if apart > .09 and into > Feel.TOUCH:
+    if apart.get(foe, 1.) > .09 and into > Feel.TOUCH:
         var where := (c[0] + c[1]) * .5
         var threw := foe.met(-va.dot(n), -n * maxf(-va.dot(n), 0.))
         noise.play("clack" if into > 3.5 else "knock", where, clampf(into / 11., .15, 1.))
         _shock(clampf(into / 10., .15, 1.), .10 if threw else .06)
         met.emit("thrown" if threw else "blade", into)
-    apart = 0.
+    apart[foe] = 0.
 
-## A blade landing on a part of somebody. `foe` is him, or null when it is you being hit.
-func _land(blade: Blade, limb: Array, foe: Person) -> void:
+## A blade landing on a part of somebody. `foe` is him, or null when it is you being hit, `by` whoever does it.
+func _land(blade: Blade, limb: Array, foe: Node3D, by: Person = null) -> void:
     var c := Geometry3D.get_closest_points_between_segments(blade.point(Blade.HEEL + .05), blade.point(Blade.TIP), limb[1], limb[2])
     var gap := c[0] - c[1]
     var far := gap.length()
@@ -391,9 +417,12 @@ func _land(blade: Blade, limb: Array, foe: Person) -> void:
     # A cut that slides across him counts too, not only the part of it that goes straight in.
     var across := v - blade.along * v.dot(blade.along)
     var fast := maxf(into, across.length() * .6)
-    var key := "his" if foe else "yours"
+    var key := str((foe if foe else by).get_instance_id()) + ("" if foe else "you")
     var last: Vector2 = clear.get(key, Vector2(1., 0.)) # how long ago, and how hard
     clear[key] = Vector2(0., maxf(fast, last.y) if last.x < .16 else fast)
+    var beast := foe != null and not foe is Person
+    if beast and limb[0] in ["head", "neck", "chest"]:
+        foe.spoil(fast)
     if fast < Feel.TOUCH or (last.x < .16 and fast < maxf(last.y * 1.7, Feel.CUT)):
         return
     if foe:
@@ -401,16 +430,27 @@ func _land(blade: Blade, limb: Array, foe: Person) -> void:
         noise.play("thump" if limb[0] != "head" or not real else "knock", c[0], clampf(fast / 9., .15, 1.))
         _shock(clampf(fast / 9., .15, .9), .07)
         if real:
-            foe.hurt(limb[0], -n, fast)
+            foe.hurt(limb[0], -n, fast, edge)
         met.emit("hit " + limb[0] if real else "tap", fast)
-    elif master.to_strike() and fast > 2.:
-        master.struck_him()
-        hurt = 1.
-        get_tree().call_group(&"life", &"bruise", .06)
-        noise.play("struck", c[0], 1.)
-        for i in 2:
-            carry.buzz(i, 1., .16)
+    elif by.to_strike() and fast > 2.:
+        by.struck_him()
+        if by.harm > 0.:
+            get_tree().call_group(&"life", &"hit", by.harm, c[0])
+        else:
+            get_tree().call_group(&"life", &"bruise", .06)
+            hurt = 1.
+            noise.play("struck", c[0], 1.)
+            for i in 2:
+                carry.buzz(i, 1., .16)
         met.emit("struck", fast)
+
+## Those that blades and arrows meet limb by limb, and not as the round things that people bump into.
+func bodies() -> Array[RID]:
+    var out: Array[RID] = []
+    for who: Node3D in get_tree().get_nodes_in_group(&"fighters") + get_tree().get_nodes_in_group(&"beast"):
+        if who.solid:
+            out.append(who.solid.get_rid())
+    return out
 
 ## Walls, fences, posts and the ground stop the blade as well.
 func _walls() -> void:
@@ -425,8 +465,7 @@ func _walls() -> void:
             if way.length_squared() < 1e-8:
                 continue
             var ray := PhysicsRayQueryParameters3D.create(felt[i], now + way.normalized() * .012, 1)
-            if master and master.solid:
-                ray.exclude = [master.solid.get_rid()]
+            ray.exclude = bodies()
             var hit := space.intersect_ray(ray)
             if hit.is_empty() or hit.normal == Vector3.ZERO:
                 continue

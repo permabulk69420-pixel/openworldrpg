@@ -2,6 +2,10 @@ extends Node3D
 ## A horse. Loose in a paddock he grazes, looks about him and strolls to another spot, and trots off if something comes
 ## down beside him. Saddled, he stands where he was left. He cannot be ridden yet.
 
+const SNORTS := [preload("sound/horse_snort_0.wav"), preload("sound/horse_snort_1.wav"), preload("sound/horse_snort_2.wav")]
+const NICKERS := [preload("sound/horse_nicker_0.wav"), preload("sound/horse_nicker_1.wav")]
+const HOOVES := [preload("sound/hoof_0.wav"), preload("sound/hoof_1.wav"), preload("sound/hoof_2.wav"), preload("sound/hoof_3.wav")]
+
 enum {STAND, GRAZE, STROLL, TROT}
 const NEAR := [7., 24.] # where each body hands over to a plainer one
 const GONE := 150.
@@ -22,6 +26,10 @@ var clips: AnimationPlayer
 var paints: Array[ShaderMaterial] = []
 var shadow: MeshInstance3D
 var next_light := 0.
+var mouth := AudioStreamPlayer3D.new()
+var feet := AudioStreamPlayer3D.new()
+var next_word := randf_range(4., 20.)
+var trod := 0. # metres since the last hoof was heard
 
 func setup(tint: Vector3, saddled: bool, size: float) -> void:
     var body: Node3D = preload("horse.glb").instantiate()
@@ -81,6 +89,14 @@ func setup(tint: Vector3, saddled: bool, size: float) -> void:
     legs.position = Vector3(0, .5, -.05) * size
     solid.add_child(legs)
     add_child(solid)
+    mouth.unit_size = 4.
+    mouth.max_distance = 45.
+    mouth.position = Vector3(0, 1.6, 1.2) * size
+    add_child(mouth)
+    feet.unit_size = 3.
+    feet.max_distance = 40.
+    feet.max_polyphony = 3
+    add_child(feet)
     _begin(GRAZE if field else STAND)
     clips.seek(randf() * 5.)
 
@@ -133,6 +149,7 @@ func _somewhere(far: float) -> Vector2:
 func startle() -> void:
     if field and state != TROT:
         _begin(TROT)
+        next_word = minf(next_word, .1)
 
 func _process(delta: float) -> void:
     away = global_position.distance_to(player.global_position)
@@ -156,6 +173,7 @@ func _process(delta: float) -> void:
         else:
             _begin(GRAZE if randf() < .75 else STAND)
     _move(delta, y)
+    _sound(delta)
     preload("res://people/pace.gd").keep(clips, away, delta)
     next_light -= delta
     if next_light < 0.:
@@ -164,6 +182,24 @@ func _process(delta: float) -> void:
         for m in paints:
             m.set_shader_parameter("shade", Vector3(light.x, maxf(light.y, .40), light.z))
         (shadow.material_override as ShaderMaterial).set_shader_parameter("sun", light.x * world.glare)
+
+func _sound(delta: float) -> void:
+    if away > 40.:
+        return
+    next_word -= delta
+    if next_word < 0.:
+        next_word = randf_range(9., 40.)
+        mouth.stream = SNORTS.pick_random() if randf() < .75 else NICKERS.pick_random()
+        mouth.volume_db = randf_range(-9., -3.)
+        mouth.pitch_scale = randf_range(.92, 1.08)
+        mouth.play()
+    trod += speed * delta
+    if trod > (.40 if speed < 2.2 else .72):
+        trod = 0.
+        feet.stream = HOOVES.pick_random()
+        feet.volume_db = -14. if speed < 2.2 else -5.
+        feet.pitch_scale = randf_range(.9, 1.1)
+        feet.play()
 
 func _move(delta: float, y: float) -> void:
     var off := 0.

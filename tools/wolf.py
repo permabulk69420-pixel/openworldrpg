@@ -593,7 +593,11 @@ def main(clips):
         if "Fur" in name:
             m[5] *= (0.45 + 0.55 * own)[:, None]
         else:
-            m[5][:] = own[:, None]
+            # Red is what his own body leaves of the light. Green says where the pelt comes off, and blue how late.
+            y, z = m[0][:, 1], m[0][:, 2]
+            m[5][:, 0] = own
+            m[5][:, 1] = np.clip((y - 0.30) / 0.08, 0, 1) * np.clip((0.46 - z) / 0.05, 0, 1) * np.clip((z + 0.52) / 0.04, 0, 1)
+            m[5][:, 2] = np.clip((y - 0.40) / 0.42, 0, 1)
     write(OUT / "wolf.glb", meshes, clips)
 
 

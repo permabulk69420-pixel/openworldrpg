@@ -14,6 +14,7 @@ const HEART := Vector3(0, .755, .215) # the middle of what kills him, as he stan
 const VITAL := .155 # and how far it reaches
 # What there is of him to hit: the part, from which bone, to which, or how far along the first, how thick, and what an arrow
 # there costs him, of his life in a minute.
+const GIVES := [[&"hide", 2.6], [&"venison", 1.], [&"venison", 1.], [&"venison", 1.], [&"venison", 1.]] # what comes off him, after so many metres of cutting
 const PARTS := [["head", "Head", "", .22, .075, 3.], ["neck", "Neck", "Poll", 0., .105, 5.], ["neck", "Poll", "Head", 0., .085, 5.], ["chest", "Chest", "Spine", 0., .185, 1.05],
     ["belly", "Spine", "Pelvis", 0., .180, .85], ["rump", "Pelvis", "Tail", 0., .165, .65], ["leg", "UpperFore.L", "Radius.L", 0., .070, .40], ["leg", "UpperFore.R", "Radius.R", 0., .070, .40],
     ["leg", "Radius.L", "ForePastern.L", 0., .032, .25], ["leg", "Radius.R", "ForePastern.R", 0., .032, .25], ["leg", "Thigh.L", "Tibia.L", 0., .090, .50], ["leg", "Thigh.R", "Tibia.R", 0., .090, .50],
@@ -420,7 +421,7 @@ func _shade(go: Vector3, y: float) -> void:
 
 ## Turns neck and head to whoever he watches.
 class Gaze extends SkeletonModifier3D:
-    const PARTS := {"Neck": .42, "Poll": .28, "Head": .30}
+    var parts := {"Neck": .42, "Poll": .28, "Head": .30} # who does how much of it
     var target: Node3D
     var near := 0.
     var aim := Vector2.ZERO
@@ -434,9 +435,9 @@ class Gaze extends SkeletonModifier3D:
         aim = aim.lerp(want, 1. - exp(-delta * 3.2))
         if aim.length() < .004:
             return
-        for part: String in PARTS:
+        for part: String in parts:
             var bone := s.find_bone(part)
             var pose := s.get_bone_global_pose(bone)
-            var by: Vector2 = aim * PARTS[part]
+            var by: Vector2 = aim * parts[part]
             pose.basis = Basis(Vector3.UP, by.x) * Basis(Vector3.RIGHT, -by.y) * pose.basis
             s.set_bone_global_pose(bone, pose)

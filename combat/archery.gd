@@ -523,8 +523,11 @@ func _fly(a: Arrow, h: float) -> void:
                 straw = true
     var limb := []
     var beast: Node3D
-    if combat.master:
-        for part: Array in combat.master.body():
+    var him: Node3D
+    for who: Node3D in get_tree().get_nodes_in_group(&"fighters"):
+        if who.global_position.distance_squared_to(tip) > 9. and who.global_position.distance_squared_to(to) > 9.:
+            continue
+        for part: Array in who.body():
             var c := Geometry3D.get_closest_points_between_segments(tip, to, part[1], part[2])
             if c[0].distance_to(c[1]) < part[3] + .004:
                 var k := (c[0] - tip).length() / maxf((to - tip).length(), .001)
@@ -532,6 +535,7 @@ func _fly(a: Arrow, h: float) -> void:
                     best = k
                     straw = false
                     limb = part
+                    him = who
     for b: Node3D in get_tree().get_nodes_in_group(&"beast"):
         if not b.settled or b.global_position.distance_squared_to(tip) > 9. and b.global_position.distance_squared_to(to) > 9.:
             continue
@@ -570,10 +574,10 @@ func _fly(a: Arrow, h: float) -> void:
         beast.shot(limb, where, way, fast)
         noise.play("thump", where, .9, .85)
         _learn(Feel.LEARN_HIT + Feel.LEARN_FAR * far)
-        hit.emit("deer's " + limb[0], far)
+        hit.emit("beast's " + limb[0], far)
         _stick(a, where, way, minf(limb[3] * 1.5, .24), _on(beast.skeleton, limb[4]))
     elif limb:
-        _into_him(a, limb, where, way, fast, far)
+        _into_him(a, him, limb, where, way, fast, far)
     elif found.collider is AnimatableBody3D:
         noise.play("thump", where, .7)
         _bounce(a, where, way, found.normal)
@@ -600,15 +604,10 @@ func _solid(from: Vector3, to: Vector3) -> Dictionary:
     var space := get_world_3d().direct_space_state
     var way := (to - from).normalized()
     var start := from
-    var beasts: Array[RID] = []
-    for b in get_tree().get_nodes_in_group(&"beast"):
-        beasts.append(b.solid.get_rid())
+    var bodies: Array[RID] = combat.bodies()
     for n in 6:
         var ray := PhysicsRayQueryParameters3D.create(start, to, 1)
-        if combat.master and combat.master.solid:
-            ray.exclude = beasts + [combat.master.solid.get_rid()]
-        else:
-            ray.exclude = beasts
+        ray.exclude = bodies
         var got := space.intersect_ray(ray)
         if got.is_empty():
             return got
@@ -651,8 +650,7 @@ func _on(bones: Skeleton3D, bone: String) -> Node3D:
         on.bone_name = bone
     return on
 
-func _into_him(a: Arrow, limb: Array, where: Vector3, way: Vector3, fast: float, far: float) -> void:
-    var him: Node3D = combat.master
+func _into_him(a: Arrow, him: Node3D, limb: Array, where: Vector3, way: Vector3, fast: float, far: float) -> void:
     him.hurt(limb[0], way, clampf(fast * .2, 3.7, 9.))
     noise.play("thump", where, .9)
     _learn(Feel.LEARN_HIT + Feel.LEARN_FAR * far)

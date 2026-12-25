@@ -68,10 +68,12 @@ var wait := 3.
 var hiss := false
 var winded := 0. # the sword sinks for a moment after a good hit
 var thrown_to := 1. # the side it went, 1 is his left
+var harm := 0. # what a cut of his costs you. With a wooden sword it only leaves a bruise
 signal swung
 
 func setup(name_: String, world_: Node3D, player_: Node3D) -> void:
     super(name_, world_, player_)
+    add_to_group(&"fighters")
     fighter = Fighter.new()
     fighter.ground = world.height_at
     fighter.influence = 0.
@@ -453,7 +455,7 @@ func _bent(way: Vector3, much: float) -> Vector3:
     return Vector3(w.z, w.x * .6, -w.x) * much
 
 ## A blow landed on him.
-func hurt(where: String, way: Vector3, fast: float) -> void:
+func hurt(where: String, way: Vector3, fast: float, _edge := 0.) -> void:
     if state == DRILL:
         # Struck out of nowhere: on guard at once.
         _on_guard()
