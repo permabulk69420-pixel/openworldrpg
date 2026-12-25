@@ -1,5 +1,5 @@
 extends Node
-## How it begins: in the dark, with a voice. The eyes open on a room at the inn, and Dorota is standing there. What she knows
+## How it begins: in the dark. The eyes open on a room at the inn, and Dorota is standing there. What she knows
 ## is in folk.gd, under "waking".
 
 const HOUR := 8.
@@ -44,8 +44,6 @@ func _begin() -> void:
     var origin: Node3D = head.get_parent()
     origin.position.y = -SITS
     await get_tree().create_timer(1.6).timeout
-    talk.speak(her, "Easy now. Don't sit up too fast.")
-    await get_tree().create_timer(.5).timeout
     # They open a little, fall shut, and open again.
     await _to(.55, .9)
     await _to(1., .35)
@@ -53,7 +51,7 @@ func _begin() -> void:
     await _to(.12, 1.1)
     await _to(.8, .22)
     await _to(0., .5)
-    await get_tree().create_timer(1.6).timeout
+    await get_tree().create_timer(1.2).timeout
     # And up, behind closed eyes.
     await _to(1., .45)
     origin.position.y = 0.
