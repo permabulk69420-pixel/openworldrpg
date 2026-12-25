@@ -857,7 +857,7 @@ voices = [[v[0], v[1], float(L.ground(v[1], v[-1])) + 1.0, v[-1]] for v in voice
 spot = lambda kit, i, a, b: (STAND[kit][0][i] @ np.float32([a, 0, b, 1]))[[0, 2]].tolist()
 people = {
     "smith": [*spot("smithy", 0, -0.2, 0.80), 0.0, 0.0], "swordmaster": [town.RING[0], town.RING[1] + 0.9, np.pi, 0.0],
-    "farmer": [-100.6, 470.4, 1.1, 0.0], "maid": [-74.2, 390.6, 0.6, 0.0],
+    "farmer": [-100.6, 470.4, 1.1, 0.0], "butcher": [*spot("stall_c", 0, 0.0, -0.27), town.BUTCHER, 0.0], "maid": [-74.2, 390.6, 0.6, 0.0],
 }
 rounds = town.rounds()
 for kind, way in rounds.items():

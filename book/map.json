@@ -140,6 +140,20 @@
     ]
    },
    {
+    "name": "Butcher",
+    "at": [
+     -88,
+     384
+    ],
+    "size": 37,
+    "red": false,
+    "run": "m",
+    "seen": [
+     -86,
+     391
+    ]
+   },
+   {
     "name": "Mill",
     "at": [
      36,

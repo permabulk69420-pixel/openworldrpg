@@ -566,7 +566,7 @@ def streets(p, chart):
     items += [(z, "bush", ("", x, z)) for h in town.HEDGES for x, z in town.smooth_way(h)[::4]]
     ok = lambda x, z: (town.open_land(x, z) < 0.5) & (np.abs(x - land.stream(z)) > 8) & (town.at("street", x, z) > 4) & (south.at("road", x, z) > 4)
     items += [(q[1], "fir", ("", *q)) for q in s.trees(-200, 112, 226, z1 + 4, 7.4, ok, 8)]
-    items += [(t[2], t[0], t) for t in town.THINGS if t[0] in ("well", "stall_a", "stall_b", "runestone", "target", "haystack")]
+    items += [(t[2], t[0], t) for t in town.THINGS if t[0] in ("well", "stall_a", "stall_b", "stall_c", "runestone", "target", "haystack")]
     for _, kind, t in sorted(items, key=lambda q: q[0]):
         X, Y = s.at(float(t[1]), float(t[2]))
         if kind == "fir":
@@ -608,7 +608,7 @@ def streets(p, chart):
                 s.line([(X + d, Y - 4), (X + d, Y - 22)], 2)
             s.solid([(X - 16, Y - 20), (X, Y - 33), (X + 16, Y - 20)], SHINGLE, 0.7)
         elif kind.startswith("stall"):
-            s.solid([(X - 15, Y - 16), (X + 15, Y - 16), (X + 18, Y - 4), (X - 18, Y - 4)], RED if kind == "stall_b" else (0.35, 0.45, 0.6), 0.55)
+            s.solid([(X - 15, Y - 16), (X + 15, Y - 16), (X + 18, Y - 4), (X - 18, Y - 4)], RED if kind in ("stall_b", "stall_c") else (0.35, 0.45, 0.6), 0.55)
             for d in (-16, 16):
                 s.line([(X + d, Y - 4), (X + d, Y + 9)], 2)
         elif kind == "runestone":
@@ -630,7 +630,7 @@ def streets(p, chart):
 # Names: where, how big, red or not, which way they run from the spot, and the place that has to have been seen.
 NAMES = {
     "valley": [("Forest", -150, 110, 80, 0, "m", -40, 118), ("Glade", 14, 46, 64, 0, "l", -13, 38), ("Town", 132, 372, 88, 1, "l", -60, 392), ("Lake", 62, 912, 84, 0, "m", -50, 900)],
-    "town": [("Inn", -79, 357, 70, 0, "m", -65, 371), ("Herbs", -134, 317, 64, 0, "m", -134, 346), ("Church", -125, 428, 64, 0, "m", -119, 387), ("Smithy", -20, 374, 70, 0, "m", -29, 387), ("Mill", 36, 340, 70, 0, "l", 14.6, 352)],
+    "town": [("Inn", -79, 357, 70, 0, "m", -65, 371), ("Herbs", -134, 317, 64, 0, "m", -134, 346), ("Church", -125, 428, 64, 0, "m", -119, 387), ("Smithy", -20, 374, 70, 0, "m", -29, 387), ("Butcher", -88, 384, 56, 0, "m", -86, 391), ("Mill", 36, 340, 70, 0, "l", 14.6, 352)],
 }
 
 

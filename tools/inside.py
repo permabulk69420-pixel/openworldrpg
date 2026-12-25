@@ -357,6 +357,17 @@ def food():
     c = base((0.19, 0.095, 0.038), 0.35, 0.2)
     out["dried"] = (c * (0.6 + np.clip(wr * 4, 0, 1) * 0.6)[..., None], 0.6, np.clip(wr * 4, 0, 1) * 6)
 
+    # Raw meat, again: dark muscle in bundles that all run one way, seams of fat between them and fine threads of it within.
+    fib = fbm((70, 5), 4, P)
+    bundle = fbm((7, 2), 4, P)
+    c = base((0.205, 0.026, 0.020), 0.22, 0.10) * (1 + fib * 0.55 + bundle * 0.35)[..., None]
+    c = mix(c, (0.090, 0.010, 0.010), np.clip(bundle * 2.4 - 0.25, 0, 1) * 0.6)
+    fine_ = np.clip(1 - np.abs(fbm((34, 6), 4, P)) * 15, 0, 1) * np.clip(fbm(5, 3, P) * 3 + 0.25, 0, 1)
+    c = mix(c, (0.46, 0.24, 0.175), fine_ * 0.55)
+    seam = np.clip(1.15 - np.abs(fbm((5, 2), 5, P)) * 17, 0, 1) ** 0.7 * np.clip(fbm(3, 3, P) * 2.5 + 0.55, 0, 1)
+    c = mix(c, (0.60, 0.44, 0.33), seam * 0.85)
+    out["meat"] = (c, 0.34, fib * 3 + seam * 2.5 - np.clip(bundle, 0, 1) * 2)
+
     order = ["crust", "crumb", "cheese", "rind", "ham", "meat", "sausage", "onion", "herb", "apple", "stew", "cabbage",
              "garlic", "egg", "flour", "dried"]
     colour = np.zeros((N, N, 3), np.uint8)

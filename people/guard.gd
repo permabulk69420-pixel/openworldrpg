@@ -13,9 +13,9 @@ var rest := 0.
 var stick: Node3D
 
 func _process(delta: float) -> void:
-    super(delta)
     if way.is_empty():
         way = get_meta("way")
+    super(delta)
     if away >= GONE:
         _go(delta)
         return

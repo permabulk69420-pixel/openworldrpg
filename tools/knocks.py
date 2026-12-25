@@ -119,6 +119,15 @@ def body(t, rng, high, low, decay):
     return np.sin(phase + rng.uniform(-0.3, 0.3)) * env(t, 0.0015, decay)
 
 
+def chop(i):
+    """A cleaver through a joint and into a thick block."""
+    rng = np.random.default_rng(900 + i)
+    t = times(0.30)
+    y = mix(0.30, (0, 1.0, body(t, rng, rng.uniform(210, 250), rng.uniform(105, 125), rng.uniform(0.026, 0.034))), (0, 0.55, struck_wood(rng, t, 0.75, rng.uniform(0.52, 0.62)) * env(t, 0.0001, 0.040)),
+            (0, 0.40, noise(rng, len(t), 250, 1400) * env(t, 0.0008, 0.012)), (0, 0.22, noise(rng, len(t), 1500, 6000) * env(t, 0.0004, 0.006)))
+    return band(np.tanh(y * 1.2), 70, 7000, 1)
+
+
 def thump(i):
     rng = np.random.default_rng(300 + i)
     t = times(0.24)
@@ -276,7 +285,7 @@ def main():
     made = {}
     for name, count, fn, soft in (("clack", 6, clack, False), ("knock", 4, knock, False), ("thump", 4, thump, False),
                                   ("straw", 4, straw, False), ("struck", 3, struck, False), ("swish", 4, swish, True),
-                                  ("drop", 2, drop, False)):
+                                  ("drop", 2, drop, False), ("chop", 3, chop, False)):
         for i in range(count):
             made[f"{name}_{i}"] = finish(fn(i), soft)
     made["grab"] = finish(grab())

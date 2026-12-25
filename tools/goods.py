@@ -653,10 +653,10 @@ def square_food(name):
     return (x0 + 8) / 2048, 1 - (y1 - 8) / 2048, (x1 - 8) / 2048, 1 - (y0 + 8) / 2048
 
 
-def stall(b, red):
-    name = "stallb" if red else "stalla"
+def stall(b, red, meat=False):
+    name = "stallc" if meat else "stallb" if red else "stalla"
     posts = {(-1.3, -0.75): 2.48, (1.3, -0.75): 2.44, (-1.3, 0.9): 2.12, (1.3, 0.9): 2.08}
-    dye = MADDER if red else WOAD
+    dye = MADDER if red or meat else WOAD
     for (x, z) in posts:
         b.col_box(x - 0.06, x + 0.06, 0, 2.1, z - 0.06, z + 0.06)
     b.col_box(-1.225, 1.225, 0, 0.9, 0.07, 0.87)
@@ -664,7 +664,7 @@ def stall(b, red):
         for (x, z), h in posts.items():
             tube(b, [(x, -0.6, z), (x, h, z)], 0.055, 3, "beam", tone=0.4, caps=(False, False))
         grid = [[V((x, y, z)) for y, z in ((2.54, -0.93), (2.0, 1.12))] for x in (-1.52, 0.0, 1.52)]
-        drape(b, grid, lambda i, j: ("painted", MADDER, 0.55) if red else ("linen", None, 0.55), 0.012)
+        drape(b, grid, lambda i, j: ("painted", MADDER, 0.55) if red else ("linen", None, 0.38 if meat else 0.55), 0.012)
         box_ = lambda lo, hi: tavern.block(b, lo, hi, "plank", 0.0, tone=0.45)
         box_((-1.2, 0.72, 0.08), (1.2, 0.87, 0.86))
         return
@@ -702,6 +702,8 @@ def stall(b, red):
         u = (i + 0.5) / nu
         if red:
             return ("painted", MADDER, 0.62) if int(u * 8) % 2 == 1 else ("linen", None, 0.3)
+        if meat:  # old sailcloth with a red stripe at each side
+            return ("painted", MADDER, 0.42) if int(u * 14) in (1, 12) else ("linen", None, 0.30 + 0.05 * ((i * 7 + j * 3) % 3))
         ci, cj = int(u * 12), int((j + 0.5) / nv * 9)
         if (ci, cj) in patches:
             return ("linen", None, 0.12)
@@ -749,7 +751,7 @@ def stall(b, red):
             bar(b, (x, 0.3, 0.14), (x, 0.3, 0.80), 0.035, 0.065, "plank", 0.006, tone=0.3)
     if fine:
         bar(b, (-0.85, 0.3, 0.47), (0.85, 0.3, 0.47), 0.035, 0.07, "plank", 0.006, segs=6, adze=0.002, tone=0.3)
-    (cloth_goods if red else food_goods)(b, y)
+    (meat_goods if meat else cloth_goods if red else food_goods)(b, y)
 
 
 def food_goods(b, y):
@@ -852,6 +854,158 @@ def cloth_goods(b, y):
     roll(b, -0.57, 0.17, 0.37, 0.65, MADDER, "painted", 0.45, length=0.46, r=0.065, flap=0, seed=21)
     sack(b, (0.7, 0, -0.25), 0.22, 0.55, turn=0.7, key="stallsack")
     pot_(b, 0.5, 0, 0.45, 0, 1.6, "open")
+
+
+def hung(b, x, y, z, drop=0.10):
+    """An iron hook over a pole at y; what hangs from it starts at the point returned."""
+    fine = b.lod == 0
+    tube(b, [(x, y - 0.02, z - 0.045), (x, y + 0.035, z - 0.03), (x, y + 0.045, z), (x, y + 0.02, z + 0.034), (x, y - drop * 0.6, z + 0.012), (x, y - drop, z), (x, y - drop - 0.02, z + 0.018), (x, y - drop + 0.012, z + 0.034)],
+         0.0055, 6 if fine else 3, "iron", tone=0.4)
+    return V((x, y - drop, z))
+
+
+def side_of_pork(b, x, y, z, turn=0.0, ln=1.32):
+    """Half a pig hung by the hind leg, split down the back: skin and fat behind, the ribs and the red of it to the front."""
+    fine = b.lod == 0
+    with b.at(x, y, z, turn):
+        # how far down, how far it reaches to the belly and to the back, how deep
+        prof = [(0.00, 0.018, 0.018, 0.018), (0.05, 0.025, 0.024, 0.025), (0.12, 0.040, 0.045, 0.042), (0.19, 0.085, 0.095, 0.080), (0.28, 0.150, 0.122, 0.115), (0.36, 0.155, 0.118, 0.115), (0.43, 0.125, 0.102, 0.092),
+                (0.52, 0.152, 0.100, 0.090), (0.62, 0.195, 0.104, 0.100), (0.73, 0.212, 0.108, 0.115), (0.82, 0.200, 0.112, 0.125), (0.90, 0.155, 0.112, 0.118), (0.96, 0.095, 0.095, 0.088), (1.00, 0.040, 0.055, 0.045)]
+        if not fine:
+            prof = prof[::2] + prof[-1:]
+        n, m = (11, 8) if fine else (4, 3)
+        lump = lambda p, k=0.010: noise.noise(p * 7 + V((x, 3, 0))) * k
+        back, face_ = [], []
+        for t, belly, spine_, deep in prof:
+            yy = -ln * t
+            row = []
+            for i in range(n + 1):
+                a = math.pi * i / n
+                q = V(((belly if math.cos(a) > 0 else spine_) * math.copysign(abs(math.cos(a)) ** 0.8, math.cos(a)), yy, -deep * math.sin(a) ** 0.75))
+                row.append(q + V((lump(q), 0, lump(q + V((5, 0, 0))))) * (1 if 0.1 < t < 0.97 else 0.2))
+            back.append(row)
+            inner = []
+            for i in range(m + 1):
+                q = row[0].lerp(row[-1], i / m)
+                hollow = math.sin(math.pi * min(1, i / m * 1.15)) if i < m else 0
+                belly_in = max(0.0, 1 - abs(t - 0.66) / 0.27)
+                inner.append(q + V((0, 0, -hollow * deep * 0.62 * belly_in + (1 - belly_in) * hollow * 0.018)))
+            face_.append(inner)
+        g, h = b.group(), b.group()
+        for i in range(len(prof) - 1):
+            for k in range(n):
+                q = [back[i][k], back[i][k + 1], back[i + 1][k + 1], back[i + 1][k]]
+                mid = sum(q, V((0, 0, 0))) / 4
+                facing(b, q, "food", mid - V((0, mid.y, 0.0)), uv=uv_in(FOOD["garlic"], [(k / n, prof[i][0]), ((k + 1) / n, prof[i][0]), ((k + 1) / n, prof[i + 1][0]), (k / n, prof[i + 1][0])]), tone=0.30, grime=0.8, group=g)
+            for k in range(m):
+                q = [face_[i][k], face_[i][k + 1], face_[i + 1][k + 1], face_[i + 1][k]]
+                rim_ = k in (0, m - 1) and fine
+                patch = "garlic" if rim_ else "meat"
+                facing(b, q, "food", (0, 0, 1), uv=uv_in(FOOD[patch], [(k / m, prof[i][0] * 0.98), ((k + 1) / m, prof[i][0] * 0.98), ((k + 1) / m, prof[i + 1][0] * 0.98), (k / m, prof[i + 1][0] * 0.98)]), tone=0.32 if rim_ else 0.46, grime=0.85, group=h)
+        facing(b, back[-1], "food", (0, -1, 0), uv=uv_in(FOOD["meat"], [(p.x * 4 + 0.5, p.z * 4 + 0.7) for p in back[-1]]), tone=0.4, grime=0.7)
+        if fine:
+            for j in range(11):  # ribs, from the spine round to the belly
+                t = 0.50 + j * 0.034
+                k = min(range(len(prof) - 1), key=lambda i: abs((prof[i][0] + prof[i + 1][0]) / 2 - t))
+                f = (t - prof[k][0]) / (prof[k + 1][0] - prof[k][0])
+                line = [face_[k][i].lerp(face_[k + 1][i], f) + V((0, -0.052 * ((m - i) / m) ** 1.6, 0.0012)) for i in range(2, m + 1)]
+                tube(b, line, [0.002] + [0.0062] * (len(line) - 2) + [0.005], 6, "food", tone=0.30, grime=0.8, patch="garlic", caps=(False, False))
+            tube(b, [V((-prof[i][2] + 0.012, -ln * prof[i][0], 0.004)) for i in range(4, 12)], 0.011, 6, "food", tone=0.30, grime=0.85, patch="garlic")
+            low = V((0.165, -ln * 0.845, -0.055))  # the foreleg, bent up against it
+            tube(b, [low + V((-0.05, 0.02, -0.01)), low + V((0.015, -0.055, 0)), low + V((0.045, -0.13, 0.012)), low + V((0.052, -0.21, 0.020))], [0.062, 0.046, 0.030, 0.021], 9, "food", tone=0.42, patch="garlic")
+            for s in (0, 1):
+                blob(b, low + V((0.043 + 0.020 * s, -0.232, 0.022)), 0.011, 0.027, 0.014, "wax", 7, 5, 0.05, tone=0.12)
+            for s in (0, 1):  # the trotter at the top
+                blob(b, (0.010 - 0.020 * s, 0.018, 0.0), 0.011, 0.028, 0.014, "wax", 7, 5, 0.05, tone=0.12)
+
+
+def cut_of_meat(b, x, y, z, rx, rz, h, turn, fat=0.012, tone=0.45):
+    """A slice or a joint lying flat: the cut side up, a band of fat round part of it."""
+    fine = b.lod == 0
+    n = 18 if fine else 7
+    with b.at(x, y, z, turn):
+        rim_ = lambda k, s=1.0: V((math.cos(TAU * k / n) * rx * s * (1 + 0.16 * math.sin(2 * TAU * k / n + x * 9) + 0.05 * math.sin(5 * TAU * k / n)), 0, math.sin(TAU * k / n) * rz * s * (1 + 0.10 * math.sin(3 * TAU * k / n + z * 7))))
+        up = V((0, h, 0))
+        g = b.group()
+        uv = lambda q, patch: uv_in(FOOD[patch], [(p.x / rx * 0.42 + 0.5, p.z / rz * 0.42 + 0.5) for p in q])
+        inside = 1 - fat / max(rx, rz) * 1.6
+        for k in range(n):
+            j = (k + 1) % n
+            a0, a1 = rim_(k), rim_(j)
+            lean = math.sin(TAU * k / n + turn) < 0.05  # on one side the red goes to the edge and over it
+            coat_ = "meat" if lean else "garlic"
+            facing(b, [a0 * 1.0, a1 * 1.0, a1 * 1.03 + up * 0.55, a0 * 1.03 + up * 0.55], "food", (a0 + a1), uv=uv_in(FOOD[coat_], [(k / n, 0), ((k + 1) / n, 0), ((k + 1) / n, 0.2), (k / n, 0.2)]), tone=0.40 if lean else 0.26, grime=0.6, group=g)
+            facing(b, [a0 * 1.03 + up * 0.55, a1 * 1.03 + up * 0.55, a1 * 0.97 + up, a0 * 0.97 + up], "food", (a0 + a1) + up * 4, uv=uv_in(FOOD[coat_], [(k / n, 0.2), ((k + 1) / n, 0.2), ((k + 1) / n, 0.3), (k / n, 0.3)]), tone=0.42 if lean else 0.30, grime=0.9, group=g)
+            q = [a0 * 0.97 + up, a1 * 0.97 + up, a1 * inside + up * 1.02, a0 * inside + up * 1.02]
+            facing(b, q, "food", (0, 1, 0), uv=uv(q, "meat" if lean else "garlic"), tone=tone if lean else 0.34, group=g)
+            q = [a0 * inside + up * 1.02, a1 * inside + up * 1.02, up * 1.04]
+            facing(b, q, "food", (0, 1, 0), uv=uv(q, "meat"), tone=tone, group=g)
+
+
+def meat_goods(b, y):
+    fine = b.lod == 0
+    with b.at(-0.075, 0, 0):  # the block he works at: people_butcher.py strikes its top at y + 0.10
+        bar(b, (-0.24, y + 0.052, 0.31), (0.36, y + 0.052, 0.31), 0.36, 0.10, "plank", 0.014 if fine else 0.0, segs=6 if fine else 1, adze=0.003 if fine else 0, tone=0.42)
+    block_ = y + 0.103
+    cut_of_meat(b, 0.055, block_, 0.31, 0.12, 0.085, 0.055, 12, 0.016)
+    cut_of_meat(b, -0.20, block_, 0.38, 0.060, 0.048, 0.022, 70, 0.009)
+    # hooks and what hangs on them: from the back pole, and from the one in front at the sides, where they hide nobody
+    for x, turn in ((-1.03, 12), (-0.60, -6)):
+        p = hung(b, x, 2.445, -0.75, 0.07)
+        side_of_pork(b, p.x, p.y - 0.02, p.z + 0.02, turn, 1.42 if x < -0.7 else 1.33)
+    for x, ln, turn in ((0.98, 0.42, 20), (1.16, 0.36, 100)):
+        if fine:
+            tavern.ham(b, x, 2.10, 0.90, ln, turn)
+        else:
+            blob(b, (x, 1.80, 0.90), 0.10, 0.19, 0.075, "food", 7, 4, 0.05, patch="ham", tone=0.3)
+    if fine:
+        tavern.sausages(b, -1.06, 2.115, 0.90, 5, 4)
+        tavern.sausages(b, 0.72, 2.095, 0.90, -4, 2)
+        tavern.sausages(b, 0.62, 2.435, -0.75, 0, 4)
+        tavern.ham(b, 0.98, 2.43, -0.75, 0.45, 60)
+    else:
+        for x, z, h in ((-1.06, 0.90, 2.11), (0.72, 0.90, 2.09), (0.62, -0.75, 2.43)):
+            blob(b, (x, h - 0.32, z), 0.13, 0.17, 0.02, "food", 6, 3, 0.05, patch="sausage", tone=0.22)
+        blob(b, (0.98, 2.10, -0.75), 0.10, 0.20, 0.075, "food", 7, 4, 0.05, patch="ham", tone=0.3)
+    # on the table: joints and chops on a board, bacon, sausages in a dish, the scales
+    bar(b, (-1.10, y + 0.011, 0.50), (-0.52, y + 0.011, 0.49), 0.50, 0.022, "plank", 0.006 if fine else 0.0, segs=4 if fine else 1, tone=0.55)
+    top = y + 0.023
+    for x, z, rx, rz, h, turn in ((-0.96, 0.38, 0.085, 0.062, 0.024, 20), (-0.90, 0.43, 0.080, 0.060, 0.024, 50), (-0.78, 0.39, 0.090, 0.060, 0.026, -15), (-0.93, 0.62, 0.12, 0.080, 0.075, 5), (-0.66, 0.60, 0.105, 0.085, 0.085, 95), (-0.62, 0.36, 0.070, 0.052, 0.022, 30)):
+        cut_of_meat(b, x, top + (0.022 if (x, z) == (-0.90, 0.43) else 0), z, rx, rz, h, turn, 0.011, b.tone(0.08, 0.46))
+    for i, (x, z, turn) in enumerate(((0.52, 0.66, 4), (0.53, 0.65, -9))):  # sides of bacon, one on the other
+        with b.at(x, y + i * 0.042, z, turn):
+            for (h0, h1), patch, tn in zip(((0.0, 0.009), (0.009, 0.018), (0.018, 0.027), (0.027, 0.033), (0.033, 0.041)), ("rind", "garlic", "meat", "garlic", "meat"), (0.3, 0.55, 0.40, 0.55, 0.42)):
+                w, d = 0.155 - i * 0.012, 0.085 - i * 0.006
+                cor = [V((-w, 0, -d)), V((w, 0, -d * 0.9)), V((w * 0.97, 0, d)), V((-w * 0.98, 0, d * 0.94))]
+                for k in range(4):
+                    p, q = cor[k], cor[(k + 1) % 4]
+                    facing(b, [p + V((0, h0, 0)), q + V((0, h0, 0)), q + V((0, h1, 0)), p + V((0, h1, 0))], "food", p + q, uv=uv_in(FOOD[patch], [(0, h0 * 9), (0.7, h0 * 9), (0.7, h1 * 9), (0, h1 * 9)]), tone=tn)
+            facing(b, [c + V((0, 0.041, 0)) for c in cor], "food", (0, 1, 0), uv=uv_in(FOOD["meat"], [(0, 0), (1, 0), (1, 0.6), (0, 0.6)]), tone=0.42)
+    if fine:
+        pot_(b, 0.50, y, 0.32, 40, 1.35, "bowl")
+        for i in range(5):  # fresh sausages coiled in it
+            a, r = i * 1.35, 0.062
+            pts = [V((0.50 + math.cos(a + t * 0.3) * r, y + 0.060 + i * 0.010, 0.32 + math.sin(a + t * 0.3) * r)) for t in range(5)]
+            tube(b, pts, [0.006, 0.016, 0.018, 0.016, 0.006], 9, "food", tone=0.42, patch="sausage")
+        scales(b, 0.88, y, 0.56, -0.15)
+        knife_(b, -0.40, y, 0.70, 0.5)
+        knife_(b, 0.24, y, 0.66, 2.75)
+        folded(b, 1.08, y, 0.25, 0.3, 0.17, 0.13, 0.035, None, "linen", 0.45, 2)
+    else:
+        blob(b, (0.50, y + 0.03, 0.32), 0.11, 0.05, 0.11, "pot", 8, 4, 0.0, tone=0.5)
+    # under it a tub of brine with the lid half off, and a pail for the bones
+    with b.at(0.62, 0, 0.42):
+        wicker(b, 0.19, 0.26, 0.24, handles=fine)
+        if fine:
+            for k in range(6):
+                a = k * 1.9
+                tube(b, [(math.cos(a) * 0.14, 0.17, math.sin(a) * 0.13), (0, 0.215 + 0.008 * k, 0.01), (-math.cos(a) * 0.12, 0.20 + 0.01 * k, -math.sin(a) * 0.12)], [0.020, 0.011, 0.018], 7, "food", tone=0.5, patch="garlic")
+    sack(b, (-0.62, 0, 0.42), 0.18, 0.40, turn=1.9, key="salt")
+
+
+def stall_c(b):
+    """The butcher's."""
+    stall(b, False, True)
 
 
 def stall_a(b):
@@ -1823,7 +1977,7 @@ def scarecrow(b):
     wisps(b, 60, collar, 0.11, 0.004, (0.3, 0.9), "collar")
 
 
-KITS = dict(stall_a=stall_a, stall_b=stall_b, barrel=barrel, barrels=barrels, basket=basket, crate=crate_kit, crates=crates, sacks=sacks,
+KITS = dict(stall_a=stall_a, stall_b=stall_b, stall_c=stall_c, barrel=barrel, barrels=barrels, basket=basket, crate=crate_kit, crates=crates, sacks=sacks,
             bucket=bucket, trough=trough, bench=bench_kit, table=table, chopping=chopping, woodpile=woodpile, haystack=haystack, hayrack=hayrack,
             beehives=beehives, midden=midden, laundry=laundry, lantern=lantern, target=target, dummy=dummy, scarecrow=scarecrow)
 # kits that only ever had a near and a middle level

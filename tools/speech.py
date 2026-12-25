@@ -15,7 +15,7 @@ from kokoro_onnx import Kokoro
 from scipy import signal
 
 # Which voice, how fast, and how much lower than it comes.
-WHO = {"innkeeper": ("bf_isabella", 0.93, 0.96), "herbalist": ("bf_lily", 0.96, 1.0), "farmer": ("bm_fable", 0.95, 0.96), "smith": ("bm_george", 0.94, 0.91)}
+WHO = {"innkeeper": ("bf_isabella", 0.93, 0.96), "herbalist": ("bf_lily", 0.96, 1.0), "farmer": ("bm_fable", 0.95, 0.96), "smith": ("bm_george", 0.94, 0.91), "butcher": ("bm_lewis", 1.0, 0.96)}
 OUT = Path("talk/voice")
 
 

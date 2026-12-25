@@ -61,12 +61,24 @@ const FOLK := {
         "buys": [&"knife", &"whetstone", &"horseshoe"],
         "clips": ["idle", "idle"],
     },
+    "butcher": {
+        "name": "Radek",
+        "first": "I haven't seen you before. I'm Radek, the butcher. It's mostly pork and mutton here, and I make the sausages myself.",
+        "hello": ["What can I get you?"],
+        "says": [["I was attacked on the south road.", "That was you? Dorota told me about it. I didn't see anything. I'm sorry."],
+            ["Where do you get the animals?", "From the farms around here. They bring them in, and I do the slaughtering."],
+            ["Show me what you have.", "trade"], ["Goodbye.", "bye"]],
+        "sells": {&"sausage": 8, &"bacon": 4},
+        "buys": [&"sausage", &"bacon"],
+        "clips": ["idle", "idle"],
+    },
 }
 # Said by the game itself, whatever has been asked.
 const MORE := {
     "innkeeper": ["You're short, and I don't do beds on trust.", "Anything else?", "Is that all?"],
     "herbalist": ["Anything else?", "Is that all?"],
     "smith": ["Anything else?", "Is that all?"],
+    "butcher": ["Anything else?", "Is that all?"],
 }
 const DOES := ["trade", "bed", "back", "bye"]
 const BED := 4 # what a night costs

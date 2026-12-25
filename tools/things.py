@@ -2,7 +2,7 @@
 
     python3 /home/claude/work/hh/bl.py - tools/things.py [models] [renders] [name ...]
 
-`models` makes things/<name>.glb and their paint, things/things_albedo.jpg, a square of it each (4 x 4). `renders` takes a picture
+`models` makes things/<name>.glb and their paint, things/things_albedo.jpg, a square of it each (4 x 5). `renders` takes a picture
 of each one, with its depth, normals and colours, for tools/book_art.py to make its pen drawing from (tools/cache/book). The
 bow, arrows and sword come from combat/. Every model has its middle where the hand holds it, with y to the thumb's side.
 """
@@ -558,6 +558,77 @@ def draught(fine):
     return out
 
 
+def sausage(fine):
+    """A smoked sausage bent round in a horseshoe, tied off at both ends. It is held in the middle of the bend."""
+    hide = mottled("casing", (0.215, 0.055, 0.024), (0.40, 0.140, 0.062), 85, 0.42, (1, 1, 0.6))
+    fat = look("fat", col=(0.52, 0.27, 0.15), rough=0.5)
+    twine = look("twine", col=(0.42, 0.30, 0.16))
+    n, R, m = 18 if fine else 14, 0.066, 26 if fine else 20
+    bend = math.radians(158)
+    at = lambda t: Vector((R * math.cos(t) - R, 0.004 * math.sin(3 * t), R * math.sin(t)))
+    rings = []
+    for i in range(m + 1):
+        t = -bend / 2 * 1.14 + bend * 1.14 * i / m
+        near = min(i, m - i) / m
+        r = 0.0170 * min(1, (near * 15 + 0.12)) ** 0.5 * (1 + 0.035 * math.sin(i * 1.9))
+        out_, along = Vector((math.cos(t), 0, math.sin(t))), Vector((-math.sin(t), 0, math.cos(t)))
+        side = along.cross(out_)
+        c = at(t)
+        rings.append([c + (out_ * math.cos(a) + side * math.sin(a)) * r * (1 + 0.02 * math.sin(4 * a + i)) for a in [TAU * k / n for k in range(n)]])
+    out = [loft("sausage", rings, hide, 60)]
+    for e, s in ((rings[0], -1), (rings[-1], 1)):
+        c = sum((Vector(q) for q in e), Vector()) / n
+        t = s * bend / 2 * 1.14
+        way = Vector((-math.sin(t), 0, math.cos(t))) * s
+        out.append(tube("end", [(*(c - way * 0.002), 1.0), (*(c + way * 0.005), 0.8), (*(c + way * 0.012 + Vector((0.002, 0, 0))), 1.5)], 0.0042, hide, fine=2 if fine else 1))
+        x = way.cross(Vector((0, 1, 0))).normalized()
+        out.append(tube("tie", [c + way * 0.004 + (x * math.cos(a) + Vector((0, 1, 0)) * math.sin(a)) * 0.0052 for a in [TAU * k / 10 for k in range(10)]], 0.0013, twine, True))
+        out.append(tube("tail", [c + way * 0.004 + x * 0.005, c + way * 0.012 + x * 0.013, c + way * 0.018 + x * 0.010 + Vector((0, 0.006, 0))], 0.0010, twine))
+    r = random.Random(5)
+    for i in range(90 if fine else 40):  # lumps of fat under the skin
+        t, a = r.uniform(-bend / 2, bend / 2), r.uniform(0, TAU)
+        o, al = Vector((math.cos(t), 0, math.sin(t))), Vector((-math.sin(t), 0, math.cos(t)))
+        nrm = o * math.cos(a) + al.cross(o) * math.sin(a)
+        c, u, w = at(t) + nrm * 0.0170 * (1.004 + 0.035 * math.sin((t / (bend * 1.14) + 0.5) * m * 1.9)), al, nrm.cross(al)
+        z = r.uniform(0.0006, 0.0015)
+        q = [c + (u * math.cos(k) * z * 1.4 + w * math.sin(k) * z) for k in [TAU * j / 6 for j in range(6)]]
+        if (q[1] - q[0]).cross(q[2] - q[1]).dot(nrm) < 0:
+            q = q[::-1]
+        out.append(faces("speck", [q], fat))
+    return out
+
+
+def bacon(fine):
+    """A hand's length of smoked bacon: the rind, and fat and lean in turn."""
+    rind = mottled("rind", (0.30, 0.135, 0.045), (0.48, 0.255, 0.105), 40, 0.45)
+    fat = mottled("fat", (0.62, 0.44, 0.28), (0.70, 0.53, 0.37), 45, 0.42)
+    lean = mottled("lean", (0.27, 0.045, 0.030), (0.44, 0.110, 0.070), 60, 0.45, (1, 1, 0.15))
+    W, H = 0.040, 0.080  # half of how broad and how long it is; the layers lie across x
+    n = 32 if fine else 20
+
+    def ring(x, s):
+        out_ = []
+        for k in range(n):
+            t = TAU * k / n
+            c, d = math.cos(t), math.sin(t)
+            y, z = math.copysign(abs(c) ** 0.42, c) * W * s, math.copysign(abs(d) ** 0.42, d) * H * s
+            out_.append((x + 0.0022 * math.sin(z * 55 + 1) + 0.0012 * math.sin(y * 90), y * (1 + 0.05 * math.sin(z * 40)), z * (1 + 0.03 * math.sin(y * 70))))
+        return out_
+    cuts = [-0.0215, -0.0185, -0.0110, -0.0045, -0.0005, 0.0085, 0.0115, 0.0205]
+    mats = [rind, fat, lean, fat, lean, fat, lean]
+    out = []
+    for i, m in enumerate(mats):
+        s0, s1 = (0.965 if i == 0 else 1.0), (0.955 if i == len(mats) - 1 else 1.0)
+        a, b = ring(cuts[i], s0), ring(cuts[i + 1], s1)
+        polys = [[a[k], a[(k + 1) % n], b[(k + 1) % n], b[k]] for k in range(n)]
+        if i == 0:
+            polys.append(a[::-1])
+        if i == len(mats) - 1:
+            polys.append(b)
+        out.append(faces("layer", polys, m, 50, core=((cuts[i] + cuts[i + 1]) / 2 if 0 < i < len(mats) - 1 else 0, 0, 0)))
+    return out
+
+
 def torch(fine):
     """A peeled ash stick with strips of tarred linen wired round its head. Not alight: the game sets the flames on it."""
     n = 24 if fine else 12
@@ -835,9 +906,10 @@ THINGS = {
     "draught": (draught, (0.2, -1, 0.28), (0, 0, 1), 0), "poppies": (poppies, (0, 0, 1), (0, 1, 0), -8), "chamomile": (chamomile, (0, 0, 1), (0, 1, 0), 10),
     "nettles": (nettles, (0, 0, 1), (0, 1, 0), -10),
     "torch": (torch, (0.1, -1, -0.08), (0, 0, 1), -40),
+    "sausage": (sausage, (0.1, -1, 0.12), (0, 0, 1), 70), "bacon": (bacon, (0.62, -1, 0.30), (0, 0, 1), -28),
 }
-MODELS = ("apples", "loaf", "flask", "herbs", "cheese", "ale", "knife", "whetstone", "horseshoe", "salve", "draught", "poppies", "chamomile", "nettles", "torch")
-ACROSS = 4  # squares a side of the sheet, filled in the order of MODELS
+MODELS = ("apples", "loaf", "flask", "herbs", "cheese", "ale", "knife", "whetstone", "horseshoe", "salve", "draught", "poppies", "chamomile", "nettles", "torch", "sausage", "bacon")
+ACROSS, DOWN = 4, 5  # squares of the sheet, filled in the order of MODELS
 
 
 def points(obs):
@@ -897,7 +969,7 @@ def render(name):
 
 def models():
     size = 512
-    sheet = np.zeros((size * ACROSS, size * ACROSS, 3), np.float32)
+    sheet = np.zeros((size * DOWN, size * ACROSS, 3), np.float32)
     sc.render.engine, sc.cycles.device = "CYCLES", "CPU"
     w = bpy.data.worlds.get("w") or bpy.data.worlds.new("w")
     sc.world = w
@@ -947,7 +1019,7 @@ def models():
         sheet[y * size : (y + 1) * size, x * size : (x + 1) * size] = a
         l = o.data.uv_layers["paint"]
         for q in l.data:
-            q.uv = ((q.uv[0] + x) / ACROSS, (q.uv[1] + ACROSS - 1 - y) / ACROSS)
+            q.uv = ((q.uv[0] + x) / ACROSS, (q.uv[1] + DOWN - 1 - y) / DOWN)
         o.data.uv_layers.remove(o.data.uv_layers[old])
         for l in list(o.data.color_attributes):
             o.data.color_attributes.remove(l)

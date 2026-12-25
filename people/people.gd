@@ -3,7 +3,7 @@ extends Node3D
 
 const Person := preload("person.gd")
 
-const HOURS := {"guard_a": Vector2(-1., 25.), "guard_b": Vector2(-1., 25.), "smith": Vector2(6.7, 20.2), "farmer": Vector2(5.9, 20.4), "maid": Vector2(6.2, 20.8), "swordmaster": Vector2(7., 21.)}
+const HOURS := {"guard_a": Vector2(-1., 25.), "guard_b": Vector2(-1., 25.), "smith": Vector2(6.7, 20.2), "farmer": Vector2(5.9, 20.4), "butcher": Vector2(6.8, 19.6), "maid": Vector2(6.2, 20.8), "swordmaster": Vector2(7., 21.)}
 
 @export var world: Node3D
 @export var head: Node3D
@@ -13,7 +13,7 @@ func _ready() -> void:
     for kind: String in who:
         if not ResourceLoader.exists("res://people/%s.glb" % kind):
             continue
-        var script: Script = {"smith": Smith, "swordmaster": preload("swordmaster.gd"), "maid": Maid, "guard_a": preload("guard.gd"), "guard_b": preload("guard.gd")}.get(kind, Person)
+        var script: Script = {"smith": Smith, "butcher": Butcher, "swordmaster": preload("swordmaster.gd"), "maid": Maid, "guard_a": preload("guard.gd"), "guard_b": preload("guard.gd")}.get(kind, Person)
         var p: Node3D = script.new()
         add_child(p)
         var at: Array = who[kind]
@@ -55,6 +55,30 @@ class Smith extends "res://people/person.gd":
             last = Vector2(y, 0.)
             return
         last = Vector2(y, minf(speed, lerpf(last.y, 0., .2)))
+
+## Chops at his block, and the block sounds when the cleaver comes down.
+class Butcher extends "res://people/person.gd":
+    const CUTS := [.9, 2.75, 3.75, 10.6, 11.6] # when it does, in his clip
+    var last := 0.
+    var knock: AudioStreamPlayer3D
+    var hits := range(3).map(func(i: int): return load("res://combat/sound/chop_%d.wav" % i))
+
+    func act(_delta: float) -> void:
+        if not knock:
+            knock = AudioStreamPlayer3D.new()
+            knock.unit_size = 3.5
+            knock.max_distance = 60.
+            knock.volume_db = -4.
+            add_child(knock)
+            knock.position = Vector3(-.07, 1., .57)
+        play("work")
+        var now := clips.current_animation_position
+        for at: float in CUTS:
+            if last < at and now >= at and now - last < .3:
+                knock.stream = hits[randi() % 3]
+                knock.pitch_scale = randf_range(.94, 1.06)
+                knock.play()
+        last = now
 
 ## Walks between the well and wherever else she has something to do, and stops for whoever is in the way.
 class Maid extends "res://people/person.gd":

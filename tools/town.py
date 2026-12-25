@@ -57,10 +57,11 @@ BUILDINGS = [
     ("barn_a", -121, 486, E), ("shed", -104, 466, E), ("barn_b", -112, 512, S), ("barn_a", -209, 444, E), ("coop", -101, 494, S), ("shed", -196, 378, S),
     ("coop", -160, 446, E), ("shed", -62, 330, E), ("coop", -13, 324, N), ("shed", -32, 459, W), ("coop", -104, 431, E), ("shed", 82, 393, S), ("shed", 27, 344, W), ("coop", -46, 301, E),
 ]
+BUTCHER = E + 0.2  # which way his stall faces
 # Things that stand on their own. A tilt of 0 keeps them upright.
 THINGS = [
     ("well", -76, 388.5, 0.3), ("bridge", *BRIDGE, 0.0), ("runestone", -55, 404, 2.6), ("noticeboard", -78, 381.5, S + 0.3), ("shrine", -34, 322, E + 0.2), ("shrine", -62.6, 545, E), ("shrine", 47, 404, S),
-    ("stall_a", -57, 384.5, S + 0.1), ("stall_b", -51.5, 385.5, S - 0.12), ("stall_a", -86, 391, E + 0.2), ("wagon", -42, 395, 0.35), ("cart", -58, 377.8, 1.5), ("cart", 84, 404, 2.2), ("cart", -107, 499, 0.7), ("cart", -192, 412, 1.3), ("wagon", -112, 471, 2.8),
+    ("stall_a", -57, 384.5, S + 0.1), ("stall_b", -51.5, 385.5, S - 0.12), ("stall_c", -86, 391, BUTCHER), ("wagon", -42, 395, 0.35), ("cart", -58, 377.8, 1.5), ("cart", 84, 404, 2.2), ("cart", -107, 499, 0.7), ("cart", -192, 412, 1.3), ("wagon", -112, 471, 2.8),
     ("lantern", -73, 378.5, 0), ("lantern", -47, 393, 0), ("lantern", -88, 409, 0), ("lantern", 21, 412.4, 0), ("lantern", 40.5, 405.6, 0), ("lantern", -61, 417, 0), ("lantern", -40, 348, 0), ("lantern", -104, 408, 0),
     ("lantern", -63.6, 376.4, 0), ("lantern", -25.2, 301, 0), ("lantern", -67.4, 463, 0.3), ("lantern", -140, 423.2, 0.1), ("lantern", -13, 408.4, 0), ("lantern", 56, 407.4, 0), ("lantern", 18.4, 361, 0),
     ("table", -71, 379.5, 0.1), ("table", -61.5, 379.8, 1.6), ("barrels", -75.5, 374, 0.4), ("barrels", -22.8, 391, 1.2), ("crates", -54.5, 376, 2.0), ("sacks", 21.5, 357.5, 0.5), ("sacks", 20.8, 347.5, 2.2), ("barrel", -55.2, 373.5, 0), ("barrel", -34.6, 383, 0),
@@ -364,7 +365,7 @@ def level(x, z, h):
         H[near] = H[near] * (1 - k) + floor * k
     # Somebody made it even where a stall or a table was to stand.
     for kit, tx, tz, *_ in THINGS:
-        if kit in ("stall_a", "stall_b", "table", "barrels", "crates", "sacks", "haystack", "hayrack", "trough", "well", "beehives"):
+        if kit in ("stall_a", "stall_b", "stall_c", "table", "barrels", "crates", "sacks", "haystack", "hayrack", "trough", "well", "beehives"):
             wide = 1.3
         elif kit == "runestone":
             wide = 3.7  # with the small stones round it
