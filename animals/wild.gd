@@ -6,6 +6,8 @@ const roam := 24. # how far from its middle a party spreads out
 
 @export var world: Node3D
 @export var head: Node3D
+@export var day: Node3D
+@export var combat: Node3D
 
 var all: Array[Node3D] = []
 var map: PackedByteArray # one for every two metres of land: can a deer stand there
@@ -14,6 +16,9 @@ var corner := Vector2.ZERO
 var step := 2.
 var rush := 0. # how fast the player goes: 0 creeping or still, 1 running
 var last := Vector3.INF
+var blood := preload("blood.gd").new()
+var noise: Node3D:
+    get: return combat.noise
 
 func _ready() -> void:
     add_to_group(&"wild")
@@ -22,6 +27,9 @@ func _ready() -> void:
     var info: Dictionary = world.far.get_meta("deer", {})
     if info.is_empty():
         return
+    blood.world = world
+    blood.top_level = true
+    add_child(blood)
     map = info.map
     wide = info.wide
     corner = info.corner
@@ -35,6 +43,7 @@ func _ready() -> void:
             s.home = Vector2(party.x, party.y)
             s.size = [1., .93, .87][i % 3] * randf_range(.98, 1.02)
             add_child(s)
+            s.add_to_group(&"beast")
             var p := s.home
             for n in 30:
                 var q := s.home + Vector2(randf_range(-9., 9.), randf_range(-9., 9.))

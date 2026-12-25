@@ -66,6 +66,31 @@ func _bring(kind: StringName, i: int) -> void:
     out.append(t)
     _hold(t, i)
 
+## Puts one down in the world, as if it had been let go of there.
+func leave(kind: StringName, at: Transform3D, speed: Vector3) -> void:
+    var t := Thing.new()
+    t.kind = kind
+    t.paint = paint.duplicate()
+    t.paint.set_shader_parameter("shine", List.KINDS[kind].shine)
+    t.node = model(kind, t.paint)
+    add_child(t.node)
+    t.node.global_transform = at
+    out.append(t)
+    _fall(t, speed)
+
+func _fall(t: Thing, speed: Vector3) -> void:
+    t.body = Loose.let_go(self, List.KINDS[t.kind].solid, t.node.global_transform, speed, Vector3.ZERO, combat.noise)
+    t.body.mass = .3
+    t.body.angular_damp = 2.5
+    t.node.reparent(t.body)
+
+## What this hand holds, if it is one of these.
+func held(i: int, kind: StringName) -> Node3D:
+    for t in out:
+        if t.hand == i and t.kind == kind:
+            return t.node
+    return null
+
 ## Closes the hand on a plant, if there is one: it is gone, and its flowers are in the hand. It grows again when you have
 ## been far enough away for the ground to have been forgotten.
 func _pick(i: int) -> void:
@@ -175,10 +200,7 @@ func _follow(t: Thing, delta: float) -> void:
         if still or carry.over_shoulder(i):
             _put_in(t, i)
             return
-        t.body = Loose.let_go(self, List.KINDS[t.kind].solid, t.node.global_transform, t.speed, Vector3.ZERO, combat.noise)
-        t.body.mass = .3
-        t.body.angular_damp = 2.5
-        t.node.reparent(t.body)
+        _fall(t, t.speed)
         return
     var grip: Dictionary = combat.GRIPS["left" if i == 0 else "right"][List.KINDS[t.kind].grip]
     hands.grasp[i] = grip.bends

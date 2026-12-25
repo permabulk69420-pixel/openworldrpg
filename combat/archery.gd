@@ -522,6 +522,7 @@ func _fly(a: Arrow, h: float) -> void:
                 best = k
                 straw = true
     var limb := []
+    var beast: Node3D
     if combat.master:
         for part: Array in combat.master.body():
             var c := Geometry3D.get_closest_points_between_segments(tip, to, part[1], part[2])
@@ -531,6 +532,18 @@ func _fly(a: Arrow, h: float) -> void:
                     best = k
                     straw = false
                     limb = part
+    for b: Node3D in get_tree().get_nodes_in_group(&"beast"):
+        if not b.settled or b.global_position.distance_squared_to(tip) > 9. and b.global_position.distance_squared_to(to) > 9.:
+            continue
+        for part: Array in b.body():
+            var c := Geometry3D.get_closest_points_between_segments(tip, to, part[1], part[2])
+            if c[0].distance_to(c[1]) < part[3] + .004:
+                var k := (c[0] - tip).length() / maxf((to - tip).length(), .001)
+                if k < best:
+                    best = k
+                    straw = false
+                    limb = part
+                    beast = b
     var found := _solid(tip, to)
     if not found.is_empty():
         var k: float = (found.position - tip).length() / maxf((to - tip).length(), .001)
@@ -538,6 +551,7 @@ func _fly(a: Arrow, h: float) -> void:
             best = k
             straw = false
             limb = []
+            beast = null
     if best > 1.:
         a.node.global_transform = x
         if to.y < head.global_position.y - 150.:
@@ -552,6 +566,12 @@ func _fly(a: Arrow, h: float) -> void:
         noise.play("stick", where, clampf(fast / 45., .3, 1.))
         _learn(Feel.LEARN_HIT + Feel.LEARN_FAR * far)
         hit.emit("target", far)
+    elif beast:
+        beast.shot(limb, where, way, fast)
+        noise.play("thump", where, .9, .85)
+        _learn(Feel.LEARN_HIT + Feel.LEARN_FAR * far)
+        hit.emit("deer's " + limb[0], far)
+        _stick(a, where, way, minf(limb[3] * 1.5, .24), _on(beast.skeleton, limb[4]))
     elif limb:
         _into_him(a, limb, where, way, fast, far)
     elif found.collider is AnimatableBody3D:
@@ -580,10 +600,15 @@ func _solid(from: Vector3, to: Vector3) -> Dictionary:
     var space := get_world_3d().direct_space_state
     var way := (to - from).normalized()
     var start := from
+    var beasts: Array[RID] = []
+    for b in get_tree().get_nodes_in_group(&"beast"):
+        beasts.append(b.solid.get_rid())
     for n in 6:
         var ray := PhysicsRayQueryParameters3D.create(start, to, 1)
         if combat.master and combat.master.solid:
-            ray.exclude = [combat.master.solid.get_rid()]
+            ray.exclude = beasts + [combat.master.solid.get_rid()]
+        else:
+            ray.exclude = beasts
         var got := space.intersect_ray(ray)
         if got.is_empty():
             return got
@@ -615,6 +640,17 @@ func _bounce(a: Arrow, where: Vector3, way: Vector3, n: Vector3) -> void:
     a.speed = way.bounce(n).normalized() * 1.6 + Vector3.UP * .8
     a.spin = Vector3(randfn(0., 5.), randfn(0., 5.), 0)
 
+## Where an arrow hangs that goes along with a bone.
+func _on(bones: Skeleton3D, bone: String) -> Node3D:
+    var named := "Arrows_" + bone.replace(".", "_")
+    var on: BoneAttachment3D = bones.get_node_or_null(named)
+    if not on:
+        on = BoneAttachment3D.new()
+        on.name = named
+        bones.add_child(on)
+        on.bone_name = bone
+    return on
+
 func _into_him(a: Arrow, limb: Array, where: Vector3, way: Vector3, fast: float, far: float) -> void:
     var him: Node3D = combat.master
     him.hurt(limb[0], way, clampf(fast * .2, 3.7, 9.))
@@ -630,13 +666,7 @@ func _into_him(a: Arrow, limb: Array, where: Vector3, way: Vector3, fast: float,
     if bone.ends_with("_"):
         bone += "l" if where.distance_to(him.skeleton.global_transform * him.skeleton.get_bone_global_pose(him.skeleton.find_bone(bone + "l")).origin) \
             < where.distance_to(him.skeleton.global_transform * him.skeleton.get_bone_global_pose(him.skeleton.find_bone(bone + "r")).origin) else "r"
-    var on: BoneAttachment3D = him.skeleton.get_node_or_null("Arrows_" + bone)
-    if not on:
-        on = BoneAttachment3D.new()
-        on.name = "Arrows_" + bone
-        him.skeleton.add_child(on)
-        on.bone_name = bone
-    _stick(a, where, way, .07, on)
+    _stick(a, where, way, .07, _on(him.skeleton, bone))
     # They do not stay in him for ever.
     a.time = LIFE - 25.
 

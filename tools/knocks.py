@@ -128,6 +128,23 @@ def chop(i):
     return band(np.tanh(y * 1.2), 70, 7000, 1)
 
 
+def cut(i):
+    """A knife drawn through hide and flesh: a wet tearing with small catches in it."""
+    rng = np.random.default_rng(950 + i)
+    long = rng.uniform(0.20, 0.28)
+    t = times(long)
+    catches = np.zeros(len(t))
+    at = 0.01
+    while at < long - 0.03:
+        k = int(at * SR)
+        n = int(rng.uniform(0.004, 0.012) * SR)
+        catches[k:k + n] += np.hanning(n)[:len(catches) - k] * rng.uniform(0.4, 1.0)
+        at += rng.uniform(0.006, 0.020)
+    swell = np.sin(np.pi * np.clip(t / long, 0, 1)) ** 0.7
+    y = noise(rng, len(t), 500, 2600) * catches * swell + 0.35 * noise(rng, len(t), 180, 900) * swell + 0.16 * noise(rng, len(t), 2500, 7000) * catches * swell
+    return band(y, 160, 7000, 1)
+
+
 def thump(i):
     rng = np.random.default_rng(300 + i)
     t = times(0.24)
@@ -285,7 +302,7 @@ def main():
     made = {}
     for name, count, fn, soft in (("clack", 6, clack, False), ("knock", 4, knock, False), ("thump", 4, thump, False),
                                   ("straw", 4, straw, False), ("struck", 3, struck, False), ("swish", 4, swish, True),
-                                  ("drop", 2, drop, False), ("chop", 3, chop, False)):
+                                  ("drop", 2, drop, False), ("chop", 3, chop, False), ("cut", 4, cut, True)):
         for i in range(count):
             made[f"{name}_{i}"] = finish(fn(i), soft)
     made["grab"] = finish(grab())

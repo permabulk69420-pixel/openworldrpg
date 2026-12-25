@@ -629,6 +629,79 @@ def bacon(fine):
     return out
 
 
+def venison(fine):
+    """A joint with the bone in it, held by the bone: dark meat, a seam or two of fat, silver skin."""
+    meat = mottled("venison", (0.115, 0.012, 0.010), (0.255, 0.040, 0.030), 34, 0.36, (1, 1, 0.28))
+    fat = mottled("suet", (0.50, 0.36, 0.25), (0.66, 0.53, 0.40), 60, 0.45)
+    bone = mottled("bone", (0.52, 0.42, 0.29), (0.68, 0.58, 0.44), 50, 0.5)
+    n = 44 if fine else 22
+    knots = ((0.030, 0.0135), (0.040, 0.020), (0.060, 0.029), (0.090, 0.042), (0.125, 0.053), (0.160, 0.056), (0.195, 0.050), (0.220, 0.037), (0.236, 0.018))
+    prof = []
+    for i in range(26 if fine else 13):  # round between the knots
+        t = i / (25 if fine else 12) * (len(knots) - 1)
+        j = min(int(t), len(knots) - 2)
+        p = [knots[min(max(j + d, 0), len(knots) - 1)] for d in (-1, 0, 1, 2)]
+        u = t - j
+        prof.append(tuple(0.5 * (2 * p[1][q] + (p[2][q] - p[0][q]) * u + (2 * p[0][q] - 5 * p[1][q] + 4 * p[2][q] - p[3][q]) * u * u + (3 * p[1][q] - p[0][q] - 3 * p[2][q] + p[3][q]) * u**3) for q in (0, 1)))
+    lump = lambda a, z: 1 + 0.10 * math.sin(a * 2 + z * 22) + 0.05 * math.sin(a * 5 - z * 40) + 0.03 * math.sin(a * 9 + z * 70)
+    at = lambda a, z, r: (r * lump(a, z) * math.cos(a) * 1.12 + 0.10 * (z - 0.03), r * lump(a, z) * math.sin(a) * 0.80, z)
+    out = [loft("joint", [[at(TAU * k / n, z, r) for k in range(n)] for z, r in prof], meat, 60)]
+    rib = [(0.0025 * math.sin(z * 60), 0.002 * math.sin(z * 45 + 1)) for z in (-0.070, -0.062, -0.045, 0.0, 0.034)]
+    out.append(loft("bone", [round_of(r, z, 14 if fine else 9, c) for (z, r), c in zip(((-0.070, 0.011), (-0.062, 0.0165), (-0.045, 0.0125), (0.0, 0.0108), (0.034, 0.0115)), rib)], bone, 50))
+    # fat laid along it in strips
+    for a0, w, z0, z1 in ((0.7, 0.42, 0.055, 0.215), (2.9, 0.26, 0.07, 0.20), (4.6, 0.18, 0.10, 0.225)):
+        zs, us = span(z0, z1, 9 if fine else 6), (-1, -0.45, 0.45, 1)
+
+        def strip(z, u):
+            r = np.interp(z, [p[0] for p in prof], [p[1] for p in prof])
+            t = (z - z0) / (z1 - z0)
+            a = a0 + u * w * math.sin(math.pi * min(1, t * 0.9 + 0.08)) ** 0.7 * (1 + 0.25 * math.sin(z * 90)) + 0.8 * (z - z0)
+            return at(a, z, r + (0.0016 if abs(u) < 0.9 else -0.0006))
+        out.append(faces("fat", grid(strip, zs, us, True), fat, 60, core=(0.012, 0, 0.13)))
+    return out
+
+
+def hide(fine):
+    """The skin of a deer rolled up, hair out, tied twice."""
+    hair = mottled("hair", (0.115, 0.044, 0.016), (0.245, 0.105, 0.040), 26, 0.85, (1, 1, 0.35))
+    white = look("spot", col=(0.42, 0.30, 0.19), rough=0.85)
+    raw = mottled("raw", (0.46, 0.26, 0.19), (0.62, 0.42, 0.32), 50, 0.6)
+    cord = look("cord", col=(0.42, 0.30, 0.16))
+    L, turns, m = 0.165, 2.6, 110 if fine else 46
+    R = lambda t: 0.013 + 0.036 * t  # how far out it is, from the first turn to the last
+    zs = (-1.0, -0.62, -0.30, 0.0, 0.30, 0.62, 1.0)
+    pinch = lambda z: 1 - 0.10 * math.exp(-(((abs(z) - 0.55) / 0.12) ** 2))
+
+    def at(t, z, r):
+        a = TAU * turns * t
+        q = r * pinch(z) * (1 + 0.03 * math.sin(a * 3 + z * 4))
+        return (q * math.cos(a), q * 0.94 * math.sin(a), L * z * (1 + 0.035 * math.sin(a * 1.7 + 2)))
+    ts = [i / m for i in range(m + 1)]
+    out = [faces("hair", [[at(a, y, R(a) + 0.006), at(b, y, R(b) + 0.006), at(b, z, R(b) + 0.006), at(a, z, R(a) + 0.006)] for a, b in zip(ts, ts[1:]) for y, z in zip(zs, zs[1:]) if b > 1 - 1.12 / turns], hair, 60, core=(0, 0, 0))]
+    for z, s in ((-1.0, -1), (1.0, 1)):  # the ends: a spiral of skin and hair
+        for r0, r1, k in ((0.0, 0.0035, raw), (0.0035, 0.0115, hair)):
+            q = [[at(a, z, R(a) + r0), at(b, z, R(b) + r0), at(b, z, R(b) + r1), at(a, z, R(a) + r1)] for a, b in zip(ts, ts[1:])]
+            out.append(faces("end", q, k, 60, core=(0, 0, 0)))
+    edge = [at(1.0, z, R(1.0)) for z in zs]
+    out.append(faces("edge", [[at(1.0, a, R(1.0) - 0.004), at(1.0, b, R(1.0) - 0.004), at(1.0, b, R(1.0) + 0.006), at(1.0, a, R(1.0) + 0.006)] for a, b in zip(zs, zs[1:])], raw, 60, core=(0, 0, 0)))
+    r = random.Random(12)
+    for i in range(46 if fine else 30):
+        t, z = r.uniform(1 - 1.0 / turns, 0.97), r.uniform(-0.92, 0.92)
+        s = r.uniform(0.0045, 0.0085)
+        c = Vector(at(t, z, R(t) + 0.0066))
+        nrm = Vector((c.x, c.y, 0)).normalized()
+        u, w = nrm.cross(Vector((0, 0, 1))), Vector((0, 0, 1))
+        q = [c + u * math.cos(k) * s + w * math.sin(k) * s * 1.3 for k in [TAU * j / (12 if fine else 8) for j in range(12 if fine else 8)]]
+        if (q[1] - q[0]).cross(q[2] - q[1]).dot(nrm) < 0:
+            q = q[::-1]
+        out.append(faces("spot", [q], white))
+    for z in (-0.55, 0.55):
+        for d in (-0.0035, 0.0035):
+            q = R(1.0) * pinch(z) * 1.03 + 0.0085
+            out.append(tube("cord", [(q * math.cos(a), q * 0.95 * math.sin(a), L * z + d + 0.002 * math.sin(a * 2)) for a in [TAU * k / (26 if fine else 14) for k in range(26 if fine else 14)]], 0.0024, cord, True, fine=1 if fine else 0))
+    return out
+
+
 def torch(fine):
     """A peeled ash stick with strips of tarred linen wired round its head. Not alight: the game sets the flames on it."""
     n = 24 if fine else 12
@@ -907,8 +980,9 @@ THINGS = {
     "nettles": (nettles, (0, 0, 1), (0, 1, 0), -10),
     "torch": (torch, (0.1, -1, -0.08), (0, 0, 1), -40),
     "sausage": (sausage, (0.1, -1, 0.12), (0, 0, 1), 70), "bacon": (bacon, (0.62, -1, 0.30), (0, 0, 1), -28),
+    "venison": (venison, (0.25, -1, 0.10), (0, 0, 1), -42), "hide": (hide, (0.45, -1, 0.62), (0, 0, 1), 62),
 }
-MODELS = ("apples", "loaf", "flask", "herbs", "cheese", "ale", "knife", "whetstone", "horseshoe", "salve", "draught", "poppies", "chamomile", "nettles", "torch", "sausage", "bacon")
+MODELS = ("apples", "loaf", "flask", "herbs", "cheese", "ale", "knife", "whetstone", "horseshoe", "salve", "draught", "poppies", "chamomile", "nettles", "torch", "sausage", "bacon", "venison", "hide")
 ACROSS, DOWN = 4, 5  # squares of the sheet, filled in the order of MODELS
 
 

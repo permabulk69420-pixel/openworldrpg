@@ -67,9 +67,10 @@ const FOLK := {
         "hello": ["What can I get you?"],
         "says": [["I was attacked on the south road.", "That was you? Dorota told me about it. I didn't see anything. I'm sorry."],
             ["Where do you get the animals?", "From the farms around here. They bring them in, and I do the slaughtering."],
+            ["Do you buy game?", "Yes. Bring me the meat and the hide, and I'll pay you for both. You'll need a knife for it. Bohdan sells them."],
             ["Show me what you have.", "trade"], ["Goodbye.", "bye"]],
         "sells": {&"sausage": 8, &"bacon": 4},
-        "buys": [&"sausage", &"bacon"],
+        "buys": [&"venison", &"hide", &"sausage", &"bacon"],
         "clips": ["idle", "idle"],
     },
 }
