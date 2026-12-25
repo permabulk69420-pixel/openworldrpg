@@ -1,9 +1,9 @@
 extends MeshInstance3D
 ## A single stereo-safe panel, redrawn twice a second only while visible.
 ## FPS counts delivered app frames. SLOWEST is the longest there has been between two of them since the last look. GPU and
-## CPU are what the headset says a frame took, out of what there is for one.
+## CPU are what the headset says a frame took, out of what there is for one. While it is open, log.gd writes it all down.
 
-const SIZE := Vector2i(1296, 292)
+const SIZE := Vector2i(1296, 352)
 # What stands in each row, and how wide.
 const ROWS := [["FPS", 200., "SLOWEST MS", 256., "GPU MS", 420., "CPU MS", 420.], ["TRIANGLES", 340., "DRAW CALLS", 256., "CHUNKS", 220., "SPACEWARP", 260., "SCREEN HZ", 220.]]
 const PERIOD_USEC := 500000
@@ -17,6 +17,7 @@ var values: Array[String] = []
 var slowest := 0.
 var meter: Object # the headset's own numbers
 var paths := []
+var keeps: Node # log.gd
 
 func _ready() -> void:
     hide()
@@ -64,11 +65,16 @@ func toggle() -> void:
         hide()
         set_process(false)
         display.render_target_update_mode = SubViewport.UPDATE_DISABLED
+        keeps.queue_free()
+        keeps = null
         _measure(false)
         return
     if not display:
         _build_panel()
     _measure(true)
+    keeps = preload("log.gd").new()
+    keeps.panel = self
+    get_node("/root/Main").add_child(keeps)
     start_usec = Time.get_ticks_usec()
     last_usec = start_usec
     start_frames = Engine.get_frames_drawn()
@@ -160,3 +166,5 @@ func _draw_readout() -> void:
             canvas.draw_string(font, Vector2(x, y + 112), values[at], HORIZONTAL_ALIGNMENT_CENTER, w, 46, Color("f9f6e9"))
             x += w
             at += 1
+    canvas.draw_line(Vector2(30, 290), Vector2(SIZE.x - 30, 290), Color("47443b"), 2.)
+    canvas.draw_string(font, Vector2(0, 330), keeps.says() if keeps else "", HORIZONTAL_ALIGNMENT_CENTER, SIZE.x, 28, Color("dfbd80"))
