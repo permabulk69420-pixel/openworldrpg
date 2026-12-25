@@ -7,7 +7,7 @@ const Folk := preload("folk.gd")
 const Pen := preload("res://book/pen.gd")
 const NEAR := 2.0 # how close one has to stand, from head to head on the level
 const LEAVE := 2.7
-const DOTS := Vector2i(1000, 640)
+const DOTS := Vector2i(1000, 640) # it grows with what is on it
 const WIDE := .46 # metres
 const OUT := .74 # how far from the eyes the slip hangs
 const LINE := 74.
@@ -23,6 +23,11 @@ const LINE := 74.
 
 var who: Node3D # somebody of the town, or a guest in a room
 var folk: Dictionary
+var path := [] # the lists of things to say that were gone into
+var tall := 640.
+var met := {}
+var mouth := AudioStreamPlayer3D.new()
+var ends := false # it has been said, and they part
 var says := "" # what they have just said
 var much := 0. # how far the slip has come up
 var up := false
@@ -43,6 +48,9 @@ var dots: Array[MeshInstance3D] = []
 
 func _ready() -> void:
     process_priority = 14
+    mouth.unit_size = 2.6
+    mouth.max_distance = 30.
+    add_child(mouth)
     page.size = DOTS
     page.disable_3d = true
     page.transparent_bg = true
@@ -83,6 +91,7 @@ func _process(delta: float) -> void:
         who = null
         up = false
     if who:
+        mouth.global_position = who.global_position + Vector3.UP * 1.55
         var far := _level(who)
         if far > LEAVE or who.home:
             _leave()
@@ -90,6 +99,9 @@ func _process(delta: float) -> void:
             speaks -= delta
             if speaks <= 0.:
                 who.minding = folk.clips[0]
+                if ends:
+                    had = true
+                    _leave()
     if not who:
         had = false if not _nearest(LEAVE) else had
         var best := _nearest(NEAR)
@@ -128,8 +140,13 @@ func _looks_at(p: Node3D) -> bool:
 
 func _greet(p: Node3D) -> void:
     who = p
-    folk = Folk.FOLK[p.kind]
-    _say(folk.hello.pick_random())
+    var name_: String = p.get_meta("talks", p.kind)
+    folk = Folk.FOLK[name_]
+    path.clear()
+    ends = false
+    over = [-1, -1]
+    _say(folk.first if folk.has("first") and not met.has(name_) else folk.hello.pick_random())
+    met[name_] = true
     _place()
     up = true
     pressed = [true, true]
@@ -138,7 +155,34 @@ func _greet(p: Node3D) -> void:
 func _say(words: String) -> void:
     says = words
     who.minding = folk.clips[1]
-    speaks = 1.2 + words.length() * .06
+    speaks = speak(who, words)
+    _size()
+
+## Said aloud, if there is a recording. How many seconds it takes.
+func speak(p: Node3D, words: String) -> float:
+    var spoken := Folk.voice(p.kind, words)
+    mouth.stop()
+    if not ResourceLoader.exists(spoken):
+        return 1.2 + words.length() * .06
+    mouth.stream = load(spoken)
+    mouth.global_position = p.global_position + Vector3.UP * 1.55
+    mouth.play()
+    return mouth.stream.get_length() + .3
+
+## The things that can be said now.
+func _can() -> Array:
+    return path[-1] if path else folk.says
+
+# As tall as what has to go on it, with its top where it was.
+func _size() -> void:
+    var was := tall
+    tall = maxf(184. + 60. * _lines().size() + 20. + LINE * _can().size() + 40., 440.)
+    if not is_equal_approx(tall, was):
+        page.size = Vector2i(DOTS.x, int(tall))
+        ink.size = page.size
+        (slip.mesh as QuadMesh).size.y = WIDE * tall / DOTS.x
+        slip.position -= slip.basis.y.normalized() * (tall - was) / 2. * WIDE / DOTS.x
+        paint.set_shader_parameter("tall", tall / DOTS.x)
     page.render_target_update_mode = SubViewport.UPDATE_ONCE
     ink.queue_redraw()
 
@@ -148,6 +192,9 @@ func _leave() -> void:
     who = null
     up = false
     looking = 0.
+    if not ends:
+        mouth.stop()
+    ends = false
 
 func _hide_now() -> void:
     slip.visible = false
@@ -166,6 +213,7 @@ func _place() -> void:
     var side := to.cross(Vector3.UP)
     var at := eye + (to + side * .56).normalized() * OUT + Vector3.DOWN * .17
     slip.global_transform = Transform3D(Basis.looking_at(at - eye, Vector3.UP), at)
+    slip.position -= slip.basis.y.normalized() * (tall - DOTS.y) / 2. * WIDE / DOTS.x
 
 # ------------------------------------------------------------------ what is on it
 
@@ -182,8 +230,8 @@ func _lines() -> PackedStringArray:
     return out
 
 func _answer(i: int) -> Rect2:
-    var n: int = folk.says.size()
-    return Rect2(68., DOTS.y - 40. - LINE * (n - i), DOTS.x - 136., LINE - 6.)
+    var n: int = _can().size()
+    return Rect2(68., tall - 40. - LINE * (n - i), DOTS.x - 136., LINE - 6.)
 
 func _write() -> void:
     if folk.is_empty():
@@ -195,14 +243,15 @@ func _write() -> void:
         y += 60.
     var top := _answer(0).position.y - 14.
     ink.draw_line(Vector2(76., top), Vector2(DOTS.x - 76., top), Color(Pen.INK, .55), 2., true)
-    for i: int in folk.says.size():
+    var can := _can()
+    for i: int in can.size():
         var r := _answer(i)
         var on: bool = i in over
         if on:
             ink.draw_rect(r, Color(.62, .36, .08, .20))
         ink.draw_circle(Vector2(r.position.x + 24., r.get_center().y), 8.5, Pen.INK, true, -1., true)
         ink.draw_circle(Vector2(r.position.x + 24., r.get_center().y), 6.5, Pen.RED if on else Pen.GOLD, true, -1., true)
-        Pen.write(ink, Vector2(r.position.x + 54., r.get_center().y + 17.), folk.says[i][0], "bold", 52, Pen.RED if on else Pen.INK)
+        Pen.write(ink, Vector2(r.position.x + 54., r.get_center().y + 17.), _label(can[i]), "bold", 52, Pen.RED if on else Pen.INK)
 
 # ------------------------------------------------------------------ hands
 
@@ -219,13 +268,13 @@ func _hand(i: int) -> void:
         var w := turn.basis * way
         var close := tip.z < .05 and tip.z > -.08
         var p := tip if close else (tip - w * (tip.z / w.z) if w.z < -.08 and tip.z > 0. else Vector3.INF)
-        var half := Vector2(WIDE, WIDE * DOTS.y / DOTS.x) / 2.
+        var half := Vector2(WIDE, WIDE * tall / DOTS.x) / 2.
         if absf(p.x) < half.x and absf(p.y) < half.y:
             on = true
             touch = close and tip.z < .010
             dot.position = Vector3(p.x, p.y, .003)
             var at := Vector2(p.x + half.x, half.y - p.y) / WIDE * DOTS.x
-            for k: int in folk.says.size():
+            for k: int in _can().size():
                 if _answer(k).has_point(at):
                     found = k
     if on or over[i] != -1:
@@ -250,10 +299,23 @@ func _hand(i: int) -> void:
     (dot.material_override as ShaderMaterial).set_shader_parameter("press", trigger)
     if fresh and found >= 0:
         carry.buzz(i, .35, .03)
-        _pick(folk.says[found][1])
+        _pick(_can()[found])
 
-func _pick(what: String) -> void:
-    match what:
+func _label(line: Array) -> String:
+    return line[0].replace("(%d)" % Folk.BED, "(free)") if _cost() == 0 else line[0]
+
+## For the first nights a bed is a kindness.
+func _cost() -> int:
+    return 0 if day.days < Folk.FREE else Folk.BED
+
+func _pick(line: Array) -> void:
+    if ends:
+        return
+    match line[1]:
+        "back":
+            path.pop_back()
+            over = [-1, -1]
+            _size()
         "bye":
             had = true
             _leave()
@@ -262,7 +324,11 @@ func _pick(what: String) -> void:
         "bed":
             _sleep()
         _:
-            _say(what)
+            if line.size() > 2 and line[2] is Array:
+                path.append(line[2])
+                over = [-1, -1]
+            _say(line[1])
+            ends = line.size() > 2 and line[2] is String
 
 ## What they have to sell. It is all there again the next morning.
 func stock(kind: String) -> Dictionary:
@@ -284,11 +350,12 @@ func _trade() -> void:
         _place()
 
 func _sleep() -> void:
-    if book.coins < Folk.BED:
-        _say("That's %d you're short, and I don't do beds on trust." % (Folk.BED - book.coins))
+    if book.coins < _cost():
+        _say("You're short, and I don't do beds on trust.")
         return
-    book.coins -= Folk.BED
-    book.chink()
+    if _cost():
+        book.coins -= _cost()
+        book.chink()
     asleep = true
     doors.busy = true
     _leave()

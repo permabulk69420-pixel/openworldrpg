@@ -1,0 +1,50 @@
+"""Speaks every line in talk/folk.gd that has no recording yet, and removes those that nobody says any more. From the repo root:
+
+    godot --headless --xr-mode off --script tools/speech.gd && <python with kokoro-onnx> tools/speech.py <folder of the model>
+
+The voices are stock ones of Kokoro-82M (Apache 2.0). They hold the place of better ones: a recording of the same name does.
+"""
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+from kokoro_onnx import Kokoro
+from scipy import signal
+
+# Which voice, how fast, and how much lower than it comes.
+WHO = {"innkeeper": ("bf_isabella", 0.93, 0.96), "herbalist": ("bf_lily", 0.96, 1.0), "farmer": ("bm_fable", 0.95, 0.96), "smith": ("bm_george", 0.94, 0.91)}
+OUT = Path("talk/voice")
+
+
+def main():
+    model = Path(sys.argv[1])
+    lines = json.loads(Path("tools/cache/lines.json").read_text())
+    OUT.mkdir(exist_ok=True)
+    wanted = {Path(p.removeprefix("res://")): v for p, v in lines.items()}
+    for f in OUT.glob("*.ogg"):
+        if f not in wanted:
+            f.unlink()
+            f.with_suffix(".ogg.import").unlink(missing_ok=True)
+    k = None
+    for f, (who, words) in wanted.items():
+        if f.exists():
+            continue
+        k = k or Kokoro(str(model / "kokoro-v1.0.onnx"), str(model / "voices-v1.0.bin"))
+        voice, speed, low = WHO[who]
+        x, sr = k.create(words, voice=voice, speed=speed / low, lang="en-gb")
+        loud = np.where(np.abs(x) > 0.01)[0]
+        x = x[max(0, loud[0] - 400) : loud[-1] + 2400].astype(float)
+        x = signal.sosfiltfilt(signal.butter(2, 70, "high", fs=sr, output="sos"), x)
+        said = x[np.abs(x) > 0.02]
+        x = np.tanh(x / np.sqrt((said**2).mean()) * 0.16 * 1.1) / 1.1
+        x[-1200:] *= np.linspace(1, 0, 1200)
+        # Played a little slower it is a little lower.
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(round(sr * low)), "-ac", "1", "-i", "-", "-ar", "24000", "-c:a", "libvorbis", "-q:a", "4", str(f)], input=x.astype(np.float32).tobytes(), check=True)
+        print("%5.1f s  %-10s %s" % (len(x) / sr / low, who, words), flush=True)
+
+
+if __name__ == "__main__":
+    main()

@@ -4,7 +4,7 @@ extends AudioStreamPlayer
 
 const TUNES := ["piper", "eldenwood"]
 const LOUD := -13. # decibels
-const FIRST := 5. # seconds before it begins
+const FIRST := 25. # seconds before it begins
 const QUIET := 12. # and between two tunes
 
 var next := 0

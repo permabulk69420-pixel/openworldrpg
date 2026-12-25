@@ -25,6 +25,7 @@
 [ext_resource type="Script" path="res://brew/brew.gd" id="21"]
 [ext_resource type="Script" path="res://player/steps/steps.gd" id="22"]
 [ext_resource type="Script" path="res://music/music.gd" id="23"]
+[ext_resource type="Script" path="res://talk/opening.gd" id="24"]
 
 [sub_resource type="ShaderMaterial" id="SkyPaint"]
 shader = ExtResource("5")
@@ -214,3 +215,11 @@ player = NodePath("../Player")
 [node name="Music" type="AudioStreamPlayer" parent="."]
 process_mode = 3
 script = ExtResource("23")
+
+[node name="Opening" type="Node" parent="." node_paths=PackedStringArray("doors", "talk", "day", "player", "head")]
+script = ExtResource("24")
+doors = NodePath("../Doors")
+talk = NodePath("../Talk")
+day = NodePath("../Day")
+player = NodePath("../Player")
+head = NodePath("../Player/Origin/Head")

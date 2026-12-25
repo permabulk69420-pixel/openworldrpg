@@ -68,3 +68,5 @@ Footsteps, all CC0: "Fantozzi's footsteps (grass/sand & stone)", "42 snow and gr
 Music, from Pixabay under its Content License:
 "Eldenwood" by medieval_horizons
 "The Piper" by Kaazoom
+
+Voices: stock voices of Kokoro-82M by hexgrad, Apache License 2.0. https://huggingface.co/hexgrad/Kokoro-82M
