@@ -580,7 +580,7 @@ func far_paint(group := "trees", hills := false) -> ShaderMaterial:
         made[path] = m
     return made[path]
 
-## The colour of what is not see-through in a picture, on the whole.
+## The colour of what is not see-through in a picture, on the whole, as the shaders get to see it.
 func average(path: String) -> Vector3:
     var picture := Image.load_from_file(ProjectSettings.globalize_path(path))
     picture.resize(256, 256, Image.INTERPOLATE_NEAREST)
@@ -590,7 +590,6 @@ func average(path: String) -> Vector3:
         for x in 256:
             var c := picture.get_pixel(x, y)
             if c.a > .5:
-                c = c.srgb_to_linear()
                 sum += Vector3(c.r, c.g, c.b)
                 n += 1
     return sum / n
