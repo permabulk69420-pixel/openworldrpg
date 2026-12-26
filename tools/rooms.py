@@ -26,7 +26,7 @@ ROOMS = {
     "inn": dict(
         kits=("inn_tap", "inn_up"), places="source/inn_places.json", density=(18, 18) if DRAFT else (38, 36),
         day=(2.3, 2.75, 3.2), candle=(0.150, 0.074, 0.025), hearth=2.4, hearth_wide=0.24, gain=(4.6, 4.2), fill=(0.034, 0.028, 0.024), eye=(0.50, 0.94, 0.02), white=(0.92, 1.05, 1.36),
-        heights=(0.7, 1.4, 3.9, 4.6),
+        heights=(0.7, 1.4, 3.9, 4.6), chest=dict(box="inn_chest", lid="inn_lid", at=(-0.83, 3.04, 4.215), hinge=(0, 0.64, -0.25), turn=180, up=82),
         guests=(("innkeeper", None, "wipe,lean"), ("carter", "t1_back", "talk,drink"), ("widow", "t1_front", "listen,eat"), ("oldman", "fire_stool", "warm,doze")),
     ),
     "herb_shop": dict(
@@ -84,6 +84,13 @@ def shine(scene, q, n, lamps, fire, k):
     return steady, scene.light(q, n, fire, k // 2, 3, 9)[:, :1], lean.astype(np.float32)
 
 
+def turned(way, tip):
+    """A turn about the upright, after a tip about X: the lid's front goes up."""
+    a, t = np.radians(way), -np.radians(tip)
+    up = np.array([[1, 0, 0], [0, np.cos(t), -np.sin(t)], [0, np.sin(t), np.cos(t)]])
+    return (np.array([[np.cos(a), 0, np.sin(a)], [0, 1, 0], [-np.sin(a), 0, np.cos(a)]]) @ up).astype(np.float32)
+
+
 def for_the_game(places, R):
     """What the game needs to know of a room, out of what tools/tavern.py says of it."""
     seats = {s["name"]: (s["pos"], s["yaw_deg"]) for s in places["seats"]}
@@ -93,7 +100,7 @@ def for_the_game(places, R):
     stand = [ring[0], places["floor_y_at_door"], ring[2]] + faces * 0.75
     return dict(
         fire=places["fire"], flames=places["flames"], floor=places["floor_y"], stair=places.get("stair"), door=dict(ring=ring.tolist(), faces=faces.tolist(), stand=stand.tolist()),
-        brew=places.get("brew"), guests=[dict(who=who, at=seats[seat][0], faces=np.radians(seats[seat][1]), does=does) for who, seat, does in R["guests"]],
+        brew=places.get("brew"), chest=R.get("chest"), guests=[dict(who=who, at=seats[seat][0], faces=np.radians(seats[seat][1]), does=does) for who, seat, does in R["guests"]],
     )
 
 
@@ -110,10 +117,31 @@ def room(name):
         parts, size = M.unwrap(kit, "LOD0", kits[kit]["LOD0"], density)
         pieces.append((kit, parts, size))
         say(kit, len(parts[4]), "triangles, map", size)
+    # A chest whose lid moves. The room is lit with it shut, but the box's inside as it is when the lid is up, and the lid
+    # wherever each spot of it gets the most.
+    C, ways = R.get("chest"), {}
+    if C:
+        side = turned(C["turn"], 0)
+        hinge = side @ np.float32(C["hinge"]) + np.float32(C["at"])
+        for kit, poses in ((C["box"], [(side, np.float32(C["at"]))]), (C["lid"], [(side, hinge), (turned(C["turn"], C["up"]), hinge)])):
+            parts, size = M.unwrap(kit, "LOD0", kits[kit]["LOD0"], 24 if DRAFT else 64)
+            if kit == C["box"]:
+                parts = [parts[0] @ poses[0][0].T + poses[0][1], parts[1] @ poses[0][0].T, *parts[2:]]
+            else:
+                ways[kit] = poses
+            pieces.append((kit, parts, size))
+            say(kit, len(parts[4]), "triangles, map", size)
     lit = lambda pos, uv, color, index: colors[(uv[index[:, 0], 0] / 64).astype(int)] * (0.66 + 0.68 * color[index[:, 0], 2:3]) * (0.35 + 0.65 * color[index[:, 0], 0:1])
-    every = np.concatenate([p[0][p[4]] for _, p, _ in pieces])
-    scene = Room(every, np.concatenate([lit(p[0], p[2], p[3], p[4]) for _, p, _ in pieces]).clip(0, 0.85))
-    lamps = [w for _, p, _ in pieces for w in M.windows(p[0], p[4], p[3][p[4]][:, :, 3].min(1) > 0.5, R["day"])]
+    paint = np.concatenate([lit(p[0], p[2], p[3], p[4]) for _, p, _ in pieces]).clip(0, 0.85)
+
+    def stand(pose):
+        """The room with the lid down (0) or up (1)."""
+        at = lambda kit, pos: pos @ ways[kit][pose][0].T + ways[kit][pose][1] if kit in ways else pos
+        corners = np.concatenate([at(kit, p[0])[p[4]] for kit, p, _ in pieces])
+        return corners, Room(corners, paint)
+
+    every, scene = stand(0)
+    lamps = [w for kit, p, _ in pieces if not C or kit not in (C["box"], C["lid"]) for w in M.windows(p[0], p[4], p[3][p[4]][:, :, 3].min(1) > 0.5, R["day"])]
     say(len(lamps), "windows,", len(places["flames"]), "flames")
     candles = [flame(np.add(f, (0, 0.022, 0)), 0.011, R["candle"]) for f in places["flames"]]
     # A dish of coals: wider, redder and weaker than a candle.
@@ -141,12 +169,25 @@ def room(name):
         if (TONE or ONLY and kit not in ONLY) and keep.exists():
             was = np.load(keep)
             steady, warm, lean = was["steady"], was["warm"], was["lean"]
+        elif C and kit in (C["box"], C["lid"]):
+            poses = ways.get(kit, [(np.eye(3, dtype=np.float32), np.zeros(3, np.float32))] * 2)
+            for pose, (a, at_) in enumerate(poses):
+                _, scene = stand(pose)
+                now = [*shine(scene, (q @ a.T + at_).astype(np.float32), (n @ a.T).astype(np.float32), lamps, fire, k), scene.light(q @ a.T + at_, n @ a.T, candles, k, 3, 13)]
+                if pose:
+                    more = (now[0].sum(1) > was[0].sum(1))[:, None]
+                    now = [np.where(more, x, y) for x, y in zip(now, was)]
+                was = now
+            steady, warm, lean, dark = now
+            np.savez(keep, steady=steady, warm=warm, lean=lean)
+            np.savez(f"tools/cache/room_{kit}_dark.npz", steady=dark)
+            _, scene = stand(0)
         else:
             steady, warm, lean = shine(scene, q, n, lamps, fire, k)
             np.savez(keep, steady=steady, warm=warm, lean=lean)
         # The same with no day in the windows.
         keep = Path(f"tools/cache/room_{kit}_dark.npz")
-        if (TONE or ONLY and kit not in ONLY) and keep.exists():
+        if (TONE or ONLY and kit not in ONLY or C and kit in (C["box"], C["lid"])) and keep.exists():
             dark = np.load(keep)["steady"]
         else:
             dark = scene.light(q, n, candles, k, 3, 13)
@@ -169,7 +210,9 @@ def room(name):
         for key, a in (("pos", pos), ("normal", normal), ("uv", uv), ("uv2", flat / (w, h)), ("color", color)):
             add(f"{kit}|{key}", a.astype(np.float32))
         add(f"{kit}|index", index[:, ::-1].astype(np.int32).ravel())
-        col = np.concatenate([c["pos"][c["index"]].reshape(-1, 3) for c in kits[kit]["COL"]])
+        col = np.concatenate([c["pos"][c["index"]].reshape(-1, 3) for c in kits[kit].get("COL", [])] or [np.zeros((0, 3))])
+        if C and kit == C["box"]:
+            col = col @ side.T + np.float32(C["at"])
         add(f"{kit}|solid", col.astype(np.float32))
     # What reaches somebody standing about: the fire, and everything else, on a grid.
     lo, hi = every.reshape(-1, 3).min(0), every.reshape(-1, 3).max(0)
@@ -188,7 +231,7 @@ def room(name):
         add(key, np.c_[eyes(steady, warm, R)].reshape(len(y), len(z), len(x), 4).astype(np.float32))
     PACK.mkdir(parents=True, exist_ok=True)
     (PACK / f"room_{name}.bin").write_bytes(b"".join(data))
-    (PACK / f"room_{name}.json").write_text(json.dumps(dict(arrays=arrays, kits=[k for k, _, _ in pieces], places=for_the_game(places, R), corner=[float(x[0]), float(z[0])], step=step, heights=y.tolist())))
+    (PACK / f"room_{name}.json").write_text(json.dumps(dict(arrays=arrays, kits=[k for k, _, _ in pieces], places=for_the_game(places, R), moves={kit: [w[0][1].tolist(), float(np.radians(C["turn"]))] for kit, w in ways.items()}, corner=[float(x[0]), float(z[0])], step=step, heights=y.tolist())))
     say("done")
 
 

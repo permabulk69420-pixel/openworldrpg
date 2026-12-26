@@ -33,6 +33,7 @@
 [ext_resource type="Script" path="res://player/life.gd" id="29"]
 [ext_resource type="Script" path="res://people/camp.gd" id="30"]
 [ext_resource type="Script" path="res://combat/shield.gd" id="31"]
+[ext_resource type="Script" path="res://world/chest.gd" id="32"]
 
 [sub_resource type="ShaderMaterial" id="SkyPaint"]
 shader = ExtResource("5")
@@ -269,6 +270,15 @@ carry = NodePath("../Carry")
 hands = NodePath("../Player/Origin/Hands")
 head = NodePath("../Player/Origin/Head")
 combat = NodePath("../Combat")
+
+[node name="Chest" type="Node3D" parent="." node_paths=PackedStringArray("world", "doors", "carry", "combat", "head", "book")]
+script = ExtResource("32")
+world = NodePath("../World")
+doors = NodePath("../Doors")
+carry = NodePath("../Carry")
+combat = NodePath("../Combat")
+head = NodePath("../Player/Origin/Head")
+book = NodePath("../Player/Origin/Book")
 
 [node name="Life" type="Node3D" parent="." node_paths=PackedStringArray("doors", "day", "player", "head", "carry", "combat", "things")]
 process_mode = 1

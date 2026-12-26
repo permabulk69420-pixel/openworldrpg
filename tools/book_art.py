@@ -558,6 +558,20 @@ def wares():
     p.save("wares")
 
 
+def chest():
+    """What lies in a chest, on the left."""
+    p = Page(17, True)
+    v = Vine(47)
+    v.along([(188, 470), (126, 720), (176, 1010), (118, 1300), (174, 1590), (124, 1880), (170, 2130)], 92, -1, 1.05)
+    v.along([(230, 2262), (520, 2290), (860, 2262), (1200, 2292), (1290, 2280)], 56, 1, 1.05)
+    v.along([(560, 128), (820, 104), (1120, 124), (1560, 100)], 50, -1, 1.0)
+    v.draw(p)
+    bar(p, 226, 150, 2262)
+    initial(p, 226, 150, 310, "C", BLUE, GREEN, 5)
+    p.text(585, 356, "hest", "title", 230, INK)
+    p.save("chest")
+
+
 def yours():
     """And yours, on the right."""
     p = Page(14, False)
@@ -603,6 +617,8 @@ if __name__ == "__main__":
     if not what or "pages" in what or "trade" in what:
         wares()
         yours()
+    if not what or "pages" in what or "chest" in what:
+        chest()
     if not what or "pages" in what or "settings" in what:
         settings()
     if not what or "drawn" in what:

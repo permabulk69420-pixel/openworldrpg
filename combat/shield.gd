@@ -31,6 +31,7 @@ var body: Node3D
 var paint: ShaderMaterial
 var fallen: Loose
 var still := false # the book is open
+var away := false # it lies in a chest
 var rang := 0. # seconds since it was last struck
 
 func _ready() -> void:
@@ -53,7 +54,18 @@ func _ready() -> void:
     pose = stand
 
 func mine() -> bool:
-    return state == HELD or state == SIDE or state == BAG
+    return not away and (state == HELD or state == SIDE or state == BAG)
+
+## Into a chest, and out of it again.
+func put_away() -> void:
+    if hand >= 0:
+        carry.holds[hand] = &""
+        hand = -1
+    state = BAG
+    away = true
+
+func give_back() -> void:
+    away = false
 
 func held() -> bool:
     return state == HELD and not still

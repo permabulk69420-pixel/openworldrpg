@@ -2524,8 +2524,7 @@ def furnish_up(b):
     candle(b, -2.88, ty, 3.95, 0.11, 0.015, "stick")
     cloth(b, [[(-2.95 + 0.07 * j + 0.004 * math.sin(i * 2), ty + 0.006 if i < 3 else ty - 0.075 * (i - 2), 3.33 - 0.05 * min(i, 3) - 0.004 * (i > 2) * i) for j in range(4)]
               for i in range(7)], "linen", 0.004, 0.62)
-    chest(b, -0.83, 4.3, 180, 0.9, 0.44, 0.48)
-    cloth(b, [[(-1.1 + 0.09 * j, y + 0.492 + 0.006 * math.sin(i * 2 + j * 3), 4.16 + 0.05 * i) for j in range(6)] for i in range(5)], "wool", 0.03, 0.25)
+    # between the windows stands the chest that opens: tools/inn_chest.py
     chest(b, 0.77, 1.4, 180, 0.8, 0.4, 0.42)
     candle(b, 0.6, y + 0.42, 1.4, 0.07)
     mug(b, 0.95, y + 0.42, 1.45)

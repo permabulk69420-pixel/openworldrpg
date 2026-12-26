@@ -33,6 +33,7 @@ var sword := Blade.new()
 var shield: Node3D # shield.gd
 var weapon := &"sword" # which one
 var wooden := RACK # while it is another, where the practice sword is: on its rack or in the book
+var away := false # it lies in a chest
 var forms := {}
 var paints := {}
 var body: Node3D:
@@ -256,9 +257,31 @@ func _take(i: int) -> void:
 
 ## Is this one his, to be found in the book?
 func mine(kind := &"sword") -> bool:
+    if kind == &"sword" and away:
+        return false
     if kind == weapon:
         return state == HELD or state == HIP or state == BAG
     return kind == &"sword" and wooden == BAG
+
+## The practice sword goes into a chest, and comes out of it again.
+func put_away() -> void:
+    if weapon == &"sword":
+        for i: int in [main, second]:
+            if i >= 0:
+                carry.holds[i] = &""
+        main = -1
+        second = -1
+        state = BAG
+        body.visible = false
+    away = true
+
+func give_back() -> void:
+    away = false
+
+## Another one that he has at his side or in his hand is taken off him.
+func lay_down(kind: StringName) -> void:
+    if kind == weapon:
+        _change(&"sword", false)
 
 ## The one he had goes where it belongs: the practice sword on its rack or into the book, and any other into the book.
 func _change(kind: StringName, keep := true) -> void:

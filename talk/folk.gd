@@ -14,7 +14,7 @@ const FOLK := {
     "waking": {
         "name": "Dorota",
         "speaks": "innkeeper",
-        "first": "You're awake. I'm Dorota, this is my inn. Somebody attacked you last night, and Bohdan found you by the side of the road. You're welcome to stay here for a few nights, until you're feeling better.",
+        "first": "You're awake. I'm Dorota, this is my inn. Somebody attacked you last night, and Bohdan found you by the side of the road. You're welcome to stay here for a few nights, until you're feeling better. There's a chest by the window you can use while you're here.",
         "hello": ["Anything else?"],
         "says": [["Where am I?", "This is Brodek. Just a little farming town. Not much happens here, usually."],
             ["What's around here?", "Marta has the potion shop, Bohdan's the blacksmith, and Radek's the butcher. And there's me, if you want a meal or a bed."],

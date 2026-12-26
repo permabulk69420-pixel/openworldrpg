@@ -10,7 +10,8 @@ const Leaf := preload("leaf.gd")
 const PAGE := Vector2(.54, .72) # one page. tools/book_model.py has the same numbers
 const TILT := deg_to_rad(5.)
 const RIBBONS := ["Inventory", "Map", "Settings"]
-const TRADE := 3 # the tab that has no ribbon: one gets there by asking
+const TRADE := 3 # these tabs have no ribbon: one gets there by asking
+const CHEST := 4 # or by lifting a lid
 const FIRST := .235
 const APART := .128
 const LONG := .228
@@ -57,6 +58,7 @@ var turning := -1 # the hand that turns what hangs over the page
 var held := Basis.IDENTITY
 var coins: int = preload("res://things/list.gd").COINS
 var trade: RefCounted
+var stow: RefCounted
 var voice := AudioStreamPlayer.new()
 var looked := 0.
 signal closed
@@ -105,7 +107,8 @@ func _ready() -> void:
         dots.append(dot)
     chart = preload("chart.gd").new(self)
     trade = preload("trade.gd").new(self)
-    tabs = [preload("inventory.gd").new(self), chart, preload("settings.gd").new(self), trade]
+    stow = preload("stow.gd").new(self)
+    tabs = [preload("inventory.gd").new(self), chart, preload("settings.gd").new(self), trade, stow]
     if XRServer.find_interface("OpenXR") and XRServer.find_interface("OpenXR").is_initialized():
         for side in 2:
             var layer := OpenXRCompositionLayerQuad.new()
@@ -159,6 +162,18 @@ func toggle() -> void:
         shut()
     elif much == 0. and not doors.busy and doors.hand < 0:
         _open()
+
+## Opens it at what lies in a chest.
+func look_into(inside: Dictionary) -> void:
+    if opened or much > 0.:
+        return
+    stow.stock = inside
+    tabs[tab].close()
+    tab = CHEST
+    _open()
+
+func stowed() -> void:
+    _sound("leaf_%d" % (randi() % 3), -12.)
 
 ## Opens it at what somebody has to sell. `who` is one of talk/folk.gd, `stock` what is left of it.
 func trade_with(who: Dictionary, stock: Dictionary) -> void:
@@ -214,7 +229,7 @@ func _gone() -> void:
         layer.quad_size = Vector2.ONE * .01
         layer.position = Vector3.DOWN * 50.
     tabs[tab].close()
-    if tab == TRADE:
+    if tab >= TRADE:
         tab = 0
     for leaf in leaves:
         leaf.render_target_update_mode = SubViewport.UPDATE_DISABLED
@@ -263,7 +278,7 @@ func _turn_to(n: int) -> void:
     over = [null, null]
     tabs[tab].open(leaves[0], leaves[1])
     for side in 2:
-        var page: String = [["inventory_left", "inventory_right"], ["valley", "town"], ["settings", "settings_right"], ["wares", "yours"]][tab][side]
+        var page: String = [["inventory_left", "inventory_right"], ["valley", "town"], ["settings", "settings_right"], ["wares", "yours"], ["chest", "yours"]][tab][side]
         (glints[side].material_override as ShaderMaterial).set_shader_parameter("gold", load("res://book/%s_gold.webp" % page))
 
 func redraw() -> void:
@@ -386,7 +401,7 @@ func _hand(i: int) -> void:
             turning = i
             held = whole.global_basis.orthonormalized().inverse() * controllers[i].global_basis.orthonormalized()
     else:
-        if not (tab == TRADE and what is String):
+        if not (tab >= TRADE and what is String):
             _sound("leaf_2", -16.)
         tabs[tab].press(aim.side, what)
 

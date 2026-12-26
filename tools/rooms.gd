@@ -63,14 +63,21 @@ func room(name_: String) -> void:
         m.set_shader_parameter("light", picture(kit + "|light", Image.FORMAT_RGBA8))
         m.set_shader_parameter("dark", picture(kit + "|dark", Image.FORMAT_RGBA8))
         m.set_shader_parameter("lean", picture(kit + "|lean", Image.FORMAT_RGB8))
-        m.set_shader_parameter("hearth", at(places.fire) + Vector3.UP * .16)
+        # The lid of the chest moves about its own zero.
+        var stands := Transform3D()
+        if info.moves.has(kit):
+            stands = Transform3D(Basis(Vector3.UP, info.moves[kit][1]), at(info.moves[kit][0]))
+        m.set_shader_parameter("hearth", stands.affine_inverse() * (at(places.fire) + Vector3.UP * .16))
         mesh.surface_set_material(0, m)
         var node := MeshInstance3D.new()
         node.name = kit
         node.mesh = mesh
         node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+        node.transform = stands
         root.add_child(node)
         node.owner = root
+        if info.moves.has(kit):
+            continue
         var shape := CollisionShape3D.new()
         shape.name = kit + "_solid"
         var faces := ConcavePolygonShape3D.new()

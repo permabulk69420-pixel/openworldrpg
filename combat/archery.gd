@@ -40,6 +40,7 @@ var wood: ShaderMaterial # the arrows' own
 var quiver: Node3D
 var arrow_scene: PackedScene
 var state := STAND
+var away := false # it lies in a chest
 var stand := Transform3D.IDENTITY
 var peg := Transform3D.IDENTITY
 var hand := -1 # the hand that has the bow
@@ -167,7 +168,26 @@ func _process(delta: float) -> void:
 
 ## Is it his, to be found in the book? The quiver goes with it.
 func mine() -> bool:
-    return state == HELD or state == BACK or state == BAG
+    return not away and (state == HELD or state == BACK or state == BAG)
+
+## Into a chest with the arrows, and out of it again.
+func put_away() -> void:
+    for i in 2:
+        if carry.holds[i] == &"arrow":
+            carry.holds[i] = &""
+            _forget(_in(i))
+    if hand >= 0:
+        if nocked:
+            _unhook()
+            _forget(nocked)
+        carry.holds[hand] = &""
+        hand = -1
+    state = BAG
+    away = true
+    _show()
+
+func give_back() -> void:
+    away = false
 
 ## Out of the book into a hand.
 func hand_over(i: int) -> void:
