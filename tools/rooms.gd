@@ -28,6 +28,17 @@ func picture(key: String, format: Image.Format) -> ImageTexture:
 func at(p: Array) -> Vector3:
     return Vector3(p[0], p[1], p[2])
 
+## What shines shows the room about it, as tools/around.gd has seen it.
+func about(m: ShaderMaterial, name_: String, places: Dictionary) -> void:
+    for when: String in ["day", "night"]:
+        var f := "res://world/rooms/%s_%s.webp" % [name_, when]
+        if ResourceLoader.exists(f):
+            m.set_shader_parameter("around_" + when, load(f))
+    if places.has("around"):
+        m.set_shader_parameter("around_at", at(places.around[0]))
+        m.set_shader_parameter("around_low", at(places.around[1]))
+        m.set_shader_parameter("around_high", at(places.around[2]))
+
 func room(name_: String) -> void:
     var info: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(PACK + "room_%s.json" % name_))
     raw = FileAccess.get_file_as_bytes(PACK + "room_%s.bin" % name_)
@@ -57,9 +68,13 @@ func room(name_: String) -> void:
         var mesh := ArrayMesh.new()
         mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
         var m := ShaderMaterial.new()
-        m.shader = load("res://world/shaders/inside.gdshader")
-        m.set_shader_parameter("paint", load("res://art/town_paint.webp"))
-        m.set_shader_parameter("relief", load("res://art/town_relief.jpg"))
+        var better := kit.ends_with("_fine")
+        var glass := kit.ends_with("_glass")
+        m.shader = load("res://world/shaders/%s.gdshader" % ("glass" if glass else "inside_fine" if better else "inside"))
+        m.set_shader_parameter("paint", load("res://art/fine_paint.webp" if better else "res://art/town_paint.webp"))
+        m.set_shader_parameter("relief", load("res://art/fine_relief.jpg" if better else "res://art/town_relief.jpg"))
+        if better or glass:
+            about(m, name_, places)
         m.set_shader_parameter("light", picture(kit + "|light", Image.FORMAT_RGBA8))
         m.set_shader_parameter("dark", picture(kit + "|dark", Image.FORMAT_RGBA8))
         m.set_shader_parameter("lean", picture(kit + "|lean", Image.FORMAT_RGB8))

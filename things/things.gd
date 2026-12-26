@@ -3,10 +3,13 @@ extends Node3D
 ## lies there until it is picked up again. Let go while the book is open, or behind a shoulder, and it goes back in.
 ## Some of what grows about can be picked: close a hand on it. What can be eaten or drunk goes up to the mouth, and salve is
 ## rubbed into the other arm.
+## What stands about in a room is of the same kind, only that it stands still until somebody takes it. Each is there once: what
+## has been taken is gone, and what has been put down elsewhere in that room is still there when you come back.
 
 const List := preload("list.gd")
 const Loose := preload("res://combat/loose.gd")
 const Torch := preload("torch.gd")
+const Growth := preload("res://world/growth.gd")
 const REACH := .17
 const PICKS := .32 # how near the hand has to be to a plant
 const MOUTH := Vector3(0, -.085, -.075) # from between the eyes
@@ -18,6 +21,7 @@ const CHEWS := .75 # seconds before the next bite
 @export var carry: Node3D
 @export var combat: Node3D
 @export var body: Node3D
+@export var doors: Node3D
 
 class Thing:
     var kind: StringName
@@ -30,6 +34,8 @@ class Thing:
     var used := 0. # how much of it has been drunk or rubbed in
     var chew := 0.
     var last := Vector3.ZERO # where the salve was on the arm
+    var room := "" # where it lies, if that is indoors
+    var lit := false # it has the light of the place where it lies
 
 var bag := {} # how many of each
 var out: Array[Thing] = []
@@ -38,6 +44,12 @@ var near: Array[bool] = [false, false]
 var paint: ShaderMaterial
 var begun := {} # what has gone back in with bites out of it
 var grown := {} # what stands in the squares of plants that a hand has been in
+var ware: ShaderMaterial # the paint of the better sort
+var here := "" # the room you are in
+var furnished := {} # rooms whose things have been put out
+var night := -1. # how dark it was outside when they were last lit
+var under: MultiMeshInstance3D # the dark beneath them
+var moved := false
 signal changed
 signal eaten(much: float) # what it does for wounds
 
@@ -47,6 +59,28 @@ func _ready() -> void:
     paint = ShaderMaterial.new()
     paint.shader = preload("thing.gdshader")
     paint.set_shader_parameter("albedo", load("res://things/things_albedo.jpg"))
+    ware = ShaderMaterial.new()
+    ware.shader = preload("ware.gdshader")
+    ware.set_shader_parameter("paint", load("res://things/wares_paint.webp"))
+    ware.set_shader_parameter("relief", load("res://things/wares_relief.jpg"))
+    under = MultiMeshInstance3D.new()
+    var quad := PlaneMesh.new()
+    quad.size = Vector2.ONE
+    var many := MultiMesh.new()
+    many.transform_format = MultiMesh.TRANSFORM_3D
+    many.use_custom_data = true
+    many.mesh = quad
+    many.instance_count = 160
+    many.visible_instance_count = 0
+    under.multimesh = many
+    var dark := ShaderMaterial.new()
+    dark.shader = preload("under.gdshader")
+    under.material_override = dark
+    under.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    under.visible = false
+    add_child(under)
+    if doors:
+        doors.went.connect(_went)
 
 static func model(kind: StringName, look: Material) -> Node3D:
     var node: Node3D = load("res://%s/%s.glb" % ["combat" if List.KINDS[kind].has("arm") else "things", kind]).instantiate()
@@ -67,6 +101,8 @@ func take(kind: StringName, i: int) -> void:
 func _paint_of(kind: StringName) -> ShaderMaterial:
     if List.KINDS[kind].has("arm"):
         return combat.paint_of(kind)
+    if List.KINDS[kind].has("ware"):
+        return ware.duplicate()
     var m: ShaderMaterial = paint.duplicate()
     m.set_shader_parameter("shine", List.KINDS[kind].shine)
     return m
@@ -97,11 +133,137 @@ func leave(kind: StringName, at: Transform3D, speed: Vector3) -> Thing:
     _fall(t, speed)
     return t
 
+## Puts one down where it is to stand still.
+func stand(kind: StringName, at: Transform3D) -> Thing:
+    var t := Thing.new()
+    t.kind = kind
+    t.paint = _paint_of(kind)
+    t.node = model(kind, t.paint)
+    add_child(t.node)
+    t.node.global_transform = at
+    t.room = here
+    out.append(t)
+    moved = true
+    return t
+
 func _fall(t: Thing, speed: Vector3) -> void:
+    t.room = here
+    t.lit = false
     t.body = Loose.let_go(self, List.KINDS[t.kind].solid, t.node.global_transform, speed, Vector3.ZERO, combat.noise)
     t.body.mass = .3
     t.body.angular_damp = 2.5
     t.node.reparent(t.body)
+
+## It lies still, and is no body any more.
+func _rest(t: Thing) -> void:
+    t.node.reparent(self)
+    t.node.global_position.y += .003 # as far as the solver lets it sink in
+    t.body.queue_free()
+    t.body = null
+    t.lit = false
+    moved = true
+
+## Something has been taken from under others, or pushed: what stood on it falls.
+func _loosen(from: Thing) -> void:
+    var at := from.node.global_position
+    for t in out:
+        if t == from or t.hand >= 0 or t.body or t.room != from.room:
+            continue
+        var off := t.node.global_position - at
+        if Vector2(off.x, off.z).length() < .26 and off.y > .012 and off.y < .30:
+            _fall(t, Vector3.ZERO)
+
+## Through a door. The things of a room are put out the first time one comes into it.
+func _went(where: String) -> void:
+    here = where
+    var room: Node3D = doors.room if where else null
+    if room and not furnished.has(where):
+        furnished[where] = true
+        for l: Array in room.places.get("loose", []):
+            var m: Array = l[1]
+            stand(StringName(l[0]), room.global_transform * Transform3D(Vector3(m[0], m[1], m[2]), Vector3(m[3], m[4], m[5]), Vector3(m[6], m[7], m[8]), Vector3(m[9], m[10], m[11])))
+    for t in out:
+        if t.hand >= 0:
+            t.lit = false
+            continue
+        var it: Node3D = t.body if t.body else t.node
+        it.visible = t.room == here
+        it.process_mode = Node.PROCESS_MODE_INHERIT if t.room == here else Node.PROCESS_MODE_DISABLED
+        t.lit = false
+    under.visible = room != null
+    moved = true
+
+## The light of the place where it is. In a hand and outside that changes all the time.
+func _light(t: Thing) -> void:
+    var at := t.node.global_position
+    var light: Vector3 = world.light_at(at)
+    t.paint.set_shader_parameter("shade", light if light.y > 0. else Vector3(1., 1., 0.))
+    t.lit = t.hand < 0 and not t.body
+    if not List.KINDS[t.kind].has("ware"):
+        return
+    var room: Node3D = world.indoors
+    t.paint.set_shader_parameter("indoors", 1. if room else 0.)
+    t.paint.set_shader_parameter("lies", 0. if t.hand >= 0 else 1.)
+    if not room:
+        return
+    var air: Vector4 = room._air(at)
+    t.paint.set_shader_parameter("steady", Vector3(air.x, air.y, air.z))
+    t.paint.set_shader_parameter("warm", air.w)
+    t.paint.set_shader_parameter("hearth", room.fire)
+    t.paint.set_shader_parameter("room_at", room.global_position)
+    # Mostly from the flames near by, and a little from above.
+    var way := Vector3(0, .30, 0)
+    for f: Array in room.places.flames:
+        var to: Vector3 = room.to_global(room.spot(f)) - at
+        var far := to.length_squared()
+        if far < 6.:
+            way += to.normalized() * .26 / (far + .30) * smoothstep(2.4, 1.2, sqrt(far))
+    t.paint.set_shader_parameter("way", way.limit_length(.85))
+    for k: String in ["around_day", "around_night", "around_at", "around_low", "around_high"]:
+        var v: Variant = room.about(k)
+        if v != null:
+            t.paint.set_shader_parameter(k, v)
+
+## The dark beneath what stands about here.
+func _shade() -> void:
+    moved = false
+    var many := under.multimesh
+    var n := 0
+    var box := AABB()
+    for t in out:
+        if t.hand >= 0 or t.body or t.room != here or n >= many.instance_count:
+            continue
+        var m := t.node.global_transform
+        # Its longer way on the ground.
+        var d := Vector3.ZERO
+        for i in 3:
+            var flat := Vector3(m.basis[i].x, 0, m.basis[i].z)
+            var long := 0.
+            for s: Array in List.KINDS[t.kind].solid:
+                long = maxf(long, s[0] * 2. if s[0] is float else (s[0] as Vector3)[i])
+            if flat.length() * long > d.length():
+                d = flat.normalized() * flat.length() * long
+        d = d.normalized() if d else Vector3.RIGHT
+        var e := Vector3(-d.z, 0, d.x)
+        var lo := Vector3(INF, INF, INF)
+        var hi := -lo
+        for s: Array in List.KINDS[t.kind].solid:
+            var half: Vector3 = Vector3.ONE * s[0] if s[0] is float else (s[0] as Vector3) / 2.
+            for c in 8:
+                var p := m * ((s[1] as Vector3) + half * Vector3(1 if c & 1 else -1, 1 if c & 2 else -1, 1 if c & 4 else -1))
+                var q := Vector3(p.dot(d), p.y, p.dot(e))
+                lo = lo.min(q)
+                hi = hi.max(q)
+        var mid := (lo + hi) / 2.
+        var at := d * mid.x + e * mid.z + Vector3.UP * (lo.y + .0022)
+        many.set_instance_transform(n, Transform3D(d * (hi.x - lo.x) * 1.42, Vector3.UP, e * (hi.z - lo.z) * 1.42, at))
+        many.set_instance_custom_data(n, Color(.62, 0, 0, 0))
+        box = AABB(at, Vector3.ZERO) if n == 0 else box.expand(at)
+        n += 1
+    many.visible_instance_count = n
+    under.custom_aabb = box.grow(.5)
+    if n:
+        Growth.both(many)
 
 ## What this hand holds, if it is one of these.
 func held(i: int, kind: StringName) -> Node3D:
@@ -248,7 +410,7 @@ func _bite(t: Thing, k: Dictionary, mouth: Vector3) -> void:
     get_tree().create_timer(.3).timeout.connect(func() -> void: combat.noise.play("chew", head.global_transform * MOUTH, .6))
 
 func _show_bites(t: Thing) -> void:
-    t.paint.shader = preload("bitten.gdshader")
+    t.paint.shader = preload("ware_bitten.gdshader") if List.KINDS[t.kind].has("ware") else preload("bitten.gdshader")
     t.paint.set_shader_parameter("inside", List.KINDS[t.kind].inside)
     var all := t.bites.duplicate()
     all.resize(6)
@@ -263,6 +425,9 @@ func _gone(t: Thing) -> void:
     changed.emit()
 
 func _hold(t: Thing, i: int) -> void:
+    if t.hand < 0 and not t.body and t.room:
+        _loosen(t)
+        moved = true
     if t.body:
         t.node.reparent(self)
         t.body.queue_free()
@@ -282,9 +447,13 @@ func _process(delta: float) -> void:
         var best: Thing
         var least := REACH
         for t in out:
-            if not t.body:
+            if t.hand >= 0 or t.room != here:
                 continue
             var off := t.node.global_position.distance_to(carry.at(i))
+            if off > .50:
+                continue
+            if List.KINDS[t.kind].has("ware"): # anywhere on it, but best where it is held
+                off = minf(off, _off(t, carry.at(i)) + .07)
             if List.KINDS[t.kind].has("arm"): # anywhere along the grip
                 off = Geometry3D.get_closest_point_to_segment(carry.at(i), t.node.global_transform * Vector3(0, -.19, 0), t.node.global_transform * Vector3(0, .20, 0)).distance_to(carry.at(i))
             if off < least:
@@ -298,18 +467,29 @@ func _process(delta: float) -> void:
                 # A sword goes to whoever looks after swords.
                 if combat.take_up(best.kind, best.node.global_transform, i):
                     out.erase(best)
-                    best.body.queue_free()
+                    (best.body if best.body else best.node).queue_free()
             elif best:
                 _hold(best, i)
             elif carry.holds[i] == &"":
                 _pick(i)
+    # When the day goes from the windows everything changes.
+    var dark: float = world.indoors.night if world.indoors else -1.
+    var again := absf(dark - night) > .03
+    if again:
+        night = dark
     for t: Thing in out.duplicate():
         if t.hand >= 0:
             _follow(t, delta)
-        elif t.body.time > 1. and t.body.linear_velocity.length() < .05 or t.body.global_position.distance_to(head.global_position) > 60.:
-            t.body.freeze = true # it has come to rest, or the ground under it is about to go
-        var light: Vector3 = world.light_at(t.node.global_position)
-        t.paint.set_shader_parameter("shade", light if light.y > 0. else Vector3(1., 1., 0.))
+        elif t.room != here:
+            continue
+        elif t.body and t.body.time > 1. and t.body.linear_velocity.length() < .05:
+            _rest(t)
+        elif t.body and not here and t.body.global_position.distance_to(head.global_position) > 60.:
+            t.body.freeze = true # the ground under it is about to go
+        if not t.lit or again or not here:
+            _light(t)
+    if moved and here:
+        _shade()
 
 func _follow(t: Thing, delta: float) -> void:
     var i := t.hand

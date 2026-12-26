@@ -988,6 +988,35 @@ THINGS = {
     "venison": (venison, (0.25, -1, 0.10), (0, 0, 1), -42), "hide": (hide, (0.45, -1, 0.62), (0, 0, 1), 62),
     "mug": (lambda fine: ale(fine, False), (0.1, -1, 0.62), (0, 0, 1), 0), "pelt": (lambda fine: hide(fine, True), (0.45, -1, 0.62), (0, 0, 1), 62),
 }
+
+
+def ware(name):
+    """One of tools/scans.py's, standing, with its own paint."""
+    import scans
+
+    Image.MAX_IMAGE_PIXELS = None
+    i, f = list(scans.WARES).index(name), KEEP / f"ware_{name}.png"
+    Image.open("things/wares_paint.webp").convert("RGB").crop((i % 4 * 1024, i // 4 * 1024, i % 4 * 1024 + 1024, i // 4 * 1024 + 1024)).save(f)
+    s = np.load(scans.KEEP / f"{name}.npz")
+    p, uv = s["pos"].reshape(-1, 3), s["uv"].reshape(-1, 2)
+    if name in ("spoon", "pan"):  # the long way up the page
+        p = p[:, [0, 2, 1]] * (1, -1, 1)
+    at, index = np.unique(p.round(5), axis=0, return_inverse=True)
+    me = bpy.data.meshes.new(name)
+    me.from_pydata([(a, -c, b) for a, b, c in at], [], [t for t in index.reshape(-1, 3).tolist() if len(set(t)) == 3])
+    keep = np.array([len(set(t)) == 3 for t in index.reshape(-1, 3).tolist()])
+    me.uv_layers.new(name="paint").data.foreach_set("uv", uv.reshape(-1, 3, 2)[keep].ravel())
+    me.polygons.foreach_set("use_smooth", [True] * len(me.polygons))
+    me.materials.append(look("ware_" + name, f, rough=0.45))
+    o = bpy.data.objects.new(name, me)
+    sc.collection.objects.link(o)
+    return [o]
+
+
+WARE_VIEWS = {"plate": (0.2, -1, 1.1), "board": (0.35, -1, 1.0), "bowl": (0.2, -1, 0.75), "roll": (0.3, -1, 0.6), "pear": (0.4, -1, 0.5), "spoon": (0.35, -1, 0.25), "pan": (0.5, -1, 0.15), "onion": (0.2, -1, 0.35)}
+WARE_ROLLS = {"spoon": -35, "pan": -35, "board": -20}
+for _n in ("jug", "bottle", "beaker", "tankard", "goblet", "bowl", "plate", "spoon", "board", "onion", "pear", "roll", "candlestick", "crock", "pan"):
+    THINGS[_n] = (lambda _, n=_n: ware(n), WARE_VIEWS.get(_n, (0.3, -1, 0.42)), (0, 0, 1), WARE_ROLLS.get(_n, 0))
 MODELS = ("apples", "loaf", "flask", "herbs", "cheese", "ale", "knife", "whetstone", "horseshoe", "salve", "draught", "poppies", "chamomile", "nettles", "torch", "sausage", "bacon", "venison", "hide", "mug", "pelt")
 ACROSS, DOWN = 4, 6  # squares of the sheet, filled in the order of MODELS
 

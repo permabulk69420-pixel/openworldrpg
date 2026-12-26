@@ -40,6 +40,21 @@ const HANGS := {
     &"hide": [.92, Vector3(12, 24, 58), Vector3.ZERO, .11, [Vector3(0, -.13, 0), Vector3.ZERO, Vector3(0, .13, 0), .048]],
     &"pelt": [.92, Vector3(12, 24, 58), Vector3.ZERO, .11, [Vector3(0, -.13, 0), Vector3.ZERO, Vector3(0, .13, 0), .048]],
     &"nettles": [.74, Vector3(12, 0, 14), Vector3(0, .11, 0), .09, [Vector3(0, -.07, 0), Vector3(0, .12, 0), Vector3(0, .25, 0), .060]],
+    &"jug": [1.05, Vector3(14, 28, -8), Vector3(.045, -.045, 0), .11, [Vector3(.05, -.17, 0), Vector3(.045, -.045, 0), Vector3(.05, .08, 0), .055]],
+    &"bottle": [1.1, Vector3(12, 0, -10), Vector3(0, -.06, 0), .11, [Vector3(0, -.18, 0), Vector3(0, -.06, 0), Vector3(0, .05, 0), .045]],
+    &"beaker": [2.3, Vector3(24, -20, -8), Vector3(0, .004, 0), .11, [Vector3(0, -.03, 0), Vector3(0, .004, 0), Vector3(0, .04, 0), .036]],
+    &"tankard": [1.4, Vector3(20, 28, -8), Vector3(.045, -.0255, 0), .11, [Vector3(.03, -.11, 0), Vector3(.03, -.035, 0), Vector3(.03, .05, 0), .036]],
+    &"goblet": [1.6, Vector3(16, 0, -10), Vector3(0, .02, 0), .11, [Vector3(0, -.05, 0), Vector3(0, .02, 0), Vector3(0, .1, 0), .034]],
+    &"bowl": [1.7, Vector3(0, 140, 20), Vector3(.055, 0, 0), .11, [Vector3(.055, -.05, 0), Vector3(.055, 0, 0), Vector3(.055, .05, 0), .04]],
+    &"plate": [1.1, Vector3(0, 150, 15), Vector3(.08, 0, 0), .11, [Vector3(.08, -.09, 0), Vector3(.08, 0, 0), Vector3(.08, .09, 0), .05]],
+    &"spoon": [1.05, Vector3(0, -60, 38), Vector3(0, .07, 0), .11, [Vector3(0, -.03, 0), Vector3(0, .07, 0), Vector3(0, .18, 0), .018]],
+    &"board": [.85, Vector3(0, 150, -35), Vector3(.12, 0, 0), .11, [Vector3(-.03, 0, 0), Vector3(.12, 0, 0), Vector3(.27, 0, 0), .06]],
+    &"onion": [2.6, Vector3(18, 20, -8), Vector3(0, .01, 0), .11, [Vector3(0, -.02, 0), Vector3(0, .01, 0), Vector3(0, .03, 0), .032]],
+    &"pear": [2.2, Vector3(16, 20, -60), Vector3(0, 0, 0), .11, [Vector3(-.04, 0, 0), Vector3(0, 0, 0), Vector3(.04, 0, 0), .026]],
+    &"roll": [1.9, Vector3(60, 20, 10), Vector3(0, 0, 0), .11, [Vector3(0, -.03, 0), Vector3(0, 0, 0), Vector3(0, .03, 0), .036]],
+    &"candlestick": [1.3, Vector3(12, 0, 14), Vector3(0, .01, 0), .11, [Vector3(0, -.07, 0), Vector3(0, .01, 0), Vector3(0, .11, 0), .026]],
+    &"crock": [1.2, Vector3(14, 0, -8), Vector3(0, -.04, -.056), .11, [Vector3(0, -.12, -.056), Vector3(0, -.04, -.056), Vector3(0, .04, -.056), .06]],
+    &"pan": [.55, Vector3(0, -60, 38), Vector3(0, .17, 0), .11, [Vector3(0, -.05, 0), Vector3(0, .17, 0), Vector3(0, .38, 0), .05]],
 }
 
 var book: Node3D
@@ -278,6 +293,10 @@ func _hang(k: StringName) -> void:
                 parts.append(a)
         _:
             look = _paint("things/things", List.KINDS[k].shine)
+            if List.KINDS[k].has("ware"):
+                look.shader = preload("shown_ware.gdshader")
+                look.set_shader_parameter("paint", load("res://things/wares_paint.webp"))
+                look.set_shader_parameter("relief", load("res://things/wares_relief.jpg"))
             parts = [Things.model(k, look)]
     look.set_shader_parameter("book_turn", book.global_basis.orthonormalized())
     for p in parts:

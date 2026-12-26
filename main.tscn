@@ -183,7 +183,7 @@ head = NodePath("../Player/Origin/Head")
 carry = NodePath("../Carry")
 combat = NodePath("../Combat")
 
-[node name="Things" type="Node3D" parent="." node_paths=PackedStringArray("world", "hands", "head", "carry", "combat", "body")]
+[node name="Things" type="Node3D" parent="." node_paths=PackedStringArray("world", "hands", "head", "carry", "combat", "body", "doors")]
 process_mode = 3
 script = ExtResource("16")
 world = NodePath("../World")
@@ -192,6 +192,7 @@ head = NodePath("../Player/Origin/Head")
 carry = NodePath("../Carry")
 combat = NodePath("../Combat")
 body = NodePath("../Player/Body")
+doors = NodePath("../Doors")
 
 [node name="Doors" type="Node3D" parent="." node_paths=PackedStringArray("world", "people", "player", "head", "hands", "carry", "combat")]
 script = ExtResource("14")

@@ -1,0 +1,29 @@
+[remap]
+
+importer="cubemap_texture"
+type="CompressedCubemap"
+uid="uid://dftlw57hgpobe"
+path.s3tc="res://.godot/imported/inn_day.webp-26a3bc1d4dc5910815286dd04e8fb598.s3tc.ccube"
+path.etc2="res://.godot/imported/inn_day.webp-26a3bc1d4dc5910815286dd04e8fb598.etc2.ccube"
+metadata={
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
+}
+
+[deps]
+
+source_file="res://world/rooms/inn_day.webp"
+dest_files=["res://.godot/imported/inn_day.webp-26a3bc1d4dc5910815286dd04e8fb598.s3tc.ccube", "res://.godot/imported/inn_day.webp-26a3bc1d4dc5910815286dd04e8fb598.etc2.ccube"]
+
+[params]
+
+compress/mode=2
+compress/high_quality=false
+compress/lossy_quality=0.7
+compress/uastc_level=0
+compress/rdo_quality_loss=0.0
+compress/hdr_compression=1
+compress/channel_pack=0
+mipmaps/generate=true
+mipmaps/limit=-1
+slices/arrangement=3

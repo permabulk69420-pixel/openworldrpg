@@ -1,0 +1,29 @@
+[remap]
+
+importer="cubemap_texture"
+type="CompressedCubemap"
+uid="uid://cvcj0djptvsl1"
+path.s3tc="res://.godot/imported/herb_shop_night.webp-85332a216bc9e69b961dba8eebd8f05d.s3tc.ccube"
+path.etc2="res://.godot/imported/herb_shop_night.webp-85332a216bc9e69b961dba8eebd8f05d.etc2.ccube"
+metadata={
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
+}
+
+[deps]
+
+source_file="res://world/rooms/herb_shop_night.webp"
+dest_files=["res://.godot/imported/herb_shop_night.webp-85332a216bc9e69b961dba8eebd8f05d.s3tc.ccube", "res://.godot/imported/herb_shop_night.webp-85332a216bc9e69b961dba8eebd8f05d.etc2.ccube"]
+
+[params]
+
+compress/mode=2
+compress/high_quality=false
+compress/lossy_quality=0.7
+compress/uastc_level=0
+compress/rdo_quality_loss=0.0
+compress/hdr_compression=1
+compress/channel_pack=0
+mipmaps/generate=true
+mipmaps/limit=-1
+slices/arrangement=3

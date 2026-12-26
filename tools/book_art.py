@@ -625,3 +625,5 @@ if __name__ == "__main__":
         for i, f in enumerate(sorted(CACHE.glob("*.npz"))):
             picture(f.stem, seed=20 + i, **PENS.get(f.stem, {}))
         coin()
+    for name in [w for w in what if (CACHE / f"{w}.npz").exists()]:  # some of them
+        picture(name, seed=60 + len(name), **PENS.get(name, {}))

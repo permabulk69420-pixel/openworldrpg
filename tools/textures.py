@@ -88,16 +88,35 @@ slices/horizontal=4
 slices/vertical={high}
 """
 
-HIGH = {"ground_": 3, "town_": 6}  # stacks, four tiles wide and so many high
+CUBE = """[remap]
+
+importer="cubemap_texture"
+type="CompressedCubemap"
+
+[deps]
+
+source_file="res://{path}"
+
+[params]
+
+compress/mode=2
+compress/high_quality=false
+mipmaps/generate=true
+slices/arrangement=3
+"""
+
+HIGH = {"ground_": 3, "town_": 6, "fine_": 4, "wares_": 4}  # stacks, four tiles wide and so many high
 
 
 def settings():
-    for f in [*Path("art").glob("*.png"), *Path("art").glob("*.jpg"), *Path("art").glob("*.webp"), *Path("people").glob("*.jpg"), *Path("people").glob("*.png"), *Path("animals").glob("*.*g"), *Path("world/far").glob("*.png"), *Path("world/sky").glob("*.*[gp]"), *Path("things").glob("*.jpg"), *Path("brew").glob("*.jpg"), *Path("book").glob("*.jpg"), *Path("book").glob("*.webp")]:
+    for f in [*Path("art").glob("*.png"), *Path("art").glob("*.jpg"), *Path("art").glob("*.webp"), *Path("people").glob("*.jpg"), *Path("people").glob("*.png"), *Path("animals").glob("*.*g"), *Path("world/far").glob("*.png"), *Path("world/sky").glob("*.*[gp]"), *Path("things").glob("*.jpg"), *Path("things").glob("*.webp"), *Path("brew").glob("*.jpg"), *Path("book").glob("*.jpg"), *Path("book").glob("*.webp"), *Path("world/rooms").glob("*.webp")]:
         i = f.with_name(f.name + ".import")
         if f.stem == "painted":
             continue
-        if f.parent.name == "art" and f.stem.startswith(tuple(HIGH)):
+        if f.parent.name in ("art", "things") and f.stem.startswith(tuple(HIGH)):
             want = STACK.format(path=f, high=HIGH[f.stem.split("_")[0] + "_"])
+        elif f.parent.name == "rooms":  # what a room's metal shows: tools/around.gd
+            want = CUBE.format(path=f)
         else:
             raw = f.parent.name == "far" or f.stem == "ripple"
             page = f.suffix == ".webp"  # the book's, full of thin ink, and the skies: seen at one size only

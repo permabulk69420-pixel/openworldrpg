@@ -98,6 +98,12 @@ func light_at(p: Vector3, _otherwise := Vector3.ZERO) -> Vector3:
     var l := _air(p)
     return Vector3(clampf(l.w * .8, 0., 1.6), clampf(_grey(l) * 1.3, .04, 1.4), 0.)
 
+## What tools/around.gd saw of it, for what shines: one of the names in shaders/around.gdshaderinc.
+func about(what: String) -> Variant:
+    for m: MeshInstance3D in find_children("*_fine", "MeshInstance3D", false):
+        return (m.mesh.surface_get_material(0) as ShaderMaterial).get_shader_parameter(what)
+    return null
+
 func height_at(_x: float, _z: float) -> float:
     return global_position.y + places.get("floor", 0.)
 

@@ -16,11 +16,22 @@ LAYERS = ("lime", "daub", "beam", "boards", "rubble", "ashlar", "thatch", "shing
 CACHE = Path("tools/cache/unwrap")
 
 
+def layer_of(material):
+    """Which tile of its stack: the town's, or for the better furniture that of tools/scans.py."""
+    if material.startswith("fine_"):
+        from scans import FINE
+
+        return FINE.index(material[5:])
+    if material == "glass":
+        return 0
+    return LAYERS.index(material)
+
+
 def whole(parts):
     """The parts of a model as one: pos, normal, uv with the layer in it, colour, index."""
     out, start = [], 0
     for p in parts:
-        layer = LAYERS.index(p["material"])
+        layer = layer_of(p["material"])
         uv = p["uv"].copy()
         uv[:, 0] -= np.floor(uv[:, 0].min())
         if uv[:, 0].max() >= 63:
@@ -42,6 +53,21 @@ def unwrap(name, level, parts, density):
         d = np.load(f)
         return [d[k] for k in ("pos", "normal", "uv", "color", "index", "flat")], tuple(int(v) for v in d["size"])
     CACHE.mkdir(parents=True, exist_ok=True)
+    # The same shape with other paint on it lies as it did, and the light that was found for it still holds.
+    shape = lambda p, n, i: hashlib.md5(b"".join(np.ascontiguousarray(a[i], np.float32).tobytes() for a in (p, n)) + str(density).encode()).hexdigest()
+    mine = shape(pos, normal, index)
+    for old in sorted(CACHE.glob(f"{name}_{level}_*.npz"), key=lambda f: -f.stat().st_mtime)[:4]:
+        d = np.load(old)
+        if len(d["index"]) == len(index) and shape(d["pos"], d["normal"], d["index"]) == mine:
+            corners = np.concatenate([a[index.ravel()].astype(np.float32) for a in (pos, normal, uv, color)] + [d["flat"][d["index"].ravel()]], 1)
+            _, first, back = np.unique(corners.view(np.uint32), axis=0, return_index=True, return_inverse=True)
+            order = np.argsort(first)  # as they came, so that what is near is drawn near
+            place = np.empty_like(order)
+            place[order] = np.arange(len(order))
+            corners = corners[first[order]]
+            out = [corners[:, :3], corners[:, 3:6], corners[:, 6:8], corners[:, 8:-2], place[back.ravel()].reshape(-1, 3).astype(np.int32), corners[:, -2:]]
+            np.savez(f, size=d["size"], **dict(zip(("pos", "normal", "uv", "color", "index", "flat"), out)))
+            return out, tuple(int(v) for v in d["size"])
     a = xatlas.Atlas()
     a.add_mesh(pos.astype(np.float32), index.astype(np.uint32), normal.astype(np.float32))
     chart, pack = xatlas.ChartOptions(), xatlas.PackOptions()

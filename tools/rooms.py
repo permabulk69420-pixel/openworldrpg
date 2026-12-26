@@ -24,26 +24,27 @@ ONLY = [a[7:] for a in sys.argv if a.startswith("--only=")]  # light just this k
 PACK = Path("tools/cache/pack")
 ROOMS = {
     "inn": dict(
-        kits=("inn_tap", "inn_up"), places="source/inn_places.json", density=(18, 18) if DRAFT else (38, 36),
+        kits=("inn_tap", "inn_tap_fine", "inn_up", "inn_up_fine"), places="source/inn_places.json", density=(18, 30, 18, 30) if DRAFT else (38, 92, 36, 80),
         day=(2.3, 2.75, 3.2), candle=(0.150, 0.074, 0.025), hearth=2.4, hearth_wide=0.24, gain=(4.6, 4.2), fill=(0.034, 0.028, 0.024), eye=(0.50, 0.94, 0.02), white=(0.92, 1.05, 1.36),
-        heights=(0.7, 1.4, 3.9, 4.6), chest=dict(box="inn_chest", lid="inn_lid", at=(-0.83, 3.04, 4.215), hinge=(0, 0.64, -0.25), turn=180, up=82),
+        around=((-1.6, 1.75, 0.4), (-8.05, 0.18, -4.55), (4.40, 2.86, 4.0)), heights=(0.7, 1.4, 3.9, 4.6), chest=dict(box="inn_chest", lid="inn_lid", at=(-0.83, 3.04, 4.215), hinge=(0, 0.64, -0.25), turn=180, up=82),
         guests=(("innkeeper", None, "wipe,lean"), ("carter", "t1_back", "talk,drink"), ("widow", "t1_front", "listen,eat"), ("oldman", "fire_stool", "warm,doze")),
     ),
     "herb_shop": dict(
-        kits=("herb_shop",), places="source/herb_shop_places.json", density=(20,) if DRAFT else (42,),
+        kits=("herb_shop", "herb_shop_fine", "herb_shop_glass"), places="source/herb_shop_places.json", density=(20, 34, 20) if DRAFT else (42, 110, 40), sees=((-3.0, 1.75, 0.0), (1.2, 1.7, 0.0)),
         day=(2.5, 2.8, 3.0), candle=(0.150, 0.076, 0.027), hearth=1.7, hearth_wide=0.20, gain=(4.6, 4.2), fill=(0.034, 0.029, 0.024), eye=(0.50, 0.96, 0.02), white=(0.92, 1.05, 1.36),
-        noon=(2.0, (0.95, 1.02, 1.18)), heights=(0.7, 1.4, 2.0), guests=(("herbalist", None, "grind,idle"),),
+        around=((-3.3, 1.75, 0.0), (-4.5, 0.18, -1.9), (4.75, 2.6, 2.4)), noon=(2.0, (0.95, 1.02, 1.18)), heights=(0.7, 1.4, 2.0), guests=(("herbalist", None, "grind,idle"),),
     ),
 }
 t0 = time.time()
 say = lambda *a: print("%5.0f s" % (time.time() - t0), *a, flush=True)
 
 
-def means():
+def means(paint="art/town_paint.webp", high=6):
     """The mean colour of each layer, as light sees it."""
-    im = np.asarray(Image.open("art/town_paint.webp").convert("RGB").resize((4 * 32, 6 * 32), Image.BOX)).astype(np.float32) / 255
+    Image.MAX_IMAGE_PIXELS = None
+    im = np.asarray(Image.open(paint).convert("RGB").resize((4 * 32, high * 32), Image.BOX)).astype(np.float32) / 255
     im = np.where(im <= 0.04045, im / 12.92, ((im + 0.055) / 1.055) ** 2.4)
-    return np.array([im[y * 32 : y * 32 + 32, x * 32 : x * 32 + 32].mean((0, 1)) for y in range(6) for x in range(4)])
+    return np.array([im[y * 32 : y * 32 + 32, x * 32 : x * 32 + 32].mean((0, 1)) for y in range(high) for x in range(4)])
 
 
 def eyes(steady, warm, R):
@@ -100,7 +101,7 @@ def for_the_game(places, R):
     stand = [ring[0], places["floor_y_at_door"], ring[2]] + faces * 0.75
     return dict(
         fire=places["fire"], flames=places["flames"], floor=places["floor_y"], stair=places.get("stair"), door=dict(ring=ring.tolist(), faces=faces.tolist(), stand=stand.tolist()),
-        brew=places.get("brew"), chest=R.get("chest"), guests=[dict(who=who, at=seats[seat][0], faces=np.radians(seats[seat][1]), does=does) for who, seat, does in R["guests"]],
+        brew=places.get("brew"), chest=R.get("chest"), loose=places.get("loose", []), around=R.get("around"), guests=[dict(who=who, at=seats[seat][0], faces=np.radians(seats[seat][1]), does=does) for who, seat, does in R["guests"]],
     )
 
 
@@ -108,13 +109,18 @@ def room(name):
     R = ROOMS[name]
     places = json.loads(Path(R["places"]).read_text())
     kits = K.everything()
-    colors = means()
+    town, fine = means(), means("art/fine_paint.webp", 4)
     pieces = []
     for kit, density in zip(R["kits"], R["density"]):
         if kit not in kits:
             say(kit, "is not there yet")
             continue
         parts, size = M.unwrap(kit, "LOD0", kits[kit]["LOD0"], density)
+        if kit.endswith("_glass"):
+            # Glass is seen through, so what is further away has to be drawn first, for one who stands where people do.
+            mid = parts[0][parts[4]].mean(1)
+            far = np.min([np.linalg.norm(mid - p, axis=1) for p in R["sees"]], 0)
+            parts[4] = parts[4][np.argsort(-far)]
         pieces.append((kit, parts, size))
         say(kit, len(parts[4]), "triangles, map", size)
     # A chest whose lid moves. The room is lit with it shut, but the box's inside as it is when the lid is up, and the lid
@@ -131,17 +137,17 @@ def room(name):
                 ways[kit] = poses
             pieces.append((kit, parts, size))
             say(kit, len(parts[4]), "triangles, map", size)
-    lit = lambda pos, uv, color, index: colors[(uv[index[:, 0], 0] / 64).astype(int)] * (0.66 + 0.68 * color[index[:, 0], 2:3]) * (0.35 + 0.65 * color[index[:, 0], 0:1])
-    paint = np.concatenate([lit(p[0], p[2], p[3], p[4]) for _, p, _ in pieces]).clip(0, 0.85)
+    lit = lambda colors, uv, color, index: colors[(uv[index[:, 0], 0] / 64).astype(int)] * (0.66 + 0.68 * color[index[:, 0], 2:3]) * (0.35 + 0.65 * color[index[:, 0], 0:1])
+    paint = np.concatenate([lit(fine if kit.endswith("_fine") else town, p[2], p[3], p[4]) for kit, p, _ in pieces if not kit.endswith("_glass")]).clip(0, 0.85)
 
     def stand(pose):
         """The room with the lid down (0) or up (1)."""
         at = lambda kit, pos: pos @ ways[kit][pose][0].T + ways[kit][pose][1] if kit in ways else pos
-        corners = np.concatenate([at(kit, p[0])[p[4]] for kit, p, _ in pieces])
+        corners = np.concatenate([at(kit, p[0])[p[4]] for kit, p, _ in pieces if not kit.endswith("_glass")])  # light goes through glass
         return corners, Room(corners, paint)
 
     every, scene = stand(0)
-    lamps = [w for kit, p, _ in pieces if not C or kit not in (C["box"], C["lid"]) for w in M.windows(p[0], p[4], p[3][p[4]][:, :, 3].min(1) > 0.5, R["day"])]
+    lamps = [w for kit, p, _ in pieces if not kit.endswith("_glass") and (not C or kit not in (C["box"], C["lid"])) for w in M.windows(p[0], p[4], p[3][p[4]][:, :, 3].min(1) > 0.5, R["day"])]
     say(len(lamps), "windows,", len(places["flames"]), "flames")
     candles = [flame(np.add(f, (0, 0.022, 0)), 0.011, R["candle"]) for f in places["flames"]]
     # A dish of coals: wider, redder and weaker than a candle.

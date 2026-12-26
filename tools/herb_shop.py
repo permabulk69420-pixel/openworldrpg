@@ -8,20 +8,18 @@ tower, and the shop in the thatched cottage east of it. Also writes source/herb_
 
 import json
 import math
-import os
-import shutil
 import sys
-import tempfile
 from pathlib import Path
 
 import bpy
 from mathutils import noise
 
 sys.path.insert(0, "tools")
+import fine as F  # noqa: E402
 import tavern as T  # noqa: E402
 import timber  # noqa: E402
 from tavern import (bar, block, blob, cloth, col, col_solid, facing, hoop, lathe, surface, tube)  # noqa: E402
-from timber import UP, Builder, V, clear_scene, make_object, smooth01, triangles  # noqa: E402
+from timber import UP, V, smooth01  # noqa: E402
 
 PLACES = Path("source/herb_shop_places.json")
 TAU = math.tau
@@ -54,6 +52,10 @@ HERB = dict(green=(0, 1024, 512, 1536), sage=(1540, 1040, 2030, 1520), yellow=(1
 GLASS = dict(green=(1842, 1364, 1866, 1388), blue=(1574, 1212, 1598, 1236), amber=(1677, 1245, 1701, 1269))
 PAPER = (62, 1590, 185, 1712)
 BRASS = (1075, 60, 1165, 150)  # a dull olive brown: old brass
+T.REAL = False  # crocks and jugs are part of the room here
+# Glass is a kit of its own, drawn last. Its colour, and how much of what is behind it is hidden.
+TINTS = dict(green=((0.10, 0.26, 0.08), 0.42), amber=((0.42, 0.17, 0.025), 0.48), blue=((0.05, 0.12, 0.34), 0.46), clear=((0.42, 0.50, 0.44), 0.16))
+BREWS = dict(red=(0.30, 0.018, 0.018), gold=(0.55, 0.30, 0.03), brown=(0.12, 0.05, 0.018), moss=(0.08, 0.13, 0.025), milk=(0.62, 0.56, 0.42), violet=(0.12, 0.03, 0.16))
 
 
 # ---------------------------------------------------------------- the round wall
@@ -784,71 +786,256 @@ def hearth(b):
 
 
 def jar(b, x, y, z, r=0.07, h=0.15, cover=None):
-    """A crock or jar with a cloth or parchment lid tied down with string."""
+    """A crock or jar with a cloth or parchment lid tied down with string: bare clay below, glazed above, or all of one."""
     tn = b.tone(0.3)
     shape = b.rng.randrange(3)
-    body = [[(0.78, 0.0), (0.95, 0.12), (1.0, 0.5), (0.95, 0.76), (0.66, 0.9), (0.72, 1.0)],
-            [(0.85, 0.0), (0.92, 0.08), (0.94, 0.55), (0.9, 0.82), (0.74, 0.9), (0.8, 1.0)],
-            [(0.62, 0.0), (0.9, 0.2), (1.02, 0.45), (0.88, 0.72), (0.56, 0.9), (0.66, 1.0)]][shape]
-    mat = b.rng.choice(("pot", "pot", "pot", "pewter" if r < 0.06 else "pot"))
-    lathe(b, (x, y, z), [(r * a, h * c) for a, c in body], 14 if r > 0.065 else 12, mat, tone=tn)
+    body = [[(0, 0.012), (0.70, 0.0), (0.80, 0.02), (0.95, 0.12), (1.0, 0.5), (0.95, 0.76), (0.66, 0.9), (0.68, 0.955), (0.74, 1.0)],
+            [(0, 0.012), (0.78, 0.0), (0.87, 0.02), (0.92, 0.08), (0.94, 0.55), (0.9, 0.82), (0.74, 0.9), (0.75, 0.955), (0.82, 1.0)],
+            [(0, 0.012), (0.55, 0.0), (0.64, 0.02), (0.9, 0.2), (1.02, 0.45), (0.88, 0.72), (0.56, 0.9), (0.58, 0.955), (0.68, 1.0)]][shape]
+    prof = rounder([(r * a, h * c) for a, c in body], 3)
+    n = 28 if r > 0.055 else 22
+    kind = b.rng.random()
+    if kind < 0.45:  # dipped
+        line = h * b.rng.uniform(0.22, 0.45)
+        i = next(k for k, q in enumerate(prof) if q[1] > line and k > 3)
+        lathe(b, (x, y, z), prof[: i + 1], n, "fine_crockery", tone=tn, rough=0.006)
+        lathe(b, (x, y, z), [(prof[i][0] + 0.0012, prof[i][1] - 0.001)] + [(a + 0.0012, c) for a, c in prof[i:]], n, "fine_glazed", tone=tn, rough=0.006)
+    else:
+        lathe(b, (x, y, z), prof, n, "fine_crockery" if kind < 0.72 else "fine_glazed" if kind < 0.86 else "pot", tone=tn, rough=0.008)
     top = r * body[-1][0]
     cover = cover or b.rng.choice(("linen", "linen", "leather", "wax", "wood"))
     if cover == "wood":
-        lathe(b, (x, y + h, z), [(top * 1.05, -0.003), (top, 0.012), (top * 0.3, 0.018), (top * 0.25, 0.034), (0, 0.036)], 14, "plank", tone=b.tone(0.2, 0.55))
+        lathe(b, (x, y + h, z), [(top * 1.02, -0.004), (top * 1.07, 0.002), (top * 1.05, 0.010), (top * 0.92, 0.014), (top * 0.30, 0.017), (top * 0.20, 0.022), (top * 0.26, 0.032), (top * 0.20, 0.040), (0, 0.042)], 24, "fine_oak", tone=b.tone(0.2, 0.62))
         return
     tone = b.tone(0.15, 0.62)
-    n = 14
+    n = 30
     ph = b.rng.random() * TAU
     rings = []
-    for k, (rr, yy, wav) in enumerate(((top * 1.32, -0.022, 0.14), (top * 1.1, -0.006, 0.02), (top * 1.07, 0.006, 0.0), (top * 0.6, 0.014, 0.0))):
-        rings.append([V((x + math.cos(TAU * i / n) * rr * (1 + wav * math.sin(TAU * i / n * 5 + ph)), y + h + yy + wav * 0.03 * math.sin(TAU * i / n * 4 + ph),
-                         z + math.sin(TAU * i / n) * rr * (1 + wav * math.sin(TAU * i / n * 5 + ph)))) for i in range(n)])
-    mat = "linen" if cover == "linen" else ("leather" if cover == "leather" else "wax")
+    for rr, yy, wav in ((top * 1.42, -0.030, 0.10), (top * 1.34, -0.026, 0.085), (top * 1.17, -0.012, 0.030), (top * 1.09, -0.005, 0.006), (top * 1.08, 0.003, 0.0), (top * 0.98, 0.0075, 0.0), (top * 0.55, 0.010, 0.0)):
+        rings.append([V((x + math.cos(TAU * i / n) * rr * (1 + wav * math.sin(TAU * i / n * 9 + ph)), y + h + yy + wav * 0.05 * math.sin(TAU * i / n * 5 + ph),
+                         z + math.sin(TAU * i / n) * rr * (1 + wav * math.sin(TAU * i / n * 9 + ph)))) for i in range(n)])
+    mat = "linen" if cover == "linen" else ("fine_leather" if cover == "leather" else "wax")
     g = b.group()
     for a, c in zip(rings, rings[1:]):
         for i in range(n):
             j = (i + 1) % n
             mid = (a[i] + c[j]) / 2
             facing(b, [a[i], a[j], c[j], c[i]], mat, V((mid.x - x, 0.02, mid.z - z)), tone=tone, group=g)
-    facing(b, rings[-1], mat, UP, tone=tone)
-    hoop(b, (x, y + h - 0.006, z), top * 1.12, 0.0035, "straw", 10, sect=3, tone=0.3)
+    facing(b, rings[-1], mat, UP, tone=tone, group=g)
+    for dy in (-0.0085, -0.0045):
+        hoop(b, (x, y + h + dy, z), top * 1.115, 0.0021, "straw", 24, sect=4, tone=0.3)
+
+
+def glass(b, c, profile, colour="clear", sides=30, axis=(0, 1, 0)):
+    """Blown glass: only its outside, which is all one sees of it."""
+    lathe(b, c, profile, sides, "glass_" + colour, axis=axis, tone=0.5)
+
+
+def liquor(b, c, profile, full, what, sides=26):
+    """What is in it, up to `full` metres: a little inside the glass."""
+    inner = [(max(r - 0.0022, 0.0), h + 0.0015) for r, h in profile if h < full]
+    r = np_interp(full, [h for _, h in profile], [r for r, _ in profile])
+    lathe(b, c, inner + [(max(r - 0.0022, 0.0), full), (0.0, full)], sides, "glass_in_" + what, tone=0.5)
+
+
+def np_interp(x, xs, ys):
+    for (a, p), (c, q) in zip(zip(xs, ys), zip(xs[1:], ys[1:])):
+        if a <= x <= c and c > a:
+            return p + (q - p) * (x - a) / (c - a)
+    return ys[-1]
 
 
 def bottle(b, x, y, z, s=1.0, colour=None, label=None, seal=None):
-    """A glass bottle or flask with shoulder, neck and cork."""
-    colour = colour or b.rng.choice(("green", "green", "amber", "amber", "blue" if b.rng.random() < 0.5 else "green"))
-    uv = GLASS[colour]
-    kind = b.rng.randrange(3)
-    prof = [[(0, 0.006), (0.036, 0), (0.04, 0.012), (0.04, 0.11), (0.034, 0.128), (0.014, 0.146), (0.012, 0.19), (0.017, 0.197)],
-            [(0, 0.006), (0.03, 0), (0.05, 0.025), (0.052, 0.055), (0.035, 0.092), (0.012, 0.108), (0.011, 0.15), (0.016, 0.156)],
-            [(0, 0.004), (0.026, 0), (0.028, 0.008), (0.028, 0.072), (0.022, 0.086), (0.012, 0.094), (0.012, 0.11), (0.016, 0.115)]][kind]
-    tone = b.tone(0.14, 0.55) * dict(blue=0.42, green=0.60, amber=0.75)[colour]
-    lathe(b, (x, y, z), [(r * s, h * s) for r, h in prof], 14, "painted", uv=uv, tone=tone)
-    top = prof[-1][1] * s
-    lathe(b, (x, y + top - 0.006 * s, z), [(0.0105 * s, 0), (0.0135 * s, 0.024 * s), (0.0, 0.026 * s)], 10, "boards", tone=b.tone(0.15, 0.75))
-    if seal if seal is not None else b.rng.random() < 0.2:
-        lathe(b, (x, y + top - 0.009 * s, z), [(0.0165 * s, 0), (0.018 * s, 0.01), (0.012 * s, 0.022 * s + 0.004), (0, 0.024 * s + 0.006)], 12,
-              "painted", uv=(1050, 1580, 1080, 1610), tone=0.5)
-    if label if label is not None else b.rng.random() < 0.5:
-        rr = (prof[3][0] + 0.0012) * s
-        lo, hi = prof[2][1] * s + 0.012 * s, min(prof[3][1] * s, prof[2][1] * s + 0.07 * s)
-        a0 = math.atan2(0.0, -1.0) + b.rng.uniform(-0.5, 0.5)  # turned to the room (-x)
-        for i in range(6):
-            a, c = a0 - 0.9 + 1.8 * i / 6, a0 - 0.9 + 1.8 * (i + 1) / 6
-            P = lambda t, yy: (x + math.cos(t) * rr, y + yy, z + math.sin(t) * rr)
+    """A blown bottle or flask with shoulder, neck and cork, and something in it."""
+    colour = colour or b.rng.choice(("green", "green", "amber", "clear", "clear", "blue" if b.rng.random() < 0.5 else "green"))
+    kind = b.rng.randrange(4)
+    prof = [[(0, 0.006), (0.030, 0.0), (0.038, 0.002), (0.041, 0.010), (0.0405, 0.108), (0.036, 0.126), (0.016, 0.146), (0.0125, 0.158), (0.0122, 0.186), (0.0178, 0.190), (0.0178, 0.196), (0.013, 0.198)],
+            [(0, 0.006), (0.024, 0.0), (0.030, 0.001), (0.047, 0.020), (0.053, 0.042), (0.049, 0.068), (0.032, 0.094), (0.0135, 0.110), (0.0115, 0.122), (0.0113, 0.146), (0.0168, 0.150), (0.0168, 0.156), (0.012, 0.158)],
+            [(0, 0.004), (0.021, 0.0), (0.026, 0.001), (0.0285, 0.007), (0.0282, 0.070), (0.024, 0.083), (0.0132, 0.093), (0.0122, 0.099), (0.0122, 0.108), (0.0168, 0.112), (0.0168, 0.117), (0.012, 0.119)],
+            [(0, 0.005), (0.018, 0.0), (0.023, 0.001), (0.030, 0.014), (0.036, 0.040), (0.0345, 0.062), (0.022, 0.098), (0.0125, 0.128), (0.0110, 0.150), (0.0110, 0.190), (0.0160, 0.194), (0.0160, 0.200), (0.0115, 0.202)]][kind]
+    prof = [(r * s, h * s) for r, h in prof]
+    glass(b, (x, y, z), prof, colour)
+    if b.rng.random() < 0.85:
+        liquor(b, (x, y, z), prof, prof[-1][1] * b.rng.uniform(0.28, 0.58), b.rng.choice(tuple(BREWS)))
+    top = prof[-1][1]
+    lathe(b, (x, y + top - 0.010 * s, z), [(0.0098 * s, 0), (0.0104 * s, 0.010 * s), (0.0132 * s, 0.0265 * s), (0.0122 * s, 0.0285 * s), (0.0, 0.029 * s)], 16, "boards", tone=b.tone(0.15, 0.85), rough=0.03)
+    if seal if seal is not None else b.rng.random() < 0.25:
+        lathe(b, (x, y + top - 0.012 * s, z), [(0.0172 * s, 0), (0.0188 * s, 0.008 * s), (0.0165 * s, 0.018 * s), (0.0150 * s, 0.038 * s), (0.0125 * s, 0.043 * s), (0, 0.044 * s)], 18,
+              "painted", uv=(1050, 1580, 1080, 1610), tone=0.5, rough=0.05)
+    if label if label is not None else b.rng.random() < 0.55:
+        i = max(range(len(prof) - 1), key=lambda k: prof[k + 1][1] - prof[k][1] if prof[k][0] > 0.02 * s else 0)
+        (r0, h0), (r1, h1) = prof[i], prof[i + 1]
+        lo, hi = h0 + (h1 - h0) * 0.12, h0 + min((h1 - h0) * 0.88, 0.055 * s)
+        side = math.pi if x > -2 else 0.0  # turned to whoever stands before it
+        a0 = side + b.rng.uniform(-0.5, 0.5)
+        rad = lambda h: r0 + (r1 - r0) * (h - h0) / (h1 - h0) + 0.0008
+        for k in range(10):
+            a, c = a0 - 0.85 + 1.7 * k / 10, a0 - 0.85 + 1.7 * (k + 1) / 10
+            P = lambda t, h: (x + math.cos(t) * rad(h), y + h, z + math.sin(t) * rad(h))
             facing(b, [P(a, lo), P(c, lo), P(c, hi), P(a, hi)], "painted", (math.cos((a + c) / 2), 0, math.sin((a + c) / 2)),
-                   uv=T.uv_in(PAPER, [(i / 6, 0), ((i + 1) / 6, 0), ((i + 1) / 6, 1), (i / 6, 1)]), tone=0.55)
+                   uv=T.uv_in(PAPER, [(k / 10, 0), ((k + 1) / 10, 0), ((k + 1) / 10, 1), (k / 10, 1)]), tone=0.55)
 
 
 def salve(b, x, y, z, r=0.032):
     """A little pot of salve with a waxed cloth or wooden lid."""
-    r *= b.rng.uniform(0.82, 1.14)
-    lathe(b, (x, y, z), [(r * 0.85, 0), (r, r * 0.4), (r * 0.95, r * 1.2), (r * 0.8, r * 1.35), (r * 0.88, r * 1.5)], 11, "pot", tone=b.tone(0.3))
-    m = b.rng.choice(("linen", "wax", "plank"))
-    lathe(b, (x, y + r * 1.4, z), [(r * 1.02, 0), (r * 0.9, r * 0.24), (r * 0.5, r * 0.3), (0, r * 0.34)], 11, m, tone=b.tone(0.15, 0.6))
-    if m == "linen":
-        hoop(b, (x, y + r * 1.42, z), r * 0.96, 0.002, "straw", 12, sect=4, tone=0.25)
+    r *= b.rng.uniform(0.86, 1.10)
+    lathe(b, (x, y, z), rounder([(0, 0.002), (r * 0.80, 0), (r * 0.93, r * 0.12), (r, r * 0.45), (r * 0.97, r * 1.15), (r * 0.82, r * 1.33), (r * 0.90, r * 1.5)], 3), 24, b.rng.choice(("fine_glazed", "fine_crockery", "pot")), tone=b.tone(0.3))
+    m = b.rng.choice(("linen", "wax", "fine_oak"))
+    lathe(b, (x, y + r * 1.4, z), [(r * 0.98, -0.001), (r * 1.05, r * 0.05), (r * 1.00, r * 0.22), (r * 0.6, r * 0.30), (0, r * 0.33)], 24, m, tone=b.tone(0.15, 0.6), rough=0.03 if m != "fine_oak" else 0.0)
+    if m != "fine_oak":
+        hoop(b, (x, y + r * 1.42, z), r * 1.0, 0.0018, "straw", 20, sect=4, tone=0.25)
+
+
+def balance(b, x, y, z, high=0.32, arm=0.17, sway=0.0, load=None):
+    """Brass scales on a turned pillar, with a drawer for the weights in the foot. Its beam runs along Z."""
+    m = "fine_brass"
+    F.cut(b, (x, y + 0.018, z - 0.115), (x, y + 0.018, z + 0.115), 0.115, 0.036, "fine_oak", 0.006, step=0.05, tone=0.45)
+    F.cut(b, (x + 0.052, y + 0.017, z - 0.075), (x + 0.052, y + 0.017, z + 0.075), 0.016, 0.022, "fine_oak", 0.003, up=(1, 0, 0), step=0.05, tone=0.6)
+    lathe(b, (x + 0.060, y + 0.017, z), [(0.0045, 0), (0.004, 0.004), (0.0065, 0.008), (0.005, 0.012), (0, 0.013)], 12, m, axis=(1, 0, 0), tone=0.6)
+    lathe(b, (x, y + 0.036, z), rounder([(0, 0), (0.043, 0), (0.044, 0.006), (0.030, 0.013), (0.013, 0.022), (0.010, 0.035), (0.016, 0.045), (0.010, 0.055), (0.0072, 0.075), (0.0085, high * 0.5), (0.0068, high - 0.075), (0.013, high - 0.062),
+                                       (0.0075, high - 0.050), (0.0065, high - 0.040), (0.0105, high - 0.030), (0.008, high - 0.020), (0.0045, high - 0.012), (0.0075, high - 0.004), (0.004, high + 0.004), (0, high + 0.006)], 3), 24, m, tone=0.55)
+    p = V((x + 0.010, y + high + 0.004, z))
+    along = V((0, math.sin(sway), math.cos(sway)))
+    for s in (-1, 1):
+        # Swelling towards the middle, and curled over at the end.
+        pts = [p + along * s * arm * t + UP * (0.012 * math.sin(t * math.pi) + (0.010 * (t > 0.96))) for t in (0, 0.12, 0.3, 0.5, 0.7, 0.86, 0.95, 1.0)]
+        tube(b, pts, [0.0062, 0.0056, 0.0046, 0.0038, 0.0032, 0.0028, 0.0034, 0.0022], 12, m, tone=0.6, squash=0.62)
+        end = p + along * s * arm * 0.97 - UP * 0.002
+        hoop(b, end - UP * 0.006, 0.0048, 0.0011, m, 12, axis=(1, 0, 0), sect=5, tone=0.6)
+        dish = end - UP * high * 0.62
+        for k in range(3):
+            a = TAU * k / 3 + 0.5
+            rim = dish + V((math.cos(a) * 0.052, 0.010, math.sin(a) * 0.052))
+            top = end - UP * 0.011
+            for i in range(9):
+                q0, q1 = top.lerp(rim, i / 9), top.lerp(rim, (i + 0.86) / 9)
+                tube(b, [q0, q1], 0.0011, 4, m, tone=0.5, caps=(False, False))
+        lathe(b, dish, rounder([(0, 0.0005), (0.022, 0), (0.044, 0.006), (0.0555, 0.0125), (0.0565, 0.0140), (0.0548, 0.0138), (0.043, 0.0078), (0.022, 0.0022), (0, 0.0024)], 3), 36, m, tone=0.68)
+    # The tongue, and what holds the beam.
+    tube(b, [p + UP * 0.004, p + UP * 0.05], [0.0022, 0.0006], 6, m, tone=0.6)
+    lathe(b, p - V((0.014, 0, 0)), [(0.0052, 0), (0.0052, 0.026), (0.0035, 0.028), (0, 0.028)], 14, m, axis=(1, 0, 0), tone=0.45)
+
+
+def weights(b, x, y, z, n=5):
+    """Weights, the big ones first, along Z."""
+    for i in range(n):
+        r = 0.0215 * 0.78 ** i
+        lathe(b, (x + 0.002 * math.sin(i * 2.3), y, z), rounder([(0, 0.001), (r * 0.94, 0), (r, r * 0.12), (r, r * 1.25), (r * 0.90, r * 1.40), (r * 0.36, r * 1.48), (r * 0.30, r * 1.72), (r * 0.50, r * 1.95), (r * 0.42, r * 2.2), (0, r * 2.28)], 2), 22, "fine_brass", tone=0.6)
+        z += r * 2 * 0.89 + 0.008
+
+
+def tome(b, x, y, z, w=0.17, h=0.235, t=0.045, turn=0.0, tone=0.5):
+    """A thick book lying down: boards in leather with ribs over the spine, clasps, and uneven leaves. The spine is at -X."""
+    with b.at(x, y, z, turn):
+        for yy in (0.0025, t - 0.0025):
+            F.cut(b, (0.002, yy, -h / 2), (0.002, yy, h / 2), w, 0.005, "fine_leather", 0.0022, step=0.03, worn=1.4, tone=tone)
+        n = 14
+        for i in range(n):
+            a0, a1 = math.pi / 2 + math.pi * i / n, math.pi / 2 + math.pi * (i + 1) / n
+            P = lambda a, zz, k=1.0: V((-w / 2 + 0.003 + math.cos(a) * 0.016 * k, t / 2 + math.sin(a) * t / 2 * k, zz))
+            facing(b, [P(a0, -h / 2), P(a1, -h / 2), P(a1, h / 2), P(a0, h / 2)], "fine_leather", V((math.cos((a0 + a1) / 2), math.sin((a0 + a1) / 2), 0)), tone=tone - 0.05, group=("spine", x, z))
+            for f in (-0.36, -0.12, 0.12, 0.36):
+                for d0, d1, k0, k1 in ((-0.005, -0.002, 1.0, 1.10), (-0.002, 0.002, 1.10, 1.10), (0.002, 0.005, 1.10, 1.0)):
+                    facing(b, [P(a0, f * h + d0, k0), P(a1, f * h + d0, k0), P(a1, f * h + d1, k1), P(a0, f * h + d1, k1)], "fine_leather", V((math.cos((a0 + a1) / 2), math.sin((a0 + a1) / 2), 0)), tone=tone + 0.1, group=("rib", x, z, f))
+        # Leaves.
+        k = 9
+        for i in range(k):
+            y0, y1 = 0.005 + (t - 0.010) * i / k, 0.005 + (t - 0.010) * (i + 1) / k
+            d = b.rng.uniform(-0.0012, 0.0012)
+            for q, out in (([(w / 2 - 0.005 + d, y0, -h / 2 + 0.005), (w / 2 - 0.005 + d, y0, h / 2 - 0.005), (w / 2 - 0.005 + d, y1, h / 2 - 0.005), (w / 2 - 0.005 + d, y1, -h / 2 + 0.005)], (1, 0, 0)),
+                           ([(-w / 2 + 0.004, y0, h / 2 - 0.005 + d), (w / 2 - 0.005, y0, h / 2 - 0.005 + d), (w / 2 - 0.005, y1, h / 2 - 0.005 + d), (-w / 2 + 0.004, y1, h / 2 - 0.005 + d)], (0, 0, 1)),
+                           ([(-w / 2 + 0.004, y0, -h / 2 + 0.005 - d), (w / 2 - 0.005, y0, -h / 2 + 0.005 - d), (w / 2 - 0.005, y1, -h / 2 + 0.005 - d), (-w / 2 + 0.004, y1, -h / 2 + 0.005 - d)], (0, 0, -1))):
+                facing(b, q, "linen", out, tone=0.62 + 0.10 * (i % 2), grime=0.66)
+        for f in (-0.27, 0.27):
+            F.cut(b, (w / 2 + 0.002, 0.001, f * h), (w / 2 + 0.002, t - 0.001, f * h), 0.011, 0.003, "fine_brass", 0.001, up=(1, 0, 0), step=0.02, worn=0, tone=0.55)
+        for sx in (-1, 1):
+            for sz in (-1, 1):
+                facing(b, [V((sx * w / 2 + 0.002, t + 0.0006, sz * h / 2)), V((sx * w / 2 + 0.002 - sx * 0.024, t + 0.0006, sz * h / 2)), V((sx * w / 2 + 0.002, t + 0.0006, sz * h / 2 - sz * 0.024))], "fine_brass", UP, tone=0.5)
+
+
+def scroll(b, p, q, r=0.013):
+    """A sheet rolled up and tied."""
+    p, q = V(p), V(q)
+    tube(b, [p, p.lerp(q, 0.33), p.lerp(q, 0.66), q], [r, r * 0.97, r * 0.97, r * 1.02], 18, "linen", tone=0.55, caps=(False, False))
+    for e, s in ((p, -1), (q, 1)):
+        way = (q - p).normalized() * s
+        for k in range(3):
+            hoop(b, e - way * 0.0015 * k, r * (0.85 - 0.25 * k), 0.0009, "linen", 16, axis=way, sect=4, tone=0.4)
+    m = (p + q) / 2
+    for d in (-0.003, 0.003):
+        hoop(b, m + (q - p).normalized() * d, r * 1.05, 0.0014, "wool", 16, axis=(q - p).normalized(), sect=4, tone=0.25)
+
+
+def leaf_of_paper(b, x, y, z, w, h, turn, curl=0.012):
+    """A written sheet lying loose, its corners coming up."""
+    n = 8
+    with b.at(x, y, z, turn):
+        P = lambda i, j: V(((i / n - 0.5) * w, 0.0012 + curl * ((abs(i / n - 0.5) * 2) ** 4 * 0.6 + (abs(j / n - 0.5) * 2) ** 4) * (0.35 + 0.65 * ((i + 2 * j) % 5 == 0 or i / n > 0.5)), (j / n - 0.5) * h))
+        for i in range(n):
+            for j in range(n):
+                facing(b, [P(i, j), P(i + 1, j), P(i + 1, j + 1), P(i, j + 1)], "painted", UP, uv=T.uv_in(PAPER, [(i / n, 1 - (j % 4) / 4), ((i + 1) / n, 1 - (j % 4) / 4), ((i + 1) / n, 0.75 - (j % 4) / 4), (i / n, 0.75 - (j % 4) / 4)]), tone=0.55, group=("sheet", x, z))
+
+
+def still(b, ax, y, az):
+    """A copper still on a little clay furnace: pot, head with a long beak, and the flask it drips into."""
+    c = V((ax, y, az))
+    # The furnace, bound with iron, its mouth towards the room.
+    lathe(b, c, rounder([(0, 0), (0.112, 0), (0.118, 0.008), (0.114, 0.030), (0.103, 0.120), (0.106, 0.145), (0.117, 0.158), (0.116, 0.168), (0.100, 0.172), (0.088, 0.168), (0.086, 0.150)], 3), 40, "fine_crockery", rough=0.012, tone=0.55, grime=0.9)
+    for h, r in ((0.026, 0.1150), (0.118, 0.1050)):
+        for d in (-0.006, 0.0, 0.006):
+            hoop(b, c + UP * (h + d), r, 0.0032, "iron", 40, sect=5, tone=0.35)
+    for a, yy, r in ((0.0, 0.070, 0.030), (0.62, 0.143, 0.009), (-0.62, 0.143, 0.009), (1.2, 0.143, 0.009), (-1.2, 0.143, 0.009)):
+        rad = 0.1105 if r > 0.02 else 0.1085
+        o = c + V((math.cos(a) * rad, yy, math.sin(a) * rad))
+        n_ = V((math.cos(a), 0.09, math.sin(a))).normalized()
+        side = UP.cross(n_).normalized()
+        upp = n_.cross(side)
+        ring = [o + side * math.cos(TAU * i / 20) * r + upp * math.sin(TAU * i / 20) * r * (1.15 if r > 0.02 else 1) for i in range(20)]
+        facing(b, ring, "coal", n_, tone=0.1, grime=0.3)
+        tube(b, ring + ring[:1], 0.0042 if r > 0.02 else 0.0018, 7, "fine_crockery", tone=0.4, caps=(False, False))
+        if r > 0.02:
+            for k in range(7):
+                blob(b, o - n_ * 0.004 + side * (0.018 * math.cos(k * 2.4)) + upp * (-0.012 + 0.006 * (k % 3)), 0.008, 0.006, 0.006, "coal", 8, 5, 0.2, tone=0.5)
+    cu = "fine_copper"
+    # The pot, its collar with rivets, and two handles.
+    lathe(b, c + UP * 0.150, rounder([(0.070, 0), (0.086, 0.022), (0.101, 0.052), (0.104, 0.078), (0.094, 0.110), (0.070, 0.136), (0.0525, 0.148), (0.0495, 0.160), (0.0500, 0.172)], 4), 48, cu, tone=0.50, rough=0.004)
+    lathe(b, c + UP * 0.312, [(0.0505, -0.004), (0.0560, -0.002), (0.0575, 0.004), (0.0575, 0.018), (0.0560, 0.024), (0.0505, 0.026)], 48, cu, tone=0.62)
+    for k in range(12):
+        a = TAU * k / 12
+        lathe(b, c + V((math.cos(a) * 0.0572, 0.323, math.sin(a) * 0.0572)), [(0.0042, 0), (0.0036, 0.0022), (0, 0.0032)], 8, cu, axis=(math.cos(a), 0, math.sin(a)), tone=0.75)
+    for s in (-1, 1):
+        a = 0.35 + (0 if s > 0 else math.pi)
+        d = V((math.cos(a), 0, math.sin(a)))
+        side = UP.cross(d)
+        p = c + d * 0.099 + UP * 0.238
+        tube(b, [p - side * 0.026, p - side * 0.027 + d * 0.016, p - side * 0.016 + d * 0.027, p + side * 0.016 + d * 0.027, p + side * 0.027 + d * 0.016, p + side * 0.026], 0.0042, 10, cu, tone=0.6)
+        for e in (-1, 1):
+            lathe(b, p + side * 0.026 * e - d * 0.003, [(0.0085, 0), (0.0078, 0.003), (0, 0.004)], 14, cu, axis=d, tone=0.7)
+    # The head, like an onion.
+    lathe(b, c + UP * 0.334, rounder([(0.0500, 0), (0.0480, 0.010), (0.0600, 0.028), (0.0730, 0.052), (0.0740, 0.074), (0.0610, 0.100), (0.0380, 0.120), (0.0180, 0.134), (0.0105, 0.146), (0.0130, 0.156), (0.0110, 0.166), (0.0, 0.170)], 4), 48, cu, tone=0.58, rough=0.004)
+    # The beak comes out of it and runs down to the flask.
+    start = c + V((0.004, 0.410, 0.058))
+    rx, rz = ax + 0.040, az + 0.292
+    end = V((rx, y + 0.205, rz - 0.010))
+    way = [start, start + V((0.002, 0.012, 0.036)), start + V((0.006, 0.010, 0.080)), start + V((0.013, -0.022, 0.128)), start.lerp(end, 0.72) + V((0, 0.012, 0)), end + V((0, 0.030, -0.018)), end]
+    path = []
+    for i in range(len(way) - 1):
+        p0, p1, p2, p3 = way[max(0, i - 1)], way[i], way[i + 1], way[min(len(way) - 1, i + 2)]
+        for k in range(5):
+            t = k / 5
+            path.append(0.5 * ((2 * p1) + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (3 * p1 - p0 - 3 * p2 + p3) * t ** 3))
+    path.append(way[-1])
+    m = len(path) - 1
+    tube(b, path, [0.0225 - 0.0150 * (i / m) ** 0.75 for i in range(m + 1)], 22, cu, tone=0.55)
+    hoop(b, start + V((0.0005, 0.004, 0.010)), 0.0225, 0.0032, cu, 26, axis=(0, 0.3, 1), sect=8, tone=0.72)
+    k = round(m * 0.72)
+    hoop(b, path[k], 0.0108, 0.0022, cu, 20, axis=(path[k + 1] - path[k]).normalized(), sect=7, tone=0.72)
+    # The flask on its straw ring.
+    for r, h in ((0.040, 0.007), (0.031, 0.008)):
+        hoop(b, (rx, y + h, rz), r, 0.0068, "straw", 28, sect=7, tone=0.34)
+    prof = rounder([(0, 0.004), (0.030, 0.003), (0.052, 0.022), (0.0595, 0.050), (0.052, 0.080), (0.030, 0.104), (0.0165, 0.120), (0.0140, 0.140), (0.0140, 0.170), (0.0185, 0.176), (0.0185, 0.181)], 3)
+    glass(b, (rx, y + 0.012, rz), prof, "clear", 36)
+    liquor(b, (rx, y + 0.012, rz), prof, 0.044, "gold", 32)
 
 
 def mortar(b, x, y, z, r=0.075, mat="ashlar", pestle=True):
@@ -898,9 +1085,32 @@ def roots(b, x, y, z, r, n=28, rise=0.08):
         tube(b, [p + kink, p + kink + v.orthogonal() * 0.6], [0.006, 0.001], 4, mat, tone=tn, caps=(False, False))
 
 
+NEAR = False  # what hangs before the eyes of one who brews gets leaves with a fold and a point
+
+
 def leaf(b, p, u, key, wide=0.28):
     p, u = V(p), V(u)
     v = u.orthogonal().normalized() * u.length * wide
+    if NEAR:
+        up = u.cross(v).normalized() * u.length
+        curl = b.rng.uniform(-0.16, 0.26)
+        a, c = b.rng.random() * 0.6, b.rng.random() * 0.6
+        tn = b.tone(0.2, 0.84)
+        rows = [(0.0, 0.0), (0.14, 0.34), (0.34, 0.86), (0.54, 0.92), (0.76, 0.56), (0.91, 0.20), (1.0, 0.0)]
+        for s in (-1, 1):
+            side = [(p + u * t + up * curl * t * t, p + u * (t - 0.05 * w) + v * s * w * 0.78 + up * (curl * t * t + 0.17 * w * wide * 2)) for t, w in rows]
+            for (m0, e0), (m1, e1), (t0, w0), (t1, w1) in zip(side, side[1:], rows, rows[1:]):
+                q, k = [m0, e0, e1, m1], [(a, c + t0 * 0.4), (a + w0 * 0.2, c + t0 * 0.4), (a + w1 * 0.2, c + t1 * 0.4), (a, c + t1 * 0.4)]
+                if w0 == 0.0:
+                    q, k = [m0, e1, m1], [k[0], k[2], k[3]]
+                elif w1 == 0.0:
+                    q, k = q[:3], k[:3]
+                uv = T.uv_in(HERB[key], k)
+                n = (q[1] - q[0]).cross(q[2] - q[0])
+                back = n.normalized() * 0.0003 if n.length > 0 else V((0, 0, 0))
+                b.face(q, "food", uv=uv, tone=tn - 0.05 * (s > 0))
+                b.face([V(z) - back for z in q[::-1]], "food", uv=uv[::-1], tone=tn + 0.05)
+        return
     q = [p, p + u * 0.5 + v, p + u, p + u * 0.5 - v]
     a, c = b.rng.random() * 0.6, b.rng.random() * 0.6
     uv = T.uv_in(HERB[key], [(a, c + 0.2), (a + 0.2, c + 0.4), (a + 0.4, c + 0.2), (a + 0.2, c)])
@@ -1031,42 +1241,86 @@ def sackful(b, x, z, r, h, key, turn=0.0, y=FY):
 def bench(b):
     y = BENCH_TOP
     xw, xf = -4.33, -3.72  # back and front edges
-    for k, (a, c) in enumerate(((xw, xw + 0.2), (xw + 0.2, xw + 0.41), (xw + 0.41, xf))):
-        bar(b, ((a + c) / 2, y - 0.042, -0.96), ((a + c) / 2, y - 0.042, 0.96), c - a - 0.004, 0.084, "plank", 0.012, segs=22, adze=0.0016,
-            tone=b.tone(0.1, 0.42), grime=T.stains)
-    for x in (xw + 0.08, xf - 0.08):
-        for z in (-0.85, 0.85):
-            bar(b, (x, FY, z), (x, y - 0.08, z), 0.11, 0.11, "beam", 0.018, up=(0, 0, 1), segs=4, adze=0.005)
-    for z in (-0.85, 0.85):
-        bar(b, (xw + 0.08, FY + 0.22, z), (xf - 0.08, FY + 0.22, z), 0.06, 0.08, "beam", 0.012)
-    bar(b, (xf - 0.06, y - 0.135, -0.85), (xf - 0.06, y - 0.135, 0.85), 0.03, 0.1, "plank", 0.008, segs=8)
-    for x in (xw + 0.14, xw + 0.38):
-        bar(b, (x, FY + 0.28, -0.88), (x, FY + 0.28, 0.88), 0.22, 0.035, "plank", 0.008, segs=10, tone=0.45)
-    for z in (-0.85, 0.85):
-        T.peg(b, (xf - 0.022, FY + 0.22, z), (1, 0, 0))
-    # under it: crocks, a small cask, a sack and a basket
-    s = FY + 0.298
-    T.crock(b, xw + 0.25, s, -0.66, 0.12, 0.25)
-    T.crock(b, xw + 0.3, s, -0.36, 0.085, 0.17)
-    for z in (-0.08, 0.1, 0.27):
-        jar(b, xw + 0.3 + 0.02 * b.rng.random(), s, z, 0.07, 0.19)
-    wicker(b, xw + 0.27, s, 0.63, 0.17, 0.15)
-    roots(b, xw + 0.27, s + 0.09, 0.63, 0.14, 20, 0.07)
+    under = y - 0.090
+    # Three thick boards, the front one rubbed round, and a cleat across either end.
+    for i, (a, c, r) in enumerate(((xw, xw + 0.195, 0.010), (xw + 0.195, xw + 0.395, 0.010), (xw + 0.395, xf + 0.012, 0.024))):
+        F.cut(b, ((a + c) / 2, y - 0.045, -0.885), ((a + c) / 2, y - 0.045, 0.885), c - a - 0.003, 0.090, r=r, step=0.045, k=5 if i == 2 else 3, strip=(2, 6, 4)[i], tone=(0.38, 0.44, 0.48)[i], grime=T.stains)
+    for s_ in (-1, 1):
+        F.cut(b, (xw - 0.002, y - 0.045, s_ * 0.935), (xf + 0.018, y - 0.045, s_ * 0.935), 0.098, 0.092, r=0.020, step=0.04, k=4, strip=8, tone=0.40, grime=T.stains)
+        for x in (xw + 0.10, xw + 0.30, xw + 0.51):
+            lathe(b, (x, y, s_ * 0.935), [(0.0115, -0.003), (0.009, 0.0012), (0, 0.0016)], 10, "fine_oak", tone=0.18)
+    # Turned legs with square heads and feet.
+    for x in (xw + 0.075, xf - 0.062):
+        for z in (-0.84, 0.84):
+            c = V((x, FY, z))
+            F.cut(b, c, c + UP * 0.30, 0.108, 0.108, "fine_oak", 0.009, up=(1, 0, 0), step=0.1, tone=0.45, grime=0.85)
+            F.cut(b, c + UP * (under - FY - 0.20), c + UP * (under - FY), 0.108, 0.108, "fine_oak", 0.009, up=(1, 0, 0), step=0.1, tone=0.45)
+            h = under - FY - 0.50
+            lathe(b, c + UP * 0.30, rounder([(0.050, 0), (0.052, 0.008), (0.036, 0.020), (0.033, 0.030), (0.050, 0.048), (0.054, 0.075), (0.046, 0.110), (0.034, 0.140), (0.031, 0.165), (0.036, h * 0.62), (0.046, h - 0.072), (0.049, h - 0.050), (0.035, h - 0.030),
+                                               (0.034, h - 0.022), (0.050, h - 0.010), (0.050, h)], 2), 26, "fine_oak", tone=0.52)
+    # An apron with three drawers in it, and rails at the ends and the back.
+    zf = xf - 0.022
+    F.cut(b, (zf, under - 0.018, -0.79), (zf, under - 0.018, 0.79), 0.030, 0.034, "fine_oak", 0.004, step=0.1, tone=0.42)
+    F.cut(b, (zf, under - 0.172, -0.79), (zf, under - 0.172, 0.79), 0.034, 0.040, "fine_oak", 0.007, step=0.1, tone=0.42)
+    for z in (-0.79, -0.265, 0.265, 0.79):
+        F.cut(b, (zf, under - 0.19, z), (zf, under, z), 0.040, 0.032, "fine_oak", 0.004, up=(1, 0, 0), step=0.1, tone=0.42)
+    for i, z in enumerate((-0.527, 0.0, 0.527)):
+        F.relief(b, (zf + 0.010, under - 0.149 , z + 0.238), (0, 0, -1), UP, 0.476, 0.112, F.fielded(0.476, 0.112, 0.022), 40, 16, "fine_front", (0.62, 0.55, 0.66)[i], grain="across", deep=0.011)
+        for d in (-0.105, 0.105):
+            p = V((zf + 0.021, under - 0.093, z + d))
+            lathe(b, p, [(0.0135, -0.002), (0.0135, 0.0015), (0.010, 0.0035), (0.0045, 0.0045), (0.0045, 0.009), (0, 0.010)], 16, "fine_brass", axis=(1, 0, 0), tone=0.5)
+            hoop(b, p + V((0.0085, -0.014, 0)), 0.0145, 0.0021, "fine_brass", 22, axis=(1, 0.25, 0), sect=7, tone=0.62)
+    for z in (-0.84, 0.84):
+        for yy, h in ((under - 0.075, 0.14), (FY + 0.235, 0.07)):
+            F.cut(b, (xw + 0.11, yy, z), (xf - 0.10, yy, z), 0.030, h, "fine_oak", 0.006, step=0.1, tone=0.4)
+    F.cut(b, (xw + 0.05, under - 0.075, -0.80), (xw + 0.05, under - 0.075, 0.80), 0.028, 0.14, "fine_oak", 0.005, step=0.15, tone=0.36)
+    for i, x in enumerate((xw + 0.155, xw + 0.315, xw + 0.475)):
+        F.cut(b, (x, FY + 0.285, -0.80), (x, FY + 0.285, 0.80), 0.156, 0.030, r=0.007, step=0.1, strip=(1, 5, 3)[i], tone=0.38, grime=0.78)
+    # under it: jars, a small cask, a basket of roots and old books
+    s = FY + 0.301
+    F.scan(b, "barrel", (xw + 0.30, s, -0.62), 60, (0.40, 0.40, 0.40), tone=0.5)
+    jar(b, xw + 0.24, s, -0.36, 0.092, 0.21, "linen")
+    jar(b, xw + 0.42, s, -0.28, 0.062, 0.13, "leather")
+    for z in (-0.10, 0.07):
+        jar(b, xw + 0.27 + 0.03 * b.rng.random(), s, z, 0.072, 0.19)
+    F.scan(b, "basket", (xw + 0.31, s, 0.46), 90, (0.80, 0.95, 0.80))
+    roots(b, xw + 0.31, s + 0.06, 0.46, 0.13, 30, 0.07)
+    tome(b, xw + 0.33, s, 0.72, 0.19, 0.26, 0.055, 92, 0.42)
+    tome(b, xw + 0.34, s + 0.0555, 0.72, 0.165, 0.225, 0.038, 80, 0.62)
     col(b, xw - 0.05, xf + 0.02, FY, y, -0.98, 0.98)
-    # a shelf on the wall above, with what is wanted often
-    for z0, z1, h, x in ((-0.8, 0.72, 1.68, -4.46),):
-        T.shelf(b, (-4.47, h, z0), (-4.47, h, z1), (1, 0, 0), 0.19)
-        z = z0 + 0.1
-        while z < z1 - 0.05:
-            if b.rng.random() < 0.55:
-                jar(b, -4.375, h + 0.018, z, b.rng.uniform(0.048, 0.064), b.rng.uniform(0.1, 0.17))
-            else:
-                bottle(b, -4.37, h + 0.018, z, b.rng.uniform(0.85, 1.15))
-            z += b.rng.uniform(0.13, 0.17)
+    # a shelf on the wall above on forged brackets, with what is wanted often
+    h = 1.68
+    F.cut(b, (-4.372, h, -0.86), (-4.372, h, 0.78), 0.205, 0.036, r=0.010, step=0.06, strip=7, tone=0.44)
+    for z in (-0.68, 0.60):
+        w = -4.462
+        tube(b, [(w, h - 0.020, z), (w + 0.180, h - 0.021, z), (w + 0.186, h - 0.024, z)], 0.0055, 8, "iron", tone=0.42)
+        tube(b, [(w, h - 0.018, z), (w, h - 0.235, z)], 0.0055, 8, "iron", tone=0.42)
+        curl = [V((w + 0.010 + 0.150 * math.sin(t * 1.5), h - 0.215 + 0.185 * (1 - math.cos(t * 1.5)), z)) for t in [k / 10 for k in range(11)]]
+        tube(b, curl, 0.0045, 8, "iron", tone=0.45)
+        for cx_, cy_, r in ((w + 0.052, h - 0.062, 0.030),):
+            tube(b, [V((cx_ + math.cos(k * 0.55) * r * (1 - k / 17), cy_ + math.sin(k * 0.55) * r * (1 - k / 17), z)) for k in range(14)], 0.0036, 7, "iron", tone=0.45)
+    top = h + 0.0185
+    row = [("jar", 0.060, 0.155), ("bottle", 1.05, "green"), ("bottle", 0.95, "clear"), ("tome", 0, 0), ("jar", 0.052, 0.12), ("bottle", 1.12, "amber"), ("jar", 0.058, 0.17), ("bottle", 0.9, "clear"), ("bottle", 1.0, "blue"), ("jar", 0.055, 0.13), ("bottle", 1.1, "green"), ("jar", 0.050, 0.10)]
+    z = -0.78
+    for what, p, q in row:
+        if what == "jar":
+            jar(b, -4.372, top, z, p, q)
+            z += p * 2 + 0.024
+        elif what == "bottle":
+            bottle(b, -4.366, top, z, p, q)
+            z += 0.118
+        else:
+            tome(b, -4.385, top, z + 0.055, 0.13, 0.17, 0.034, 85, 0.50)
+            tome(b, -4.380, top + 0.0345, z + 0.055, 0.12, 0.155, 0.028, 97, 0.35)
+            z += 0.165
     # a rail under the shelf with small bunches and a horn spoon
-    tube(b, [(-4.47, 1.5, -0.75), (-4.47, 1.5, 0.7)], 0.012, 8, "plank", tone=0.45)
+    tube(b, [(-4.455, 1.5, -0.75), (-4.455, 1.5, 0.7)], 0.009, 10, "iron", tone=0.45)
+    global NEAR
+    NEAR = True
     for i, z in enumerate((-0.6, -0.36, -0.1, 0.16, 0.42, 0.62)):
-        bunch(b, -4.45, 1.5, z, 0.2, (i * 3 + 1) % 10, tie=0.03, spread=0.6)
+        for more in range(2):
+            bunch(b, -4.445, 1.5, z + 0.012 * more, 0.2 - 0.02 * more, (i * 3 + 1) % 10, tie=0.03, spread=0.62)
+    NEAR = False
     # the two lights
     T.candle(b, -4.22, y, 0.45, 0.13, 0.016, "dish")
     T.rushlight(b, -4.17, y, -0.92, 100)
@@ -1094,12 +1348,12 @@ def recipe_book(b):
         bar(b, on_book(u0, (h0 + h1) / 2, (w0 + w1) / 2), on_book(u1, (h0 + h1) / 2, (w0 + w1) / 2), abs(w1 - w0), abs(h1 - h0), mat, bevel, up=out, **kw)
 
     y = BENCH_TOP
-    slab(-0.27, 0.27, -0.032, -0.016, -0.165, 0.175, "plank", segs=6, tone=0.36)
-    slab(-0.27, 0.27, -0.016, 0.026, 0.166, 0.182, "plank", tone=0.4)
+    slab(-0.27, 0.27, -0.032, -0.016, -0.165, 0.175, "fine_oak", segs=6, tone=0.5)
+    slab(-0.27, 0.27, -0.016, 0.026, 0.166, 0.182, "fine_oak", 0.005, tone=0.55)
     for u in (-0.2, 0.2):
         p = on_book(u, -0.032, -0.12)
         bar(b, p, (p.x - 0.03, y, p.z), 0.022, 0.016, "beam", 0.003, up=(0, 0, 1))
-    slab(-wide - 0.012, wide + 0.012, -0.016, -0.006, -high / 2 - 0.008, high / 2 + 0.008, "leather", 0.004, tone=0.42)
+    slab(-wide - 0.012, wide + 0.012, -0.016, -0.006, -high / 2 - 0.008, high / 2 + 0.008, "fine_leather", 0.004, tone=0.42)
     n = 9
     page = lambda s, i, w, k=1.0: on_book(s * (0.003 + wide * i / n), k * (0.006 + 0.026 * math.sin(math.pi * min(1, i / n * 1.3) * 0.75) * (1 - 0.35 * i / n)), w * high / 2)
     for s in (-1, 1):
@@ -1129,8 +1383,8 @@ def rounder(prof, k=4):
 
 def bowl(b, x, y, z, r=0.078):
     """A turned wooden bowl, empty."""
-    lathe(b, (x, y, z), [(0, 0.004), (0.036, 0), (0.040, 0.006), (0.062, 0.022), (r * 0.97, 0.046), (r, 0.054), (r - 0.004, 0.057), (r - 0.009, 0.053), (0.060, 0.030),
-                         (0.036, 0.013), (0, 0.010)], 26, "plank", tone=b.tone(0.16, 0.42), grime=0.9)
+    lathe(b, (x, y, z), rounder([(0, 0.004), (0.034, 0.001), (0.039, 0.0), (0.041, 0.006), (0.050, 0.013), (0.064, 0.024), (r * 0.96, 0.043), (r, 0.053), (r - 0.0025, 0.0575), (r - 0.0075, 0.055), (0.062, 0.033),
+                                 (0.038, 0.0145), (0, 0.010)], 3), 44, "fine_oak", tone=b.tone(0.16, 0.66), grime=0.95, rough=0.008)
 
 
 def bench_tools(b):
@@ -1139,75 +1393,65 @@ def bench_tools(b):
     recipe_book(b)
     for p in BREW["bowls"]:
         bowl(b, *p)
-    # a flat clay dish for the coals, black inside
+    # a brazier: a clay dish for the coals in an iron stand
     x, _, z = BREW["fire"]
-    lathe(b, (x, y, z), [(0, 0.004), (0.078, 0), (0.084, 0.008), (0.116, 0.030), (0.126, 0.052), (0.122, 0.057), (0.114, 0.052), (0.104, 0.034), (0.07, 0.02), (0, 0.018)],
-          30, "pot", rough=0.02, tone=0.4, grime=0.6)
-    for k in range(3):
-        a = TAU * k / 3 + 0.3
-        blob(b, (x + math.cos(a) * 0.075, y + 0.006, z + math.sin(a) * 0.075), 0.02, 0.014, 0.02, "pot", 8, 5, 0.1, tone=0.35)
+    lathe(b, (x, y, z), rounder([(0, 0.006), (0.070, 0.004), (0.082, 0.008), (0.104, 0.022), (0.120, 0.044), (0.1255, 0.0525), (0.1225, 0.0575), (0.1150, 0.054), (0.104, 0.036), (0.07, 0.021), (0, 0.018)], 3),
+          44, "fine_crockery", rough=0.010, tone=0.42, grime=0.62)
+    hoop(b, (x, y + 0.047, z), 0.1235, 0.0038, "iron", 44, sect=7, tone=0.4)
+    for k in range(4):
+        a = TAU * k / 4 + 0.6
+        d = V((math.cos(a), 0, math.sin(a)))
+        o = V((x, y, z))
+        tube(b, [o + d * 0.124 + UP * 0.050, o + d * 0.131 + UP * 0.030, o + d * 0.122 + UP * 0.010, o + d * 0.128 + UP * 0.004, o + d * 0.139 + UP * 0.005], [0.004, 0.004, 0.0038, 0.0045, 0.003], 8, "iron", tone=0.42)
+        lathe(b, o + d * 0.126 + UP * 0.049, [(0.0055, 0), (0.0045, 0.003), (0, 0.004)], 10, "iron", axis=d, tone=0.5)
     # a straw ring where the pan stands when it is off the fire
     x, _, z = BREW["pan"]
     for r, h in ((0.075, 0.006), (0.064, 0.007), (0.053, 0.006)):
-        hoop(b, (x, y + h, z), r, 0.0065, "straw", 24, sect=5, tone=b.tone(0.1, 0.32))
+        hoop(b, (x, y + h, z), r, 0.0065, "straw", 34, sect=6, tone=b.tone(0.1, 0.32))
     # a tray for the flasks
     zs = [p[2] for p in BREW["flasks"]]
     x = BREW["flasks"][0][0]
-    block(b, (x - 0.05, y, min(zs) - 0.052), (x + 0.05, y + 0.012, max(zs) + 0.052), "plank", 0.003, tone=0.35)
+    F.cut(b, (x, y + 0.006, min(zs) - 0.052), (x, y + 0.006, max(zs) + 0.052), 0.1, 0.012, r=0.002, step=0.05, tone=0.42)
     for s in (-1, 1):
-        block(b, (x + s * 0.05 - 0.005, y, min(zs) - 0.057), (x + s * 0.05 + 0.005, y + 0.026, max(zs) + 0.057), "plank", 0.002, tone=0.4)
-    for z in (min(zs) - 0.052, max(zs) + 0.052):
-        block(b, (x - 0.05, y, z - 0.005), (x + 0.05, y + 0.026, z + 0.005), "plank", 0.002, tone=0.4)
-    # balance scales
-    sx, sz = -4.24, 0.76
-    lathe(b, (sx, y, sz), [(0, 0), (0.07, 0), (0.072, 0.02), (0.03, 0.03), (0.012, 0.05), (0.009, 0.3), (0.017, 0.315), (0.006, 0.335), (0, 0.34)], 16,
-          "painted", uv=BRASS, tone=0.55)
-    bar(b, (sx, y + 0.315, sz - 0.17), (sx, y + 0.3, sz + 0.17), 0.012, 0.012, "iron", 0.002, tone=0.45)
-    for s, hy in ((-1, 0.315), (1, 0.3)):
-        top = V((sx, y + hy, sz + s * 0.17))
-        py = top.y - 0.19
-        for k in range(3):
-            a = TAU * k / 3 + 0.4
-            tube(b, [top, (sx + math.cos(a) * 0.063, py + 0.012, top.z + math.sin(a) * 0.063)], 0.0016, 4, "iron", tone=0.5, caps=(False, False))
-        lathe(b, (sx, py, top.z), [(0, 0), (0.04, 0.003), (0.068, 0.018), (0.064, 0.019), (0.038, 0.008), (0, 0.006)], 18, "painted", uv=BRASS, tone=0.7)
-    for i, (dz, r) in enumerate(((0.0, 0.024), (0.055, 0.019), (0.1, 0.014), (0.138, 0.011))):
-        lathe(b, (-4.10 + dz, y, 0.86), [(r, 0), (r, r * 1.4), (r * 0.4, r * 1.55), (r * 0.45, r * 2.0), (0, r * 2.05)], 12, "iron", tone=0.35)
+        F.cut(b, (x + s * 0.05, y + 0.014, min(zs) - 0.060), (x + s * 0.05, y + 0.014, max(zs) + 0.060), 0.009, 0.028, "fine_oak", 0.003, step=0.05, tone=0.5)
+    for z in (min(zs) - 0.056, max(zs) + 0.056):
+        F.cut(b, (x - 0.046, y + 0.013, z), (x + 0.046, y + 0.013, z), 0.008, 0.026, "fine_oak", 0.003, step=0.05, tone=0.5)
+    # scales, and their weights in a row
+    balance(b, -4.235, y, 0.735, 0.33, 0.145, sway=0.045)
+    weights(b, -4.120, y, 0.640, 5)
     # an ink pot with a quill
-    ix, iz = -4.26, -0.32
-    lathe(b, (ix, y, iz), [(0, 0.003), (0.028, 0), (0.031, 0.035), (0.018, 0.048), (0.015, 0.05), (0.01, 0.04)], 14, "pot", tone=0.25)
-    tube(b, [(ix, y + 0.04, iz), (ix - 0.03, y + 0.19, iz - 0.04)], 0.0022, 5, "wax", tone=0.7)
-    leaf(b, (ix - 0.013, y + 0.1, iz - 0.017), (-0.022, 0.11, -0.03), "pale", 0.2)
-    # sand glass
-    gx, gz = -4.24, 0.345
-    for yy in (0.0, 0.15):
-        lathe(b, (gx, y + yy, gz), [(0, 0), (0.045, 0), (0.047, 0.006), (0.045, 0.012), (0, 0.012)], 14, "plank", tone=0.4)
+    ix, iz = -4.235, -0.300
+    lathe(b, (ix, y, iz), rounder([(0, 0.003), (0.026, 0), (0.0305, 0.006), (0.031, 0.026), (0.024, 0.040), (0.0165, 0.044), (0.0175, 0.052), (0.0140, 0.053), (0.0125, 0.044), (0.0125, 0.034), (0, 0.033)], 3), 30, "fine_glazed", tone=0.3)
+    quill = [V((ix + 0.004, y + 0.036, iz + 0.003)), V((ix - 0.012, y + 0.105, iz - 0.017)), V((ix - 0.034, y + 0.170, iz - 0.050)), V((ix - 0.050, y + 0.215, iz - 0.095))]
+    tube(b, quill, [0.0022, 0.0021, 0.0016, 0.0006], 7, "wax", tone=0.75)
+    for k in range(34):
+        t = 0.34 + 0.64 * k / 34
+        i = min(2, int(t * 3))
+        p = quill[i].lerp(quill[i + 1], t * 3 - i)
+        d = (quill[i + 1] - quill[i]).normalized()
+        out = d.cross(V((1, 0.2, 0))).normalized()
+        w = 0.017 * math.sin(min(1.0, (t - 0.30) / 0.72) * math.pi) ** 0.6
+        for s in (-1, 1):
+            q = p + out * s * w * (1.0 if s > 0 else 0.6) + d * 0.014
+            facing(b, [p - d * 0.0022, p + d * 0.0022, q + d * 0.0018, q - d * 0.0018], "linen", V((1, 0.4, 0)), tone=0.85)
+    # sand glass: real glass between two turned plates
+    gx, gz = -4.235, 0.325
+    for yy, flip in ((0.0, 1), (0.158, -1)):
+        lathe(b, (gx, y + yy + (0.013 if flip < 0 else 0), gz), [(0, 0), (0.040, 0), (0.0435, 0.003 * flip), (0.0435, 0.008 * flip), (0.039, 0.012 * flip), (0.030, 0.013 * flip), (0, 0.013 * flip)], 30, "fine_oak", tone=0.5)
     for k in range(3):
         a = TAU * k / 3
-        tube(b, [(gx + math.cos(a) * 0.037, y + 0.012, gz + math.sin(a) * 0.037), (gx + math.cos(a) * 0.037, y + 0.15, gz + math.sin(a) * 0.037)], 0.005, 6, "plank")
-    lathe(b, (gx, y + 0.012, gz), [(0.026, 0), (0.028, 0.03), (0.006, 0.066), (0.006, 0.072), (0.028, 0.108), (0.026, 0.138)], 14, "painted",
-          uv=GLASS["green"], tone=0.45)
-    # alembic on its clay furnace, at the right
-    ax, az = -4.11, -0.68
-    lathe(b, (ax, y, az), [(0, 0), (0.115, 0), (0.12, 0.02), (0.105, 0.15), (0.115, 0.165), (0.09, 0.172), (0, 0.172)], 22, "pot", rough=0.03, tone=0.75)
-    for k in range(5):  # the stoke hole and vents, facing the room
-        a = math.radians(-50 + 25 * k)
-        yy = 0.045 if k == 2 else 0.11
-        r = 0.035 if k == 2 else 0.012
-        c = V((ax + math.cos(a) * 0.119, y + yy, az + math.sin(a) * 0.119))
-        side = V((-math.sin(a), 0, math.cos(a)))
-        if k in (0, 2, 4):
-            facing(b, [c + side * math.cos(TAU * i / 10) * r + UP * math.sin(TAU * i / 10) * r for i in range(10)], "coal", (math.cos(a), 0, math.sin(a)), tone=0.15, grime=0.3)
-    cu = BRASS
-    lathe(b, (ax, y + 0.17, az), rounder([(0.05, 0), (0.092, 0.025), (0.1, 0.07), (0.082, 0.115), (0.048, 0.14), (0.052, 0.152)]), 28, "leather", tone=0.62)
-    hoop(b, (ax, y + 0.318, az), 0.052, 0.006, "leather", 20, sect=5, tone=0.3)
-    lathe(b, (ax, y + 0.322, az), rounder([(0.05, 0), (0.066, 0.02), (0.07, 0.055), (0.054, 0.09), (0.02, 0.112), (0.012, 0.125), (0, 0.128)]), 28, "pot", tone=0.7)
-    spout = [V((ax, y + 0.372, az + 0.062)), V((ax + 0.012, y + 0.36, az + 0.13)), V((ax + 0.025, y + 0.29, az + 0.215)), V((ax + 0.035, y + 0.2, az + 0.27))]
-    tube(b, spout, [0.02, 0.015, 0.01, 0.008], 10, "leather", tone=0.55)
-    rx, rz = ax + 0.037, az + 0.285
-    hoop(b, (rx, y + 0.012, rz), 0.04, 0.012, "straw", 16, sect=6, tone=0.3)
-    lathe(b, (rx, y + 0.012, rz), rounder([(0, 0.004), (0.035, 0.006), (0.056, 0.032), (0.058, 0.058), (0.043, 0.09), (0.016, 0.108), (0.013, 0.165), (0.019, 0.172)]),
-          24, "painted", uv=GLASS["green"], tone=0.42)
-    T.knife(b, -3.79, y, 0.84, 100)
+        lathe(b, (gx + math.cos(a) * 0.036, y + 0.012, gz + math.sin(a) * 0.036), rounder([(0.0036, 0), (0.0048, 0.010), (0.0030, 0.022), (0.0042, 0.050), (0.0060, 0.0735), (0.0042, 0.097), (0.0030, 0.125), (0.0048, 0.137), (0.0036, 0.147)], 2), 12, "fine_oak", tone=0.55)
+    glass(b, (gx, y + 0.013, gz), rounder([(0.020, 0), (0.0265, 0.010), (0.0275, 0.030), (0.0190, 0.056), (0.0042, 0.0710), (0.0042, 0.0745), (0.0190, 0.089), (0.0275, 0.115), (0.0265, 0.135), (0.020, 0.145)], 3), "clear", 28)
+    lathe(b, (gx, y + 0.0135, gz), rounder([(0.0245, 0.002), (0.0245, 0.016), (0.012, 0.030), (0, 0.040)], 3), 22, "straw", tone=0.72)
+    lathe(b, (gx, y + 0.0135, gz), [(0.0030, 0.074), (0.0120, 0.084), (0.0128, 0.086), (0, 0.083)], 18, "straw", tone=0.72)
+    still(b, -4.11, y, -0.68)
+    # what she is reading and has written, between the rest and the herbs
+    leaf_of_paper(b, -3.835, y, -0.02, 0.115, 0.160, 74)
+    leaf_of_paper(b, -4.190, y, 0.865, 0.105, 0.150, 20, 0.02)
+    scroll(b, (-4.285, y + 0.014, -0.905), (-4.115, y + 0.014, -0.925))
+    scroll(b, (-4.270, y + 0.040, -0.915), (-4.120, y + 0.039, -0.905), 0.0115)
+    F.loose(b, "board", -3.905, y, 0.845, -4)
+    F.loose(b, "knife", -3.90, y + 0.030, 0.850, -80)
 
 
 # ---------------------------------------------------------------- the rest of the tower
@@ -1322,27 +1566,16 @@ def folded(b, x, y, z, w, d, n, turn=0.0):
 def counter(b):
     x0, x1, z0, z1 = COUNTER
     y = CTOP
-    for k, (a, c) in enumerate(((x0, x0 + 0.2), (x0 + 0.2, x0 + 0.39), (x0 + 0.39, x1))):
-        bar(b, ((a + c) / 2, y - 0.038, z0 - 0.03), ((a + c) / 2, y - 0.038, z1 + 0.03), c - a - 0.003, 0.076, "plank", 0.012, segs=30, adze=0.0016,
-            tone=b.tone(0.1, 0.46), grime=T.stains)
-    front = x0 + 0.07
-    z = z0 + 0.04
-    while z < z1 - 0.05:
-        w = min(b.rng.uniform(0.16, 0.24), z1 - 0.04 - z)
-        bar(b, (front, FY, z + w / 2), (front, y - 0.07, z + w / 2), w - 0.006, 0.03, "boards", 0.007, up=(1, 0, 0), segs=5, tone=b.tone(0.16, 0.45),
-            grime=0.9)
-        z += w
-    for z in (z0 + 0.04, -0.43, 0.43, z1 - 0.04):
-        bar(b, (front - 0.025, FY, z), (front - 0.025, y - 0.07, z), 0.09, 0.05, "beam", 0.012, up=(1, 0, 0), segs=5, adze=0.004)
-    for yy in (FY + 0.07, y - 0.12):
-        bar(b, (front - 0.032, yy, z0 + 0.02), (front - 0.032, yy, z1 - 0.02), 0.035, 0.09, "beam", 0.009, up=(0, 1, 0), segs=16, adze=0.003)
-        for z in (z0 + 0.04, -0.43, 0.43, z1 - 0.04):
-            T.peg(b, (front - 0.052, yy, z), (-1, 0, 0), 0.012)
-    for z in (z0 + 0.025, z1 - 0.025):
-        for k in range(3):
-            a, c = front + 0.02 + k * 0.15, min(front + 0.02 + (k + 1) * 0.15, x1 - 0.04)
-            bar(b, ((a + c) / 2, FY, z), ((a + c) / 2, y - 0.07, z), c - a - 0.006, 0.03, "boards", 0.007, up=(0, 0, 1), segs=3, tone=b.tone(0.15, 0.45))
-        bar(b, (x1 - 0.05, FY, z), (x1 - 0.05, y - 0.07, z), 0.07, 0.07, "beam", 0.012, up=(0, 0, 1))
+    under = y - 0.080
+    for i, (a, c, r) in enumerate(((x0 - 0.05, x0 + 0.17, 0.027), (x0 + 0.17, x0 + 0.37, 0.010), (x0 + 0.37, x1 + 0.01, 0.010))):
+        F.cut(b, ((a + c) / 2, y - 0.040, z0 + 0.075), ((a + c) / 2, y - 0.040, z1 - 0.045), c - a - 0.003, 0.080, r=r, step=0.045, k=5 if i == 0 else 3, strip=(5, 1, 8)[i], tone=(0.56, 0.50, 0.53)[i], grime=T.stains)
+    for z in (z0 + 0.020, z1 + 0.010):
+        F.cut(b, (x0 - 0.056, y - 0.040, z), (x1 + 0.016, y - 0.040, z), 0.108, 0.082, r=0.022, step=0.04, k=4, strip=3, tone=0.46, grime=T.stains)
+    T.panelled(b, (x0 + 0.05, 0, z0 + 0.03), (0, 0, 1), z1 - z0 - 0.06, FY, under, 4, carved=False)
+    T.panelled(b, (x1 - 0.02, 0, z0 + 0.03), (-1, 0, 0), x1 - x0 - 0.07, FY, under, 1, carved=False)
+    T.panelled(b, (x0 + 0.05, 0, z1 - 0.03), (1, 0, 0), x1 - x0 - 0.07, FY, under, 1, carved=False)
+    for z in (z0 + 0.05, z1 - 0.05):
+        bar(b, (x1 - 0.05, FY, z), (x1 - 0.05, under, z), 0.07, 0.07, "beam", 0.012, up=(0, 0, 1))
     # her side: a shelf under the top with cloths and paper-wrapped goods
     bar(b, (x1 - 0.21, FY + 0.45, z0 + 0.04), (x1 - 0.21, FY + 0.45, z1 - 0.04), 0.38, 0.03, "plank", 0.007, segs=14, tone=0.42)
     folded(b, x1 - 0.2, FY + 0.465, -0.9, 0.26, 0.3, 4)
@@ -1372,27 +1605,15 @@ def counter_things(b):
     y = CTOP
     # the keeper's small mortar, before them
     mortar(b, MORTAR[0], y, MORTAR[2], 0.075, pestle=False)  # she has the pestle
-    # brass coloured scales, at the north end
-    sx, sz = 2.66, -0.74
-    lathe(b, (sx, y, sz), [(0, 0), (0.085, 0), (0.088, 0.022), (0.04, 0.033), (0.014, 0.055), (0.01, 0.34), (0.02, 0.355), (0.008, 0.38), (0, 0.385)], 18,
-          "painted", uv=BRASS, tone=0.65)
-    bar(b, (sx, y + 0.355, sz - 0.2), (sx, y + 0.355, sz + 0.2), 0.012, 0.016, "painted", 0.003, tone=0.6)
-    b.faces[-10:] = [(f[0], T.uv_in(BRASS, [(u % 1, v % 1) for u, v in f[1]]), *f[2:]) for f in b.faces[-10:]]
-    for s in (-1, 1):
-        top = V((sx, y + 0.355, sz + s * 0.195))
-        py = y + 0.11
-        for k in range(3):
-            a = TAU * k / 3 + 0.4
-            tube(b, [top, (sx + math.cos(a) * 0.077, py + 0.016, top.z + math.sin(a) * 0.077)], 0.0018, 4, "iron", tone=0.55, caps=(False, False))
-        lathe(b, (sx, py, top.z), [(0, 0), (0.05, 0.004), (0.084, 0.022), (0.079, 0.023), (0.048, 0.01), (0, 0.008)], 20, "painted", uv=BRASS, tone=0.75)
-    heap(b, sx, y + 0.128, sz - 0.195, 0.045, "yellow", 30, 0.018, 0.015)
-    for i, (dx, r) in enumerate(((0.0, 0.022), (0.05, 0.017), (0.088, 0.012))):
-        lathe(b, (2.48 + dx, y, -0.5), [(r, 0), (r, r * 1.3), (r * 0.4, r * 1.45), (r * 0.45, r * 1.9), (0, r * 1.95)], 12, "iron", tone=0.4)
+    # scales, at the north end
+    balance(b, 2.66, y, -0.74, 0.385, 0.18)
+    heap(b, 2.67, y + 0.158, -0.74 - 0.175, 0.040, "yellow", 30, 0.018, 0.013)
+    weights(b, 2.50, y, -0.56, 4)
     # a tray of little salve pots
     tx, tz = 2.56, 0.72
-    block(b, (tx - 0.14, y, tz - 0.2), (tx + 0.14, y + 0.014, tz + 0.2), "plank", 0.004, tone=0.55)
+    F.cut(b, (tx, y + 0.007, tz - 0.2), (tx, y + 0.007, tz + 0.2), 0.28, 0.014, r=0.003, step=0.06, tone=0.55)
     for p, q in (((-0.14, -0.2), (0.14, -0.2)), ((-0.14, 0.2), (0.14, 0.2)), ((-0.14, -0.2), (-0.14, 0.2)), ((0.14, -0.2), (0.14, 0.2))):
-        bar(b, (tx + p[0], y + 0.025, tz + p[1]), (tx + q[0], y + 0.025, tz + q[1]), 0.016, 0.03, "plank", 0.004)
+        F.cut(b, (tx + p[0], y + 0.022, tz + p[1]), (tx + q[0], y + 0.022, tz + q[1]), 0.014, 0.034, "fine_oak", 0.004, step=0.05, tone=0.6)
     for i in range(3):
         for j in range(4):
             if (i, j) != (2, 1):
@@ -1663,46 +1884,26 @@ def build(b):
 # ---------------------------------------------------------------- out
 
 
-def export(noao):
-    clear_scene()
-    b = Builder(0, seed=sum(map(ord, "herb_shop")))
-    b.foot = False
-    build(b)
-    faces = T.shade(b.faces, noao)
-    # old brass: blotched with tarnish, darkest where the shade already is
+def looks(faces):
+    """What the materials alone do not say: tarnish on what is painted brass, light through dry leaves, and glass."""
     u0, u1 = (BRASS[0] - 1) / 2048, (BRASS[2] + 1) / 2048
     v0, v1 = 1 - (BRASS[3] + 1) / 2048, 1 - (BRASS[1] - 1) / 2048
 
-    def patina(f):
+    def one(f):
+        if f[4] == "food":
+            # dried leaves are thin and let the light through: the shade must not turn them black
+            return (f[0], f[1], f[2], [(max(c[0], 0.78), *c[1:]) for c in f[3]], *f[4:])
+        if f[4].startswith("glass_"):
+            what = f[4][6:]
+            c = (*BREWS[what[3:]], 0.93) if what.startswith("in_") else (*TINTS[what][0], TINTS[what][1])
+            return (f[0], f[1], f[2], [c] * len(f[0]), "glass", *f[5:])
         if f[4] != "painted" or not all(u0 <= u <= u1 and v0 <= v <= v1 for u, v in f[1]):
             return f
         cols = [(max(0.38, c[0] ** 2 * (1.0 - 0.45 * max(0.0, noise.noise(p * 38.0)))), c[1], 0.66 + 0.22 * noise.noise(p * 17.0), c[3])
                 for p, c in zip(f[0], f[3])]
         return (f[0], f[1], f[2], cols, *f[4:])
 
-    faces = [patina(f) for f in faces]
-    # dried leaves are thin and let the light through: the shade must not turn them black
-    faces = [(f[0], f[1], f[2], [(max(c[0], 0.78), *c[1:]) for c in f[3]], *f[4:]) if f[4] == "food" else f for f in faces]
-    ob = make_object("herb_shop_LOD0", faces, 0.0)
-    verts, polys = [], []
-    for q in b.col:
-        polys.append(list(range(len(verts), len(verts) + len(q))))
-        verts.extend((p.x, -p.z, p.y) for p in q)
-    me = bpy.data.meshes.new("herb_shop_COL")
-    me.from_pydata(verts, [], polys)
-    c = bpy.data.objects.new("herb_shop_COL", me)
-    bpy.context.scene.collection.objects.link(c)
-    # written beside and moved over, so that the kit is never half there
-    tmp = Path(tempfile.mkdtemp()) / "herb_shop.glb"
-    bpy.ops.export_scene.gltf(
-        filepath=str(tmp), export_format="GLB", export_image_format="NONE", export_normals=True, export_texcoords=True,
-        export_tangents=False, export_apply=True, export_yup=True, export_vertex_color="ACTIVE", export_materials="EXPORT")
-    shutil.copy(tmp, "kits/.herb_shop.tmp")
-    os.replace("kits/.herb_shop.tmp", "kits/herb_shop.glb")
-    mats = {}
-    for f in faces:
-        mats[f[4]] = mats.get(f[4], 0) + len(f[0]) - 2
-    print(f"herb_shop: LOD0 {triangles(ob)}  COL {triangles(c)}  {dict(sorted(mats.items(), key=lambda kv: -kv[1]))}", flush=True)
+    return [one(f) for f in faces]
 
 
 def write_places():
@@ -1722,14 +1923,14 @@ def write_places():
         brew=BREW,
         glows=[[BREW["fire"][0], BREW["fire"][1] + 0.055, BREW["fire"][2]]],
         counter_top_y=round(CTOP, 3),
-        windows=T.EXTRA.get("windows", []),
+        windows=T.EXTRA.get("windows", []), loose=F.LOOSE,
     )
     PLACES.write_text(json.dumps(data, indent=1))
 
 
 def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    export("--noao" in sys.argv)
+    T.export("herb_shop", build, "--noao" in sys.argv, by=looks)
     write_places()
 
 

@@ -8,7 +8,7 @@ const SORTS := ["Arms", "Food", "Craft", "Papers"]
 # hand: `grip` is how (player/hands/grips.gd), `solid` what it knocks against, boxes by size and balls by radius, each with
 # where it is, and `shine` how much light it throws back. `eat` is in how many bites, what each does for your wounds and how wide it is, and
 # `inside` its colour where it is bitten. `drink` and `rub` are what all of it does, and `leaves` what is left in the hand.
-# `arm` is a sword, which combat/ looks after once it is in a hand.
+# `ware` is of the better sort, with a shader of its own. `arm` is a sword, which combat/ looks after once it is in a hand.
 const KINDS := {
     &"bow": {"name": "Hunting bow", "what": "Ash, with a linen string", "words": "Light to draw and quick to aim. It shakes at first, and settles as you get better.",
         "sort": "Arms", "worth": 30, "note": ["Draw weight", "45 lb"]},
@@ -61,6 +61,37 @@ const KINDS := {
         "grip": "bunch", "solid": [[Vector3(.03, .16, .03), Vector3.ZERO], [Vector3(.17, .10, .05), Vector3(0, .19, 0)]], "shine": .06},
     &"nettles": {"name": "Nettles", "what": "The young tops", "words": "They sting if you brush against them. Grip them firmly.", "sort": "Craft", "worth": 1,
         "grip": "bunch", "solid": [[Vector3(.03, .16, .03), Vector3.ZERO], [Vector3(.18, .20, .08), Vector3(0, .20, 0)]], "shine": .10},
+    # What stands about in houses: measured models with a paint of their own (tools/scans.py, tools/fine.py).
+    &"jug": {"name": "Jugs", "one": "Jug", "what": "Brown glaze over red clay", "words": "Holds enough ale for three. It's empty.", "sort": "Craft", "worth": 4, "ware": true,
+        "grip": "bunch", "solid": [[Vector3(.137, .177, .137), Vector3(.0578, -.0897, 0)], [Vector3(.101, .085, .071), Vector3(.0434, .0497, 0)]], "shine": .2},
+    &"bottle": {"name": "Stoneware bottles", "one": "Stoneware bottle", "what": "Green glaze and a narrow neck", "words": "For oil or strong spirits. It's empty.", "sort": "Craft", "worth": 4, "ware": true,
+        "grip": "bunch", "solid": [[Vector3(.12, .15, .12), Vector3(0, -.1227, 0)], [Vector3(.064, .092, .071), Vector3(0, .0059, .0025)]], "shine": .2},
+    &"beaker": {"name": "Clay beakers", "one": "Clay beaker", "what": "Plain red clay", "words": "Cheap to make and easy to break. Every house has a few.", "sort": "Craft", "worth": 1, "ware": true,
+        "grip": "ball", "solid": [[Vector3(.081, .085, .08), Vector3(0, .0045, 0)]], "shine": .2},
+    &"tankard": {"name": "Pewter tankards", "one": "Pewter tankard", "what": "Pewter, dented and worn", "words": "Heavier than it looks. Pewter is worth something, even bent.", "sort": "Craft", "worth": 9, "ware": true,
+        "grip": "bunch", "solid": [[Vector3(.129, .133, .096), Vector3(.0557, -.0255, 0)]], "shine": .2},
+    &"goblet": {"name": "Goblets", "one": "Goblet", "what": "Pewter with a worked band", "words": "Made for wine and for guests with money.", "sort": "Craft", "worth": 14, "ware": true,
+        "grip": "bunch", "solid": [[Vector3(.083, .081, .083), Vector3(0, -.0188, 0)], [Vector3(.085, .08, .085), Vector3(0, .0657, 0)]], "shine": .2},
+    &"bowl": {"name": "Wooden bowls", "one": "Wooden bowl", "what": "Cut from a knot of maple", "words": "Light, and it doesn't burn your hands.", "sort": "Craft", "worth": 2, "ware": true,
+        "grip": "loaf", "solid": [[Vector3(.135, .128, .076), Vector3(.0551, 0, .0047)]], "shine": .2},
+    &"plate": {"name": "Wooden plates", "one": "Wooden plate", "what": "Carved round the rim", "words": "Somebody spent a few winter evenings on this.", "sort": "Craft", "worth": 3, "ware": true,
+        "grip": "loaf", "solid": [[Vector3(.221, .22, .031), Vector3(.0816, 0, .002)]], "shine": .2},
+    &"spoon": {"name": "Wooden spoons", "one": "Wooden spoon", "what": "Beech, dark from the pot", "words": "For stirring and for eating.", "sort": "Craft", "worth": 1, "ware": true,
+        "grip": "bunch", "solid": [[Vector3(.017, .157, .039), Vector3(0, .0391, .0063)], [Vector3(.021, .073, .072), Vector3(0, .1559, .0071)]], "shine": .2},
+    &"board": {"name": "Bread boards", "one": "Bread board", "what": "Oak, cut all over", "words": "Years of knives have gone over it.", "sort": "Craft", "worth": 2, "ware": true,
+        "grip": "loaf", "solid": [[Vector3(.327, .179, .029), Vector3(.1242, 0, 0)]], "shine": .2},
+    &"onion": {"name": "Onions", "one": "Onion", "what": "Dry, with the skin on", "words": "They keep all winter. You can eat one raw if you have to.", "sort": "Food", "eat": [3, .02, .024], "inside": Color(.80, .76, .62), "note": ["When eaten", "helps a little"], "worth": 1, "ware": true,
+        "grip": "ball", "solid": [[Vector3(.068, .083, .065), Vector3(0, .0082, 0)]], "shine": .2},
+    &"pear": {"name": "Pears", "one": "Pear", "what": "Hard and green", "words": "Not quite ripe, but sweet enough.", "sort": "Food", "eat": [3, .03, .021], "inside": Color(.82, .78, .60), "note": ["When eaten", "helps a little"], "worth": 1, "ware": true,
+        "grip": "ball", "solid": [[Vector3(.105, .054, .055), Vector3(0, 0, -.0011)]], "shine": .2},
+    &"roll": {"name": "Bread rolls", "one": "Bread roll", "what": "Baked this morning", "words": "White flour, so it costs more than rye.", "sort": "Food", "eat": [4, .03, .029], "inside": Color(.72, .62, .44), "note": ["When eaten", "helps a little"], "worth": 2, "ware": true,
+        "grip": "loaf", "solid": [[Vector3(.103, .109, .057), Vector3(0, 0, 0)]], "shine": .2},
+    &"candlestick": {"name": "Candlesticks", "one": "Candlestick", "what": "Turned oak", "words": "There's a stub of tallow candle left in it.", "sort": "Craft", "worth": 3, "ware": true,
+        "grip": "bunch", "solid": [[Vector3(.092, .04, .094), Vector3(0, -.0682, 0)], [Vector3(.037, .165, .037), Vector3(0, .0384, 0)]], "shine": .2},
+    &"crock": {"name": "Glazed crocks", "one": "Glazed crock", "what": "Yellow glaze over red clay", "words": "For lard, salt or pickled cabbage.", "sort": "Craft", "worth": 4, "ware": true,
+        "grip": "loaf", "solid": [[Vector3(.131, .2, .131), Vector3(0, -.04, -.0565)]], "shine": .2},
+    &"pan": {"name": "Copper pans", "one": "Copper pan", "what": "Beaten copper with a long handle", "words": "Worth a bit for the metal alone.", "sort": "Craft", "worth": 12, "ware": true,
+        "grip": "bunch", "solid": [[Vector3(.02, .28, .021), Vector3(0, .0572, 0)], [Vector3(.057, .211, .208), Vector3(.0143, .3049, 0)]], "shine": .2},
 }
 # What is in the bag to begin with.
 const START := {&"torch": 2, &"apples": 3, &"loaf": 1, &"flask": 1, &"herbs": 1}

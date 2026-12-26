@@ -17,6 +17,7 @@ from mathutils import Matrix, Vector, noise
 from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, "tools")
+import fine as F  # noqa: E402
 import timber  # noqa: E402
 from timber import UP, Builder, V, clear_scene, make_object, triangles  # noqa: E402
 
@@ -41,6 +42,7 @@ STAIR_Z0, STAIR_Z1 = -4.55, -3.45                  # the well
 WELL_X1 = -2.12                                    # the floor closes again here
 FIRE = (-7.55, 0.42, -0.35)
 FLAMES = []
+REAL = True  # mugs, jugs, bottles and crocks can be picked up. In the herb shop they are part of the room
 EXTRA = {}
 
 # ---------------------------------------------------------------- shapes
@@ -1162,112 +1164,100 @@ def kitchen(b):
 BAR_TOP = FY + 1.05
 
 
+def panelled(b, o, across, wide, y0, y1, n, frieze=0.115, carved=True):
+    """Oak panels carved like folded cloth, in a frame, with a band of half circles over them. `o` is where the front of the
+    frame begins on the floor's plan, `across` the way it runs with the drinker's right hand."""
+    across = V(across).normalized()
+    out = across.cross(UP)
+    o = V(o)
+    P = lambda u, y, d=0.0: V((o.x, 0, o.z)) + across * u + UP * y + out * d
+    w, g = 0.085, 0.022
+    step = (wide - w) / n
+    for i in range(n + 1):
+        u = w / 2 + step * i
+        F.cut(b, P(u, y0, -0.03), P(u, y1, -0.03), w, 0.06, "fine_oak", 0.007, up=out, step=0.12)
+    top = y1 - frieze - 0.03
+    for i in range(n):
+        u0, u1 = w + step * i - 0.004, step * (i + 1) + 0.004
+        F.cut(b, P(u0, y0 + 0.055, -0.034), P(u1, y0 + 0.055, -0.034), 0.11, 0.052, "fine_oak", 0.007, up=out, step=0.12)
+        F.cut(b, P(u0, top - 0.035, -0.034), P(u1, top - 0.035, -0.034), 0.07, 0.052, "fine_oak", 0.007, up=out, step=0.12)
+        lo, hi = y0 + 0.10, top - 0.06
+        a, h = u1 - u0 + 0.008, hi - lo
+        F.relief(b, P(u0 - 0.004, lo, -0.047), across, UP, a, h, F.linen(7 if a > 0.6 else 5) if carved else F.fielded(a, h), max(48, round((u1 - u0) / 0.0085)) if carved else 44, 34, "fine_oak" if carved else "fine_front", b.tone(0.1, 0.55), deep=0.026)
+    if carved:
+        F.relief(b, P(0, top, -0.016), across, UP, wide, y1 - top, F.lunettes(max(1, round(wide / 0.145))), round(wide / 0.0095), 13, "fine_oak", 0.52, grain="across", deep=0.014)
+    else:
+        F.cut(b, P(0, (top + y1) / 2, -0.026), P(wide, (top + y1) / 2, -0.026), 0.052, y1 - top, "fine_oak", 0.008, step=0.12, tone=0.5)
+    # A step to keep feet off the panels.
+    F.cut(b, P(-0.02, y0 + 0.028, -0.012), P(wide + 0.02, y0 + 0.028, -0.012), 0.066, 0.056, "fine_oak", 0.016, step=0.12, tone=0.32, grime=0.7)
+
+
 def counter(b):
     x0, x1, z0, z1 = 1.78, 2.34, -0.98, 2.62
-    # framing posts, rails and panels on the drinkers' side
-    zs = [z0 + 0.05, z0 + 0.98, z0 + 1.9, z0 + 2.82, z1 - 0.05]
-    for z in zs:
-        bar(b, (x0 + 0.02, FY, z), (x0 + 0.02, BAR_TOP - 0.07, z), 0.11, 0.09, "beam", 0.016, up=(1, 0, 0), segs=5, adze=0.004)
-    for y, h in ((FY + 0.09, 0.14), (BAR_TOP - 0.14, 0.13)):
-        bar(b, (x0 + 0.04, y, z0), (x0 + 0.04, y, z1), 0.06, h, "beam", 0.012, segs=16, adze=0.004)
-    z = z0
-    while z < z1 - 0.02:
-        wd = min(b.rng.uniform(0.17, 0.26), z1 - z)
-        bar(b, (x0 + 0.075, FY, z + wd / 2), (x0 + 0.075, BAR_TOP - 0.08, z + wd / 2), 0.03, wd - 0.005, "boards", 0.006, up=(0, 0, 1),
-            segs=4, tone=b.tone(0.16, 0.45), grime=0.9)
-        z += wd
-    # the north end, and a shelf under the top on the innkeeper's side
-    x = x0 + 0.08
-    while x < x1 - 0.06:
-        wd = min(0.2, x1 - 0.04 - x)
-        bar(b, (x + wd / 2, FY, z0 + 0.02), (x + wd / 2, BAR_TOP - 0.08, z0 + 0.02), wd - 0.005, 0.03, "boards", 0.006, up=(0, 0, 1), segs=3,
-            tone=b.tone(0.15, 0.45))
-        x += wd
+    under = BAR_TOP - 0.088
+    panelled(b, (x0, 0, z0 + 0.10), (0, 0, 1), z1 - z0 - 0.10, FY, under, 5)
+    panelled(b, (x1 + 0.01, 0, z0), (-1, 0, 0), x1 - x0 - 0.09, FY, under, 1)
+    panelled(b, (x0 + 0.10, 0, z1), (1, 0, 0), X1 - x0 - 0.10, FY, under, 4)
+    for z, s in ((z0 + 0.05, -1), (z1 - 0.05, 1)):
+        # Turned posts at the corners.
+        c = V((x0 + 0.045, FY, z))
+        F.cut(b, c, c + UP * 0.16, 0.125, 0.125, "fine_oak", 0.012, up=(1, 0, 0), step=0.1, tone=0.42)
+        F.cut(b, c + UP * (under - FY - 0.17), c + UP * (under - FY), 0.125, 0.125, "fine_oak", 0.012, up=(1, 0, 0), step=0.1, tone=0.42)
+        lathe(b, c + UP * 0.16, [(0.058, 0), (0.060, 0.012), (0.046, 0.022), (0.040, 0.034), (0.056, 0.052), (0.060, 0.075), (0.050, 0.10), (0.038, 0.13), (0.036, 0.16), (0.042, 0.25), (0.050, 0.36),
+                                 (0.056, 0.45), (0.053, 0.50), (0.040, 0.545), (0.037, 0.555), (0.050, 0.57), (0.052, 0.585), (0.040, 0.60), (0.058, under - FY - 0.34), (0.058, under - FY - 0.33)], 26, "fine_oak", tone=0.5)
+    # Behind it: two shelves and what carries them.
     for y in (FY + 0.35, FY + 0.7):
-        bar(b, (x1 - 0.14, y, z0 + 0.05), (x1 - 0.14, y, z1 - 0.1), 0.28, 0.035, "plank", 0.008, segs=10, tone=0.4, grime=0.75)
-    for z in zs[1:-1]:
-        bar(b, (x1 - 0.03, FY, z), (x1 - 0.03, BAR_TOP - 0.07, z), 0.07, 0.07, "beam", 0.012, up=(1, 0, 0), segs=3)
-    # the top: two thick planks, the drinkers' edge rounded by elbows
-    for xa, xc, c in ((x0 - 0.11, x0 + 0.27, 0.025), (x0 + 0.275, x1 + 0.08, 0.01)):
-        bar(b, ((xa + xc) / 2, BAR_TOP - 0.037, z0 - 0.06), ((xa + xc) / 2, BAR_TOP - 0.037, z1 + 0.04), xc - xa, 0.074, "plank", c,
-            segs=44, adze=0.003, tone=0.4, grime=stains)
-    for z in (z0 + 0.02, z0 + 2.0, z1 - 0.02):
-        bar(b, (x0 - 0.02, BAR_TOP - 0.3, z), (x0 - 0.09, BAR_TOP - 0.08, z), 0.05, 0.06, "beam", 0.01, up=(1, 0, 0))
-    # a foot rail
-    tube(b, [(x0 - 0.06, FY + 0.16, z0 + 0.1), (x0 - 0.06, FY + 0.16, z1 - 0.1)], 0.028, 10, "beam", tone=0.65)
-    for z in zs:
-        bar(b, (x0 - 0.01, FY + 0.16, z), (x0 - 0.09, FY + 0.16, z), 0.05, 0.05, "beam", 0.01)
-    # the return to the east wall
-    zr = z1 - 0.02
-    x = x1
-    while x < X1 - 0.02:
-        wd = min(b.rng.uniform(0.17, 0.25), X1 - x)
-        bar(b, (x + wd / 2, FY, zr), (x + wd / 2, BAR_TOP - 0.08, zr), wd - 0.005, 0.03, "boards", 0.006, up=(0, 0, 1), segs=4,
-            tone=b.tone(0.16, 0.45), grime=0.9)
-        x += wd
-    for y, h in ((FY + 0.09, 0.13), (BAR_TOP - 0.14, 0.12)):
-        bar(b, (x0, y, zr + 0.03), (X1, y, zr + 0.03), h, 0.04, "beam", 0.01, up=(0, 0, 1), segs=10, adze=0.003)
-    bar(b, (x1 + 0.0, BAR_TOP - 0.04, z1 - 0.16), (X1, BAR_TOP - 0.04, z1 - 0.16), 0.42, 0.068, "plank", 0.016, segs=20, adze=0.003,
-        tone=0.4, grime=stains)
-    col(b, x0 - 0.1, x1 + 0.06, FY, BAR_TOP, z0 - 0.05, z1 + 0.05)
+        F.cut(b, (x1 - 0.14, y, z0 + 0.05), (x1 - 0.14, y, z1 - 0.1), 0.28, 0.035, tone=0.36, grime=0.72)
+    for z in (z0 + 0.98, z0 + 1.9, z0 + 2.82):
+        F.cut(b, (x1 - 0.03, FY, z), (x1 - 0.03, under, z), 0.07, 0.07, "fine_oak", 0.01, up=(1, 0, 0), step=0.2)
+    x = x0 + 0.105
+    z = z0 + 0.02
+    while z < z1 - 0.04:
+        wd = min(b.rng.uniform(0.17, 0.26), z1 - 0.02 - z)
+        bar(b, (x, FY, z + wd / 2), (x, under, z + wd / 2), 0.02, wd - 0.004, "boards", 0.004, up=(0, 0, 1), tone=b.tone(0.16, 0.4), grime=0.8)
+        z += wd
+    # The top: three thick boards rubbed smooth by elbows, and one across their ends to keep them flat.
+    y = BAR_TOP - 0.044
+    a, c = x0 - 0.15, x1 + 0.08
+    for i, (u0, u1, r) in enumerate(((a, a + 0.275, 0.030), (a + 0.275, a + 0.525, 0.011), (a + 0.525, c, 0.011))):
+        F.cut(b, ((u0 + u1) / 2, y, z0 + 0.075), ((u0 + u1) / 2, y, z1 + 0.05), u1 - u0 - 0.003, 0.088, r=r, step=0.05, k=5 if i == 0 else 3, strip=(4, 0, 7)[i], tone=(0.50, 0.42, 0.46)[i], grime=stains)
+    F.cut(b, (a - 0.004, y, z0 + 0.005), (c + 0.006, y, z0 + 0.005), 0.135, 0.090, r=0.026, step=0.04, k=5, strip=2, tone=0.40, grime=stains)
+    for u in (a + 0.10, a + 0.40, a + 0.66):
+        lathe(b, (u, BAR_TOP, z0 + 0.005), [(0.0125, -0.003), (0.010, 0.0015), (0, 0.002)], 10, "fine_oak", tone=0.2)
+    # Two keys let into the seams, of darker wood.
+    for u, z in ((a + 0.275, 0.62), (a + 0.525, 1.72), (a + 0.275, 2.12)):
+        for s in (-1, 1):
+            q = [(u, z - 0.020), (u + s * 0.052, z - 0.036), (u + s * 0.052, z + 0.036), (u, z + 0.020)]
+            F.face(b, [V((p, BAR_TOP + 0.0012, w)) for p, w in q], "fine_oak", UP, uv=[(p / 1.3, w / 1.3) for p, w in q], tone=0.16)
+    # The return to the wall.
+    for i, (u0, u1) in enumerate(((z1 - 0.38, z1 - 0.165), (z1 - 0.165, z1 + 0.05))):
+        F.cut(b, (c + 0.002, y, (u0 + u1) / 2), (X1, y, (u0 + u1) / 2), u1 - u0 - 0.003, 0.088, r=0.026 if i else 0.011, step=0.05, k=4, strip=(6, 1)[i], tone=0.45, grime=stains)
+    # Brackets under the overhang, and a rail for the feet on iron arms.
+    for z in (z0 + 0.142, z0 + 0.82, z0 + 1.5, z0 + 2.18, z0 + 2.86, z1 - 0.10):
+        for k in range(6):
+            t0, t1 = k / 6, (k + 1) / 6
+            p = lambda t: V((x0 - 0.012 - 0.105 * math.sin(t * 1.45) ** 1.6, under - 0.20 * (1 - t), z))
+            bar(b, p(t0), p(t1), 0.034, 0.030 + 0.03 * (1 - abs(0.4 - t0)), "fine_oak", 0.008, up=(1, 0, 0), ends=(k == 0, k == 5), tone=0.40)
+        tube(b, [(x0 - 0.02, FY + 0.21, z), (x0 - 0.10, FY + 0.20, z), (x0 - 0.13, FY + 0.165, z)], [0.010, 0.010, 0.012], 8, "iron", tone=0.4)
+    tube(b, [(x0 - 0.13, FY + 0.19 + 0.003 * math.sin(i * 1.7), z0 + 0.02 + (z1 - z0 - 0.02) * i / 24) for i in range(25)], [0.027 + 0.0025 * math.sin(i * 2.6) for i in range(25)], 14, "fine_oak", tone=0.62)
+    col(b, x0 - 0.12, x1 + 0.06, FY, BAR_TOP, z0 - 0.05, z1 + 0.05)
     col(b, x1, X1, FY, BAR_TOP, z1 - 0.38, z1 + 0.05)
 
 
-def cask(b, c, r, ln, axis=(-1, 0, 0), tap=True, tone=None):
-    """A barrel on its side, its head towards `axis`: staves, hoops, a sunk head and a tap."""
-    c, axis = V(c), V(axis).normalized()
-    tone = b.tone(0.14, 0.45) if tone is None else tone
-    base = c - axis * ln / 2
-    rad = lambda f: r * (0.83 + 0.17 * math.sin(math.pi * (0.04 + 0.92 * f)))
-    fs = [0, 0.07, 0.2, 0.35, 0.5, 0.65, 0.8, 0.93, 1.0]
-    staves = 20
-    e1 = V((0, 1, 0)) if abs(axis.y) < 0.9 else V((1, 0, 0))
-    e1 = (e1 - axis * axis.dot(e1)).normalized()
-    e2 = axis.cross(e1)
-    P = lambda f, a, rr: base + axis * f * ln + (e1 * math.cos(a) + e2 * math.sin(a)) * rr
-    for k in range(staves):
-        a0, a1 = TAU * k / staves + 0.012, TAU * (k + 1) / staves - 0.012
-        tn = tone + b.rng.uniform(-0.12, 0.12)
-        strip = b.rng.randrange(9)
-        g = b.group()
-        for f0, f1 in zip(fs, fs[1:]):
-            q = [P(f0, a0, rad(f0)), P(f0, a1, rad(f0)), P(f1, a1, rad(f1)), P(f1, a0, rad(f1))]
-            am = (a0 + a1) / 2
-            facing(b, q, "boards", e1 * math.cos(am) + e2 * math.sin(am),
-                   uv=[((strip + 0.1) / 9, f0 * ln / 2), ((strip + 0.9) / 9, f0 * ln / 2), ((strip + 0.9) / 9, f1 * ln / 2), ((strip + 0.1) / 9, f1 * ln / 2)],
-                   tone=tn, group=g)
-        for f, way in ((0, -1), (1, 1)):
-            f_in = 0.035 if f == 0 else 0.965
-            q = [P(f, a0, rad(f)), P(f, a1, rad(f)), P(f, a1, rad(f) - 0.028), P(f, a0, rad(f) - 0.028)]
-            facing(b, q, "plank", axis * way, tone=tn + 0.1)
-            q = [P(f, a0, rad(f) - 0.028), P(f, a1, rad(f) - 0.028), P(f_in, a1, rad(f) - 0.03), P(f_in, a0, rad(f) - 0.03)]
-            am = (a0 + a1) / 2
-            facing(b, q, "boards", -(e1 * math.cos(am) + e2 * math.sin(am)), tone=tn - 0.1, grime=0.6)
-    for f, way in ((0.035, -1), (0.965, 1)):
-        rr = rad(0) - 0.022
-        facing(b, [P(f, TAU * k / staves, rr) for k in range(staves)], "plank", axis * way,
-               uv=[(math.cos(TAU * k / staves) * rr / 1.6, math.sin(TAU * k / staves) * rr / 1.6) for k in range(staves)], tone=tone - 0.05)
-        facing(b, [P(f - way * 0.01, TAU * k / staves, rr + 0.012) for k in range(staves)], "beam", axis * way, grime=0.3)
-    for f in (0.05, 0.16, 0.34, 0.66, 0.84, 0.95):
-        g = b.group()
-        for k in range(staves):
-            a0, a1 = TAU * k / staves, TAU * (k + 1) / staves
-            h = 0.022
-            am = (a0 + a1) / 2
-            out = e1 * math.cos(am) + e2 * math.sin(am)
-            f0, f1 = f - h / ln, f + h / ln
-            q = [P(f0, a0, rad(f0) + 0.008), P(f0, a1, rad(f0) + 0.008), P(f1, a1, rad(f1) + 0.008), P(f1, a0, rad(f1) + 0.008)]
-            facing(b, q, "iron" if f in (0.05, 0.95, 0.34, 0.66) else "plank", out, tone=0.4, group=g)
-            for fa, way in ((f0, -1), (f1, 1)):
-                facing(b, [P(fa, a0, rad(fa)), P(fa, a1, rad(fa)), P(fa, a1, rad(fa) + 0.008), P(fa, a0, rad(fa) + 0.008)], "iron", axis * way,
-                       tone=0.35)
-    if tap:
-        p = c + axis * (ln / 2 - 0.035) - e1 * r * 0.55
-        lathe(b, p, [(0.028, 0), (0.024, 0.03), (0.018, 0.05), (0.018, 0.1), (0.022, 0.11), (0.0, 0.115)], 12, "plank", axis=axis, tone=0.35)
-        q = p + axis * 0.085
-        lathe(b, q, [(0.012, 0), (0.012, 0.05)], 8, "plank", axis=(0, 1, 0), tone=0.3, cap1=True)
-        bar(b, q + V((0, 0.055, -0.032)), q + V((0, 0.055, 0.032)), 0.018, 0.012, "plank", 0.004, tone=0.3)
-        tube(b, [p + axis * 0.095, p + axis * 0.1 + V((0, -0.035, 0)), p + axis * 0.1 + V((0, -0.05, 0))], 0.01, 8, "plank", tone=0.3)
+def cask(b, c, size, axis=(-1, 0, 0), tap=True, turn=0.0):
+    """A barrel lying down, its head towards `axis`, with a wooden tap low in it. `size` 1 is 0.87 m long."""
+    axis = V(axis).normalized()
+    tip = V((0, 1, 0)).rotation_difference(axis).to_matrix()
+    c = V(c)
+    F.scan(b, "barrel", c - axis * 0.435 * size, 0, (size,) * 3, tip @ Matrix.Rotation(math.radians(turn), 3, "Y"), tone=b.tone(0.14))
+    if not tap:
+        return
+    p = c + axis * 0.405 * size - UP * 0.235 * size
+    lathe(b, p, [(0.028, 0), (0.024, 0.03), (0.018, 0.05), (0.018, 0.1), (0.022, 0.11), (0.0, 0.115)], 16, "fine_oak", axis=axis, tone=0.62)
+    q = p + axis * 0.085
+    lathe(b, q, [(0.012, 0), (0.012, 0.05)], 10, "fine_oak", axis=(0, 1, 0), tone=0.5, cap1=True)
+    bar(b, q + V((0, 0.055, -0.032)), q + V((0, 0.055, 0.032)), 0.018, 0.012, "fine_oak", 0.004, tone=0.55)
+    tube(b, [p + axis * 0.095, p + axis * 0.1 + V((0, -0.035, 0)), p + axis * 0.1 + V((0, -0.05, 0))], 0.01, 10, "fine_oak", tone=0.5)
 
 
 def stillage(b):
@@ -1279,51 +1269,27 @@ def stillage(b):
         for z in (-1.7, -0.05, 1.65, 2.35):
             bar(b, (x, FY, z), (x, ry - 0.05, z), 0.14, 0.12, "beam", 0.02, up=(0, 0, 1))
     for i, z in enumerate(zs):
-        r = [0.34, 0.33, 0.35, 0.32, 0.33][i]
-        cy = ry + 0.055 + r * 0.93
-        cask(b, (3.98, cy, z), r, 0.74, tap=i in (1, 2, 3))
+        k = [0.90, 0.87, 0.92, 0.85, 0.88][i]
+        r = 0.375 * k
+        cy = ry + 0.055 + r * 0.95
+        cask(b, (3.99, cy, z), k, tap=i in (1, 2, 3), turn=[20, 200, 75, 140, 310][i])
         for x in (3.72, 4.24):
             for s in (-1, 1):
                 bar(b, (x, ry + 0.06, z + s * r * 0.62), (x, ry + 0.11, z + s * r * 0.45), 0.1, 0.05, "beam", 0.01, up=(0, 0, 1), tone=0.3)
     for z in (-0.9, 1.65):
-        cask(b, (4.08, ry + 0.79, z), 0.19, 0.46, tap=False)
+        cask(b, (4.08, ry + 0.80, z), 0.50, tap=False, turn=z * 90)
     col(b, 3.55, X1, FY, FY + 1.15, -1.8, 2.45)
 
 
 def stool_round(b, x, z, r=0.17, h=0.46, turn=0.0, legs=3, y=FY):
-    with b.at(x, y, z, turn):
-        lathe(b, (0, h - 0.055, 0), [(0, 0.0), (r * 0.92, 0.0), (r, 0.015), (r, 0.042), (r * 0.94, 0.055), (r * 0.5, 0.05), (0, 0.048)],
-              20, "plank", rough=0.02, tone=b.tone(0.15, 0.55))
-        for i in range(legs):
-            a = TAU * i / legs + 0.4
-            top = V((math.cos(a) * r * 0.55, h - 0.04, math.sin(a) * r * 0.55))
-            foot = V((math.cos(a) * r * 1.02, 0, math.sin(a) * r * 1.02))
-            tube(b, [foot, foot.lerp(top, 0.12), foot.lerp(top, 0.55), foot.lerp(top, 0.82), top], [0.019, 0.025, 0.02, 0.028, 0.022], 9, "beam")
+    F.scan(b, "stool", (x, y, z), turn, (r / 0.18, h / 0.45, r / 0.18), tone=b.tone(0.2))
     col(b, x - r, x + r, y, y + h, z - r, z + r)
 
 
 def bench(b, x, z, ln, turn=0.0, kind=0, seat=0.46):
-    """Three sorts: a plank on splayed pegs, a split log, a plank on board ends with a stretcher."""
-    with b.at(x, FY, z, turn):
-        if kind == 1:
-            bar(b, (-ln / 2, seat - 0.05, 0), (ln / 2, seat - 0.05, 0), 0.3, 0.1, "beam", 0.04, segs=12, adze=0.01, tone=0.58)
-        else:
-            bar(b, (-ln / 2, seat - 0.026, 0), (ln / 2, seat - 0.026, 0), 0.28, 0.052, "plank", 0.012, segs=12, adze=0.002, tone=b.tone(0.12, 0.55))
-        for s in (-1, 1):
-            u = s * (ln / 2 - 0.17)
-            if kind == 2:
-                bar(b, (u, 0, 0), (u, seat - 0.05, 0), 0.24, 0.045, "boards", 0.01, up=(1, 0, 0), taper=0.85, segs=2)
-            else:
-                for t in (-1, 1):
-                    top = V((u, seat - 0.04, t * 0.07))
-                    foot = V((u + s * 0.07, 0, t * 0.15))
-                    tube(b, [foot, foot.lerp(top, 0.5), top], [0.024, 0.027, 0.03], 8, "beam")
-                    lathe(b, (top.x, seat - 0.001 if kind == 1 else seat - 0.002, top.z), [(0.027, 0), (0.02, 0.004), (0, 0.005)], 8, "beam", tone=0.3)
-        if kind == 2:
-            bar(b, (-ln / 2 + 0.12, 0.17, 0), (ln / 2 - 0.12, 0.17, 0), 0.04, 0.09, "beam", 0.008, segs=4)
-            for s in (-1, 1):
-                bar(b, (s * (ln / 2 - 0.13), 0.13, 0), (s * (ln / 2 - 0.13), 0.21, 0), 0.02, 0.035, "plank", 0.004, up=(1, 0, 0))
-        hx, hz = (ln / 2, 0.15) if int(turn) % 180 == 0 else (0.15, ln / 2)
+    """The same make as the long tables, low and narrow."""
+    F.scan(b, "table", (x, FY, z), turn + (180 if kind else 0), (ln / 2.492, seat / 0.76, 0.33 / 0.91), tone=b.tone(0.2, 0.42), grime=0.92)
+    hx, hz = (ln / 2, 0.16) if int(turn) % 180 == 0 else (0.16, ln / 2)
     col(b, x - hx, x + hx, FY, FY + seat, z - hz, z + hz)
 
 
@@ -1391,30 +1357,39 @@ def shade(faces, noao):
     return out
 
 
-def export(name, fn, noao):
-    clear_scene()
+def export(name, fn, noao, by=lambda faces: faces):
+    """One kit of what is made of the town's materials, one, called <name>_fine, of what fine.py cuts and sets down, and one of
+    what is of glass. `by` has a last look at the faces."""
     b = Builder(0, seed=sum(map(ord, name)))
     b.foot = False
     fn(b)
-    faces = shade(b.faces, noao)
-    ob = make_object(name + "_LOD0", faces, 0.0)
-    verts, polys = [], []
-    for q in b.col:
-        polys.append(list(range(len(verts), len(verts) + len(q))))
-        verts.extend((p.x, -p.z, p.y) for p in q)
-    me = bpy.data.meshes.new(name + "_COL")
-    me.from_pydata(verts, [], polys)
-    c = bpy.data.objects.new(name + "_COL", me)
-    bpy.context.scene.collection.objects.link(c)
-    Path("kits").mkdir(exist_ok=True)
-    bpy.ops.export_scene.gltf(
-        filepath=f"kits/{name}.glb", export_format="GLB", export_image_format="NONE", export_normals=True,
-        export_texcoords=True, export_tangents=False, export_apply=True, export_yup=True,
-        export_vertex_color="ACTIVE", export_materials="EXPORT")
-    mats = {}
-    for f in faces:
-        mats[f[4]] = mats.get(f[4], 0) + len(f[0]) - 2
-    print(f"{name}: LOD0 {triangles(ob)}  COL {triangles(c)}  {dict(sorted(mats.items(), key=lambda kv: -kv[1]))}", flush=True)
+    faces = by(shade(b.faces, noao))
+    kind = lambda f: "_fine" if f[4].startswith("fine_") else "_glass" if f[4] == "glass" else ""
+    for kit, own in [(name + k, [f for f in faces if kind(f) == k]) for k in ("", "_fine", "_glass")]:
+        if not own:
+            continue
+        clear_scene()
+        ob = make_object(kit + "_LOD0", own, 0.0)
+        n = 0
+        if kit == name:
+            verts, polys = [], []
+            for q in b.col:
+                polys.append(list(range(len(verts), len(verts) + len(q))))
+                verts.extend((p.x, -p.z, p.y) for p in q)
+            me = bpy.data.meshes.new(name + "_COL")
+            me.from_pydata(verts, [], polys)
+            c = bpy.data.objects.new(name + "_COL", me)
+            bpy.context.scene.collection.objects.link(c)
+            n = triangles(c)
+        Path("kits").mkdir(exist_ok=True)
+        bpy.ops.export_scene.gltf(
+            filepath=f"kits/{kit}.glb", export_format="GLB", export_image_format="NONE", export_normals=True,
+            export_texcoords=True, export_tangents=False, export_apply=True, export_yup=True,
+            export_vertex_color="ACTIVE", export_materials="EXPORT")
+        mats = {}
+        for f in own:
+            mats[f[4]] = mats.get(f[4], 0) + len(f[0]) - 2
+        print(f"{kit}: LOD0 {triangles(ob)}  COL {n}  {dict(sorted(mats.items(), key=lambda kv: -kv[1]))}", flush=True)
 
 
 def write_places(done):
@@ -1431,7 +1406,7 @@ def write_places(done):
         stair=dict(foot=[STAIR_X0, FY, -4.0], top=[round(STAIR_X1, 3), UY, -4.0], risers=STAIR_N, rise=round(RISE, 4), going=STAIR_GO,
                    width=1.05, climbs_towards="-x"),
         seats=SEATS, seat_height_above_floor=0.46, innkeeper=dict(pos=[2.90, FY, 0.55], facing=[-1, 0, 0], yaw_deg=-90),
-        flames=flames,
+        flames=flames, loose=[f for f in old.get("loose", []) if ("up" if f[1][10] > CY else "tap") not in done] + F.LOOSE,
         windows=old.get("windows", []) if "tap" not in done or "up" not in done else [],
     )
     seen = {tuple(w["centre"]): w for w in data["windows"] + EXTRA.get("windows", [])}
@@ -1485,7 +1460,7 @@ def rushlight(b, x, y, z, turn=0.0):
         flame(b, (0.096, 0.272, 0.005))
 
 
-def mug(b, x, y, z, turn=None, kind=None):
+def mug_still(b, x, y, z, turn=None, kind=None):
     turn = b.rng.uniform(0, 360) if turn is None else turn
     kind = b.rng.randrange(3) if kind is None else kind
     k = b.rng.uniform(0.9, 1.12)
@@ -1512,7 +1487,7 @@ def mug(b, x, y, z, turn=None, kind=None):
             lathe(b, (0, 0, 0), [(0.0, 0.052), (0.037, 0.052)], 16, "food", uv=FOOD["sausage"], tone=0.3)
 
 
-def jug(b, x, y, z, turn=None, s=1.0):
+def jug_still(b, x, y, z, turn=None, s=1.0):
     turn = b.rng.uniform(0, 360) if turn is None else turn
     with b.at(x, y, z, turn):
         prof = [(0, 0.003), (0.052, 0), (0.063, 0.012), (0.092, 0.07), (0.096, 0.115), (0.078, 0.17), (0.042, 0.21), (0.038, 0.24),
@@ -1521,6 +1496,31 @@ def jug(b, x, y, z, turn=None, s=1.0):
         blob(b, (-0.047 * s, 0.264 * s, 0), 0.024 * s, 0.012 * s, 0.018 * s, "pot", 8, 4, 0.0)
         tube(b, [(px * s, py * s, 0) for px, py in ((0.045, 0.255), (0.095, 0.245), (0.115, 0.19), (0.11, 0.14), (0.087, 0.11))], 0.012 * s, 9, "pot",
              caps=(False, False))
+
+
+def mug(b, x, y, z, turn=None, kind=None):
+    if not REAL:
+        return mug_still(b, x, y, z, turn, kind)
+    turn = b.rng.uniform(0, 360) if turn is None else turn
+    F.loose(b, "beaker" if (b.rng.randrange(3) if kind is None else kind) == 0 else "tankard", x, y, z, turn)
+
+
+def jug(b, x, y, z, turn=None, s=1.0):
+    if not REAL:
+        return jug_still(b, x, y, z, turn, s)
+    F.loose(b, "jug", x, y, z, b.rng.uniform(0, 360) if turn is None else turn)
+
+
+def bottle(b, x, y, z, s=1.0):
+    if not REAL:
+        return bottle_still(b, x, y, z, s)
+    F.loose(b, "bottle", x, y, z, b.rng.uniform(0, 360))
+
+
+def crock(b, x, y, z, r=0.08, h=0.16, lid=True):
+    if not REAL or h > 0.22:
+        return crock_still(b, x, y, z, r, h, lid)
+    F.loose(b, "crock", x, y, z, b.rng.uniform(0, 360))
 
 
 def plate(b, x, y, z, r=0.115, mat="pewter", axis=(0, 1, 0)):
@@ -1634,13 +1634,13 @@ def die(b, x, y, z, turn=0.0, up=1):
                 facing(b, q, "coal", o - V((0, s, 0)), tone=0.2, grime=0.4)
 
 
-def bottle(b, x, y, z, s=1.0):
+def bottle_still(b, x, y, z, s=1.0):
     lathe(b, (x, y, z), [(0, 0.004), (0.045 * s, 0), (0.06 * s, 0.02), (0.062 * s, 0.1 * s), (0.045 * s, 0.14 * s), (0.016 * s, 0.17 * s),
                          (0.015 * s, 0.21 * s), (0.021 * s, 0.218 * s), (0.012 * s, 0.22 * s)], 18, "pot", tone=b.tone(0.3), cap1=True)
     lathe(b, (x, y + 0.218 * s, z), [(0.012 * s, 0), (0.014 * s, 0.022), (0.0, 0.024)], 10, "plank", tone=0.6)
 
 
-def crock(b, x, y, z, r=0.08, h=0.16, lid=True):
+def crock_still(b, x, y, z, r=0.08, h=0.16, lid=True):
     lathe(b, (x, y, z), [(0, 0.004), (r * 0.82, 0), (r, h * 0.3), (r * 0.98, h * 0.65), (r * 0.76, h * 0.9), (r * 0.84, h)], 24, "pot", tone=b.tone(0.3))
     if lid:
         lathe(b, (x, y + h, z), [(r * 0.9, -0.004), (r * 0.88, 0.008), (r * 0.3, 0.025), (r * 0.16, 0.028), (r * 0.22, 0.045), (0, 0.047)], 20,
@@ -1669,14 +1669,9 @@ def sack(b, x, y, z, r=0.2, h=0.5, turn=0.0):
 
 
 def bucket(b, x, y, z, r=0.14, h=0.26, water=True):
-    lathe(b, (x, y, z), [(0, 0.02), (r * 0.86, 0), (r, h), (r - 0.018, h), (r * 0.82, 0.035), (0, 0.035)], 18, "boards", smooth=False)
-    for yy in (0.04, h - 0.05):
-        rr = r * (0.86 + 0.14 * yy / h) + 0.003
-        lathe(b, (x, y + yy - 0.012, z), [(rr - 0.002, 0), (rr + 0.001, 0.012), (rr, 0.024)], 18, "iron", tone=0.35)
+    F.scan(b, "bucket", (x, y, z), b.rng.uniform(0, 360), (r / 0.155,) * 3, tone=b.tone(0.2))
     if water:
-        facing(b, [(x + math.cos(TAU * i / 18) * r * 0.93, y + h * 0.7, z + math.sin(TAU * i / 18) * r * 0.93) for i in range(18)], "iron", UP, tone=0.3, grime=0.6)
-    tube(b, [(x + math.cos(t) * r, y + h - 0.01 + math.sin(t) * r * 0.55, z + math.sin(t) * 0.02) for t in [math.pi * i / 10 for i in range(11)]],
-         0.006, 6, "iron", caps=(False, False))
+        lathe(b, (x, y + 0.20 * r / 0.155, z), [(0, 0), (r * 0.86, 0)], 20, "pewter", tone=0.25, grime=0.6)
 
 
 # ---------------------------------------------------------------- furniture
@@ -1684,80 +1679,40 @@ def bucket(b, x, y, z, r=0.14, h=0.26, water=True):
 TOP = 0.76  # table height above the floor
 
 
-def trestle(b, cx, cz, ln=2.2, wd=0.8, turn=0.0, y=FY):
-    with b.at(cx, y, cz, turn):
-        z = -wd / 2
-        for i, part in enumerate((0.34, 0.37, 0.29)):
-            w = wd * part
-            bar(b, (-ln / 2 + b.rng.uniform(-0.015, 0.01), TOP - 0.028, z + w / 2), (ln / 2 + b.rng.uniform(-0.01, 0.015), TOP - 0.028, z + w / 2),
-                w - 0.005, 0.056, "plank", 0.009, segs=26, adze=0.0016, tone=b.tone(0.12, 0.4), grime=stains)
-            z += w
-        for s in (-1, 1):
-            u = s * (ln / 2 - 0.3)
-            bar(b, (u, TOP - 0.09, -wd * 0.42), (u, TOP - 0.09, wd * 0.42), 0.09, 0.075, "beam", 0.014, segs=3)
-            bar(b, (u, 0.045, -wd * 0.42), (u, 0.045, wd * 0.42), 0.09, 0.08, "beam", 0.018, segs=3)
-            for t in (-1, 1):
-                bar(b, (u, 0.07, t * 0.2), (u, TOP - 0.12, t * 0.1), 0.07, 0.055, "beam", 0.012, up=(1, 0, 0), segs=3, adze=0.003)
-            for xx in (-0.028, 0.028):
-                for zz in (-wd * 0.28, wd * 0.28):
-                    lathe(b, (u + xx, TOP, zz), [(0.011, -0.002), (0.008, 0.0015), (0, 0.002)], 8, "beam", tone=0.25)
-        bar(b, (-ln / 2 + 0.16, 0.3, 0), (ln / 2 - 0.16, 0.3, 0), 0.05, 0.11, "beam", 0.01, segs=8)
-        for s in (-1, 1):
-            u = s * (ln / 2 - 0.22)
-            bar(b, (u, 0.23, 0), (u, 0.39, 0), 0.022, 0.04, "plank", 0.005, up=(1, 0, 0), taper=0.6)
+def trestle(b, cx, cz, ln=2.3, wd=0.86, turn=0.0, y=FY):
+    F.scan(b, "table", (cx, y, cz), turn, (ln / 2.492, TOP / 0.76, wd / 0.91), tone=b.tone(0.12, 0.5))
     hx, hz = (ln / 2, wd / 2) if int(turn) % 180 == 0 else (wd / 2, ln / 2)
     col(b, cx - hx, cx + hx, y, y + TOP, cz - hz, cz + hz)
     return y + TOP
 
 
-def round_table(b, x, z, r=0.45):
-    y = FY + TOP
-    lathe(b, (x, y - 0.055, z), [(0, 0), (r - 0.03, 0), (r, 0.018), (r, 0.046), (r - 0.012, 0.055), (r * 0.5, 0.054), (0, 0.052)], 36, "plank",
-          rough=0.008, tone=0.52)
-    hoop(b, (x, y - 0.03, z), r + 0.002, 0.006, "iron", 36, sect=4)
-    for i in range(3):
-        a = TAU * i / 3 + 0.9
-        top = V((x + math.cos(a) * r * 0.45, y - 0.05, z + math.sin(a) * r * 0.45))
-        foot = V((x + math.cos(a) * r * 0.8, FY, z + math.sin(a) * r * 0.8))
-        tube(b, [foot, foot.lerp(top, 0.06), foot.lerp(top, 0.12), foot.lerp(top, 0.45), foot.lerp(top, 0.8), foot.lerp(top, 0.87), top],
-             [0.026, 0.034, 0.027, 0.038, 0.027, 0.04, 0.032], 10, "beam")
-        a2 = TAU * (i + 1) / 3 + 0.9
-        p = foot.lerp(top, 0.27)
-        q = V((x + math.cos(a2) * r * (0.8 - 0.35 * 0.27), p.y, z + math.sin(a2) * r * (0.8 - 0.35 * 0.27)))
-        tube(b, [p, q], 0.016, 8, "beam")
+def round_table(b, x, z, r=0.46):
+    """Boards on a barrel that stands on end."""
+    y = FY + TOP + 0.04
+    F.scan(b, "barrel", (x, FY, z), 40, (0.88, (TOP - 0.02) / 0.87, 0.88), tone=0.5)
+    n = 48
+    prof = [(0, 0), (r * 0.5, 0), (r - 0.022, 0), (r - 0.006, 0.006), (r, 0.022), (r, 0.040), (r - 0.007, 0.054), (r - 0.024, 0.060), (r * 0.66, 0.0595), (r * 0.33, 0.0590), (0, 0.0592)]
+    at = lambda i, q: V((x + math.sin(TAU * i / n) * q[0] * (1 + 0.004 * math.sin(i * 1.9)), y - 0.06 + q[1], z + math.cos(TAU * i / n) * q[0] * (1 + 0.004 * math.sin(i * 1.9))))
+    g = b.group()
+    for q0, q1 in zip(prof, prof[1:]):
+        for i in range(n):
+            p = [at(i, q0), at(i + 1, q0), at(i + 1, q1), at(i, q1)]
+            up = V((math.sin(TAU * (i + 0.5) / n) * (q1[1] - q0[1]), q0[0] - q1[0], math.cos(TAU * (i + 0.5) / n) * (q1[1] - q0[1])))
+            F.face(b, p, "fine_planks", up, uv=[(v.x / 1.9 + 0.31, (v.z + v.y * 0.6) / 1.9) for v in p], tone=0.5, grime=[stains(v) for v in p], group=g)
     col(b, x - r * 0.85, x + r * 0.85, FY, y, z - r * 0.85, z + r * 0.85)
     return y
 
 
 def square_table(b, x, z, s=0.7):
     y = FY + 0.74
-    for i in range(4):
-        w = s / 4
-        bar(b, (x - s / 2, y - 0.022, z - s / 2 + w * (i + 0.5)), (x + s / 2, y - 0.022, z - s / 2 + w * (i + 0.5)), w - 0.004, 0.044, "plank", 0.007,
-            segs=5, adze=0.0012, tone=b.tone(0.14, 0.5))
-    for sx in (-1, 1):
-        for sz in (-1, 1):
-            tube(b, [(x + sx * s * 0.4, FY, z + sz * s * 0.4), (x + sx * s * 0.34, y - 0.044, z + sz * s * 0.34)], [0.027, 0.034], 10, "beam")
-    for sx in (-1, 1):
-        bar(b, (x + sx * s * 0.36, y - 0.09, z - s * 0.34), (x + sx * s * 0.36, y - 0.09, z + s * 0.34), 0.025, 0.08, "beam", 0.006)
-        bar(b, (x - s * 0.34, y - 0.09, z + sx * s * 0.36), (x + s * 0.34, y - 0.09, z + sx * s * 0.36), 0.025, 0.08, "beam", 0.006)
+    F.scan(b, "bench", (x, FY, z), 90, (1.42, 0.74 / 0.45, 1.62), tone=0.5)
     col(b, x - s / 2, x + s / 2, FY, y, z - s / 2, z + s / 2)
     return y
 
 
 def chair(b, x, z, turn, y=FY):
-    """A plank seat on four splayed legs with a board back."""
-    with b.at(x, y, z, turn):
-        bar(b, (-0.21, 0.44, 0), (0.21, 0.44, 0), 0.4, 0.05, "plank", 0.014, segs=4, tone=0.5)
-        for sx in (-1, 1):
-            for sz in (-1, 1):
-                tube(b, [(sx * 0.2, 0, sz * 0.2), (sx * 0.175, 0.22, sz * 0.175), (sx * 0.16, 0.42, sz * 0.16)], [0.021, 0.027, 0.023], 9, "beam")
-        for sx in (-1, 1):
-            tube(b, [(sx * 0.15, 0.46, -0.17), (sx * 0.165, 0.95, -0.245)], [0.022, 0.019], 9, "beam")
-        bar(b, (-0.2, 0.86, -0.232), (0.2, 0.86, -0.232), 0.028, 0.16, "plank", 0.009, segs=6, tone=0.55)
-        for sx in (-0.055, 0.055):
-            bar(b, (sx, 0.46, -0.175), (sx, 0.8, -0.224), 0.05, 0.014, "plank", 0.004, up=(0, 0, 1), segs=2)
-    col(b, x - 0.22, x + 0.22, y, y + 0.46, z - 0.22, z + 0.22)
+    F.scan(b, "bench", (x, y, z), turn, (0.72, 1.0, 0.86), tone=0.5)
+    col(b, x - 0.2, x + 0.2, y, y + 0.45, z - 0.2, z + 0.2)
 
 
 def settle(b, x0, x1, z):
@@ -1791,16 +1746,17 @@ def place_setting(b, x, y, z, turn, what=None):
     with b.at(x, y, z, turn):
         what = b.rng.randrange(3) if what is None else what
         if what == 0:
-            trencher(b, 0, 0, 0, b.rng.uniform(-20, 20), square=True)
-            cut_bread(b, 0.01, 0.022, 0.0, b.rng.uniform(-40, 40))
-            knife(b, 0.01, 0.0, 0.135, b.rng.uniform(-15, 15))
+            F.loose(b, "board", 0, 0, 0, b.rng.uniform(-12, 12))
+            F.loose(b, "roll", -0.05, 0.030, 0.0, b.rng.uniform(0, 360))
+            F.loose(b, "knife", 0.12, 0.030, 0.0, b.rng.uniform(80, 100))
         elif what == 1:
-            bowl(b, 0, 0, 0)
+            F.loose(b, "bowl", 0, 0, 0, b.rng.uniform(0, 360))
+            F.loose(b, "spoon", 0.13, 0, 0.0, b.rng.uniform(70, 110))
         else:
-            trencher(b, 0, 0, 0)
-            cheese(b, -0.02, 0.016, 0.01, b.rng.uniform(0, 360), r=0.052, h=0.045, wedge=4.2)
-            apple(b, 0.05, 0.016, -0.03, 0.028)
-        mug(b, b.rng.choice((-1, 1)) * 0.2, 0, b.rng.uniform(-0.08, 0.04))
+            F.loose(b, "plate", 0, 0, 0, b.rng.uniform(0, 360))
+            F.loose(b, "cheese", -0.03, 0.012, 0.01, b.rng.uniform(0, 360))
+            F.loose(b, "onion", 0.055, 0.012, -0.02, b.rng.uniform(0, 360))
+        mug(b, b.rng.choice((-1, 1)) * 0.24, 0, b.rng.uniform(-0.12, -0.04))
         for _ in range(14):
             p = V((b.rng.uniform(-0.2, 0.2), 0.002, b.rng.uniform(-0.14, 0.14)))
             blob(b, p, 0.004, 0.003, 0.004, "food", 5, 3, 0.3, patch="crumb")
@@ -1840,18 +1796,20 @@ def tables(b):
     morris(b, -5.15, y, -1.75)
     for i, (dx, dz) in enumerate(((0.0, 0.0), (0.045, 0.02), (0.02, -0.04))):
         die(b, -4.4 + dx, y, -1.48 + dz, 25 * i + 10, 1 + (i * 2) % 5)
-    trencher(b, -3.6, y, -1.45, 40)
-    spoon(b, -3.63, y + 0.02, -1.45, 70)
+    F.loose(b, "plate", -3.66, y, -1.48, 40)
+    F.loose(b, "pear", -3.69, y + 0.012, -1.48, 70)
+    F.loose(b, "pear", -3.62, y + 0.012, -1.45, 170)
     bench(b, -4.5, -2.33, 1.9, 0, 1)
     bench(b, -4.35, -1.07, 1.6, 0, 0)
-    y = trestle(b, -0.2, 1.9, 2.2, 0.76, 90)
+    y = trestle(b, -0.2, 1.9, 2.25, 0.82, 90)
     place_setting(b, -0.02, y, 1.65, -90, 1)
     place_setting(b, -0.42, y, 2.35, 90, 2)
     place_setting(b, -0.42, y, 1.3, 90, 0)
     candle(b, -0.18, y, 1.95, 0.08, 0.017)
     jug(b, -0.2, y, 2.72, s=0.9)
     mug(b, 0.0, y, 1.1)
-    loaf(b, -0.2, y, 1.02, 0.08, 70, 1.25)
+    F.loose(b, "board", -0.2, y, 1.02, 80)
+    F.loose(b, "loaf", -0.2, y + 0.030, 1.04, 70)
     bench(b, -0.84, 2.0, 1.8, 90, 2)
     bench(b, 0.42, 1.8, 1.9, 90, 0)
     # the round one by the post
@@ -1859,9 +1817,9 @@ def tables(b):
     candle(b, -0.32, y, -2.18, 0.07)
     mug(b, -0.55, y, -2.1)
     mug(b, -0.1, y, -2.4)
-    cheese(b, -0.2, y + 0.016, -2.03, 200, 0.085, 0.055)
-    trencher(b, -0.2, y, -2.03)
-    knife(b, -0.45, y, -2.4, 30)
+    F.loose(b, "plate", -0.18, y, -2.00, 0)
+    F.loose(b, "cheese", -0.18, y + 0.012, -2.00, 200)
+    F.loose(b, "knife", -0.45, y, -2.4, 30)
     for dx, dz in ((-0.5, -2.45), (-0.44, -2.38)):
         die(b, dx, y, dz, dx * 90, 3)
     stool_round(b, -0.9, -2.35)
@@ -1870,21 +1828,17 @@ def tables(b):
     # the small square one in the corner under the stair head
     y = square_table(b, -6.7, -3.3, 0.7)
     rushlight(b, -6.85, y, -3.45, -40)
-    bowl(b, -6.55, y, -3.25, 0.08)
-    mug(b, -6.9, y, -3.12)
-    cut_bread(b, -6.62, y, -3.52, 15)
+    F.loose(b, "bowl", -6.55, y, -3.25, 0)
+    mug(b, -6.88, y, -3.12)
+    F.loose(b, "roll", -6.60, y, -3.50, 15)
     stool_round(b, -7.35, -3.3, 0.16, 0.45, 10, 4)
-    # a square stool
-    with b.at(-6.65, FY, -3.95, 8):
-        bar(b, (-0.17, 0.43, 0), (0.17, 0.43, 0), 0.3, 0.05, "plank", 0.014, segs=3)
-        for sx in (-1, 1):
-            for sz in (-1, 1):
-                bar(b, (sx * 0.16, 0, sz * 0.14), (sx * 0.12, 0.41, sz * 0.1), 0.045, 0.045, "beam", 0.01, up=(0, 0, 1), segs=2)
+    # a short bench
+    F.scan(b, "bench", (-6.65, FY, -3.95), 8, (0.62, 1.0, 0.72))
     col(b, -6.82, -6.48, FY, FY + 0.45, -4.1, -3.8)
     # a cask on end by the window, used to stand a drink on
     x, z = 0.75, 3.38
-    cask(b, (x, FY + 0.41, z), 0.33, 0.82, axis=(0, 1, 0), tap=False)
-    y = FY + 0.815
+    F.scan(b, "barrel", (x, FY, z), 150, (0.88, 0.94, 0.88))
+    y = FY + 0.87 * 0.94 - 0.016
     mug(b, x - 0.1, y, z + 0.05)
     mug(b, x + 0.12, y, z - 0.06)
     candle(b, x + 0.02, y, z + 0.1, 0.06)
@@ -1984,15 +1938,21 @@ def bar_things(b, west, south):
     jug(b, 2.1, y, -0.75)
     for x, z in ((1.95, -0.45), (2.2, -0.35), (1.98, -0.22)):
         mug(b, x, y, z)
-    trencher(b, 2.05, y, 0.35, 15, square=True)
-    loaf(b, 2.02, y + 0.022, 0.34, 0.085, 40)
-    knife(b, 2.22, y, 0.42, 100)
+    F.loose(b, "board", 2.05, y, 0.33, 15)
+    F.loose(b, "loaf", 2.02, y + 0.030, 0.33, 40)
+    F.loose(b, "knife", 2.24, y, 0.43, 100)
     cheese(b, 2.08, y, 0.85, 120, 0.13, 0.085)
     candle(b, 2.12, y, 1.35, 0.14, 0.017, "stick")
-    bowl(b, 2.0, y, 1.75, 0.09, stew=False, mat="plank")
+    F.loose(b, "bowl", 1.98, y, 1.72, 30)
+    F.loose(b, "pear", 1.97, y + 0.016, 1.70, 60)
+    F.loose(b, "apples", 2.00, y + 0.018, 1.765, 0)
+    for x, z in ((2.26, 0.98), (2.30, 1.10)):
+        F.loose(b, "goblet", x, y, z, x * 700)
+    F.scan(b, "stewpot", (3.15, y, 2.44), 20, (0.8,) * 3)
+    F.scan(b, "kettle", (3.80, y, 2.45), -15, (0.8,) * 3)
     for _ in range(9):  # coins
         a, r = b.rng.random() * TAU, b.rng.random() * 0.045
-        lathe(b, (2.0 + math.cos(a) * r, y + 0.013 + b.rng.random() * 0.006, 1.75 + math.sin(a) * r), [(0.011, 0), (0.011, 0.0022), (0, 0.0024)], 10, "pewter",
+        lathe(b, (2.22 + math.cos(a) * r, y, 1.78 + math.sin(a) * r), [(0.011, 0), (0.011, 0.0022), (0, 0.0024)], 10, "pewter",
               tone=0.7, cap0=True)
     for x, z in ((2.15, 2.1), (1.95, 2.3)):
         mug(b, x, y, z)
@@ -2035,8 +1995,8 @@ def bar_things(b, west, south):
         yy = 2.1378
         if i % 4 == 0:
             for k in range(2):
-                plate(b, 4.355, yy + 0.125, z + k * 0.2, 0.12, "pewter" if k == 0 or i % 8 else "plank", axis=(-1, 0.18, 0))
-            z += 0.44
+                F.loose(b, "plate", 4.26, yy, z + k * 0.25, 90 * k + i)
+            z += 0.50
         elif i % 4 == 1:
             crock(b, 4.27, yy, z, 0.07, 0.13, lid=i % 3 == 0)
             z += 0.2
@@ -2235,7 +2195,7 @@ def hearth_things(b):
     # a low block with a bowl beside the fire
     lathe(b, (-6.75, FY, -1.02), [(0.17, 0), (0.165, 0.3), (0.15, 0.32)], 18, "beam", rough=0.05, cap1=True, smooth=False)
     col(b, -6.92, -6.58, FY, FY + 0.32, -1.19, -0.85)
-    bowl(b, -6.75, FY + 0.32, -1.02, 0.09)
+    F.loose(b, "bowl", -6.75, FY + 0.325, -1.02, 0)
     # on the mantel
     y = 1.912
     candle(b, -7.12, y, -1.55, 0.1, 0.015, "stick")
