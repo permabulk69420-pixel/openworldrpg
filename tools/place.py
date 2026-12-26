@@ -7,6 +7,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+import hill
 import land as L
 import south
 import town
@@ -17,13 +18,16 @@ B = (L.X0, L.Z0, L.X1, L.END)  # what is being planted: first the land of the to
 SHARE = 1.0
 
 
+DRAWN = []
+
+
 def drawn(f, step=0.5):
     """The same function of place, worked out once on a grid over the whole world and read off that."""
-    size = (int((L.Z1 - L.Z0) / step) + 41, int((L.X1 - L.X0) / step) + 41)
     grid = []
 
     def read(x, z):
         if not grid:
+            size = (int((L.Z1 - L.Z0) / step) + 41, int((L.X1 - L.X0) / step) + 41)
             a, b = L.X0 + (np.arange(size[1]) - 20) * step, L.Z0 + (np.arange(size[0]) - 20) * step
             grid.append(np.asarray(f(*np.meshgrid(a, b)), np.float32))
         x, z = np.broadcast_arrays(np.asarray(x, float), np.asarray(z, float))
@@ -31,7 +35,14 @@ def drawn(f, step=0.5):
         out = [cv2.remap(grid[0], u[i : i + 30000].reshape(-1, 1), v[i : i + 30000].reshape(-1, 1), cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE).ravel() for i in range(0, u.size, 30000)]
         return np.concatenate(out).reshape(x.shape).astype(float) if out else np.zeros(x.shape)
 
+    DRAWN.append(grid)
     return read
+
+
+def forget():
+    """The land is another now."""
+    for grid in DRAWN:
+        grid.clear()
 
 
 def _worn(x, z):
@@ -53,7 +64,7 @@ def _near_path(x, z):
 banks = drawn(_banks)
 near_path = drawn(_near_path)
 clearing = drawn(L.clearing)
-open_land = drawn(lambda x, z: np.maximum(town.open_land(x, z), south.open_land(x, z)))
+open_land = drawn(lambda x, z: np.maximum.reduce([town.open_land(x, z), south.open_land(x, z), hill.open_land(x, z)]))
 worn = drawn(_worn)
 
 
@@ -93,6 +104,21 @@ def tame(x, z):
 
 
 def everything():
+    """All that was there when the world stopped at the lake, set down on the land as it is, and the town on the hill."""
+    with hill.before():
+        out = as_far_as_the_lake()
+        was = {k: r[:, 1] - L.ground(r[:, 0], r[:, 2]) for k, r in out.items()}
+    for k, r in out.items():
+        near = r[:, 2] > 1000
+        r[near, 1] = L.ground(r[near, 0], r[near, 2]) + was[k][near]
+        # The road goes another way there.
+        out[k] = r[~(near & (south.at("road", r[:, 0], r[:, 2]) < 0.4)) | np.isin(k, ("turf", "stones"))]
+    hill.plant(out)
+    hill.stand(out)
+    return {k: v for k, v in out.items() if len(v)}
+
+
+def as_far_as_the_lake():
     """What was planted on the land as it was, set down on the land as it is, and the old wood in the middle of it."""
     with south.before():
         out = planted()
@@ -615,8 +641,9 @@ def clutter(out):
 def cover(x, z):
     """What the crops and long grass look like from too far off to draw them: colours, and how much of each."""
     town_ = tame(x, z)
-    wheat = L.smooth(0.0, -0.8, town.at("wheat", x, z))
-    bare = np.minimum.reduce([town.at(k, x, z) for k in ("street", "house", "garden", "yard", "soil", "stubble", "wheat")])
+    wheat = L.smooth(0.0, -0.8, np.minimum(town.at("wheat", x, z), hill.at("wheat", x, z)))
+    bare = np.minimum.reduce([town.at(k, x, z) for k in ("street", "house", "garden", "yard", "soil", "stubble", "wheat")] + [hill.at(k, x, z) for k in ("street", "house", "square", "soil", "stubble", "wheat")])
+    bare = np.minimum(bare, hill.at("keep", x, z) + 1)
     short = town.at("graze", x, z, 0) * (town.at("paddock", x, z) < 0)
     lush = L.smooth(-0.35, 0.45, L.fbm(x, z, 21, 3, 95))
     long_ = town_ * L.smooth(0.2, 1.5, bare) * (1 - 0.8 * short) * (0.3 + 0.7 * lush) * (town.at("pond", x, z) > 0)
@@ -629,7 +656,7 @@ def cover(x, z):
 
 def key():
     here = Path(__file__).parent
-    return hashlib.md5(b"".join((here / f).read_bytes() for f in ("land.py", "town.py", "south.py", "place.py"))).hexdigest()
+    return hashlib.md5(b"".join((here / f).read_bytes() for f in ("land.py", "town.py", "south.py", "hill.py", "place.py"))).hexdigest()
 
 
 def remembered():

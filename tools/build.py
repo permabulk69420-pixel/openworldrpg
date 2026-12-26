@@ -13,6 +13,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 from PIL import Image
 
+import hill
 import kits as K
 import land as L
 import merge as M
@@ -31,6 +32,10 @@ SIDES = [s[[0, 2]] / np.hypot(s[0], s[2]) for s in SUNS]
 LIT = 128 if DRAFT else 512  # light texels along a chunk
 WALL = (6, 3, 1.5) if DRAFT else (14, 4, 1.5)  # and to a metre of wall, at each level of detail
 FINE = {} if DRAFT else {("smithy", 0): 24}  # more for what is full of small things
+if not DRAFT:
+    # Less for the great plain faces of the walled town.
+    FINE |= {(k, 0): 8 for k in ("wall_a", "wall_b", "wall_door", "wall_tower", "wall_turret", "gatehouse", "keep_gate", "church_block", "great_tower", "great_hall", "keep_stable", "chapel")}
+    FINE |= {(m[0], 0): 11 for m in hill.MARKET}
 C = L.CHUNK
 CHUNKS = [(x, z) for z in range(*L.CZ) for x in range(*L.CX)]
 DOING = [(x, z) for x, z in CHUNKS if PART is None or (PART[0] <= x <= PART[2] and PART[1] <= z <= PART[3])]
@@ -533,8 +538,8 @@ solid = count = 0
 for cx, cz in DOING:
     x0, z0 = cx * C, cz * C
     f = File(f"near_{cx}_{cz}")
-    s = np.linspace(z0 - 6, z0 + C + 6, 60)
-    fine = bool(((L.stream(s) > x0 - 6) & (L.stream(s) < x0 + C + 6)).any())
+    bank, along = L.near_stream(*np.meshgrid(x0 + np.arange(0, C + 1, 4.0), z0 + np.arange(0, C + 1, 4.0)))
+    fine = bool((bank - L.width(along) < 6).any())
     fine |= x0 - 12 < town.POND[0] < x0 + C + 12 and z0 - 12 < town.POND[1] < z0 + C + 12
     fine |= bool((np.abs(south.at("lake", *np.meshgrid(x0 + np.arange(0, C + 1, 4.0), z0 + np.arange(0, C + 1, 4.0)))) < 7).any())
     n, grid = (128, 0.5) if fine else (64, 1.0)
@@ -564,7 +569,7 @@ for cx, cz in DOING:
     w = weights[i * 2 : i * 2 + 128, j * 2 : j * 2 + 128]
     across = 128
     spread = np.meshgrid(x0 + np.arange(0, C + 1, 2.0), z0 + np.arange(0, C + 1, 2.0))
-    if (np.minimum(town.at("street", *spread), south.at("road", *spread)) < 1).any():
+    if (np.minimum.reduce([town.at("street", *spread), south.at("road", *spread), hill.at("street", *spread), hill.at("square", *spread)]) < 1).any():
         # Wheel ruts are narrow.
         across = 256
         w = L.layers(*np.meshgrid(x0 + (np.arange(256) + 0.5) / 4, z0 + (np.arange(256) + 0.5) / 4)).astype(np.float32)
@@ -728,7 +733,7 @@ say("hills", len(quad), "triangles")
 rng = np.random.default_rng(99)
 R = 900
 beyond = lambda x, z: (x < L.X0 - 2) | (x > L.X1 + 2) | (z < L.Z0 - 2) | (z > L.Z1 + 2)
-p = L.scatter(rng, 7.0, (-R, -R, R, R + 1010), lambda x, z: beyond(x, z) * (L.outside(x, z) < R) * (0.35 + 0.65 * L.smooth(R, 380, L.outside(x, z))), tries=108000)
+p = L.scatter(rng, 7.0, (-R, -R, R, R + 1586), lambda x, z: beyond(x, z) * (L.outside(x, z) < R) * (0.35 + 0.65 * L.smooth(R, 380, L.outside(x, z))), tries=130000)
 d, along = L.near_stream(p[:, 0], np.clip(p[:, 1], L.Z0 - 70, L.Z1 + 70))
 p = p[d > 9 + 0.05 * L.outside(0, p[:, 1])]
 y = np.where(L.outside(p[:, 0], p[:, 1]) < 420, L.height(p[:, 0], p[:, 1]), nh(p[:, 0], p[:, 1]))
@@ -740,7 +745,7 @@ b[:, 3], b[:, 7], b[:, 11] = p[:, 0], y - 0.5, p[:, 1]
 b[:, 12], b[:, 13], b[:, 14], b[:, 15] = 1, 1, rng.random(len(p)), 0.7
 lit = [light.sun(np.c_[p[:, 0], y + 16, p[:, 1]], sun, 6, 0.03, 0.0)[:, None] * (0.35, 0.7, 0.95, 1.0) for sun in SUNS]
 b[:, 16:] = packed(lit, lit[0] * 0, 99)
-for i, j, c in cells(pictured(b, kind), -1024, -1024, 256, 8, 12):
+for i, j, c in cells(pictured(b, kind), -1024, -1024, 256, 8, 14):
     f.add(f"hilltrees|{i}|{j}", c)
 say("hill trees", len(p))
 
@@ -771,11 +776,20 @@ f.add("water|middle", heard[south.at("lake", heard[:, 0], heard[:, 2]) > -4])
 part = np.array([-1, -0.86, -0.7, -0.45, 0, 0.45, 0.7, 0.86, 1])
 reach = (L.width(line) + 1.25)[:, None] * part
 wide = np.ones(len(part))
-x, z = L.stream(line)[:, None] + reach, line[:, None] * wide
+# Where it runs aslant, its banks are at right angles to it.
+bend = np.gradient(L.stream(line), line) * L.smooth(1050, 1084, line)
+x, z = L.stream(line)[:, None] + reach / np.sqrt(1 + bend**2)[:, None], line[:, None] - reach * (bend / np.sqrt(1 + bend**2))[:, None]
 pool("water", x, L.water(line)[:, None] * wide, z, reach, flow[:, None] * wide, south.at("lake", x, z) < 0.2)
 cx, cz, rx, rz = town.POND
 x, z = np.meshgrid(np.arange(cx - rx - 2, cx + rx + 2.1, 0.4), np.arange(cz - rz - 2, cz + rz + 2.1, 0.4))
 pool("pond", x, np.full(x.shape, town.pond_level()), z, x, z)
+# The fountain's basin.
+x, z = hill.spot(*hill.FOUNTAIN)
+ring = np.r_[[[0.0, 0.0]], [[2.35 * np.sin(np.pi / 4 * (i + 0.5)), 2.35 * np.cos(np.pi / 4 * (i + 0.5))] for i in range(8)]]
+f.add("fountain|pos", np.c_[x + ring[:, 0], np.full(9, where["fountain"][0, 1] + 0.60), z + ring[:, 1]].astype(np.float32))
+f.add("fountain|uv", ring.astype(np.float32))
+f.add("fountain|deep", np.full(9, 0.55, np.float32))
+f.add("fountain|index", np.array([[0, (i + 1) % 8 + 1, i + 1] for i in range(8)], np.int32).ravel())
 
 
 def lake():
@@ -841,7 +855,9 @@ for name, (m, _, _) in STAND.items():
     flues = [p["pos"][p["pos"][:, 1] > p["pos"][:, 1].max() - 0.2] for p in kits[name]["LOD0"] if p["material"] == "iron"]
     if name == "mage_house":
         flues = [np.float32([[2.7, 5.5, -0.75]])]
-    if not flues or not name.startswith(("cottage", "farmhouse", "inn", "smithy", "mage")):
+    if not flues or not name.startswith(("cottage", "farmhouse", "inn", "smithy", "mage", "house_", "market_")) or name == "market_e":
+        continue
+    if name.startswith("house_") and int(name[6:]) % 3:
         continue
     v = flues[0]
     tops = [v[v[:, 0] < v[:, 0].mean()].mean(0), v[v[:, 0] >= v[:, 0].mean()].mean(0)] if np.ptp(v[:, 0]) > 3 else [v.mean(0)]
@@ -877,7 +893,7 @@ spot2 = np.c_[x.ravel(), z.ravel()]
 off = lambda want, k: cKDTree(np.concatenate([where[n][:, [0, 2]] for n in where if n.startswith(want)])).query(spot2, workers=2)[0].reshape(x.shape) > k
 roam = off(("fir_", "pine_", "oak", "linden", "birch", "willow", "apple", "snag", "sapling_a", "boulder", "haystack", "hayrack", "scarecrow"), 1.4)
 roam &= off(("fence", "gate", "wall_dry", "hedge", "bed_", "ring_rail"), 2.4)
-roam &= np.minimum.reduce([town.at(k, x, z) for k in ("street", "house", "garden", "yard", "churchyard", "green", "pond", "paddock")] + [south.at("road", x, z), south.at("lake", x, z)]) > 2.5
+roam &= np.minimum.reduce([town.at(k, x, z) for k in ("street", "house", "garden", "yard", "churchyard", "green", "pond", "paddock")] + [south.at("road", x, z), south.at("lake", x, z)] + [hill.at(k, x, z) for k in ("wall", "house", "wheat", "soil")]) > 2.5
 bank, along_ = L.near_stream(x, z)
 roam &= (bank - L.width(along_) > 1.2) & (L.slope(x, z) < 0.7)
 deer = dict(corner=[L.X0, L.Z0], wide=x.shape[1], step=2.0, parties=town.DEER + south.DEER)

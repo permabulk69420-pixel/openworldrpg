@@ -19,6 +19,7 @@ import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 from PIL import Image  # noqa: E402
 
+import hill  # noqa: E402
 import land  # noqa: E402
 import south  # noqa: E402
 import town  # noqa: E402
@@ -476,16 +477,18 @@ def valley(p, chart):
     s.i.set_dash([13, 9])
     s.line([s.at(a, b) for a, b in zip(land.path(z), z)], 4.2)
     s.i.set_dash([])
-    s.roads([(3.6, w) for n, (_, _, w) in town.STREETS.items() if n not in ("yard", "south")] + [(3.6, town.STREETS["south"][2][:-2] + south.ROADS["road"][2]), (2.2, south.ROADS["track"][2])])
+    s.roads([(3.6, w) for n, (_, _, w) in town.STREETS.items() if n not in ("yard", "south")] + [(3.6, town.STREETS["south"][2][:-2] + south.ROADS["road"][2] + [hill.spot(0, -86)]), (2.2, south.ROADS["track"][2])])
     for kind, f in town.FIELDS:
+        s.field(f, kind)
+    for kind, f in hill.FIELDS:
         s.field(f, kind)
     s.pond()
 
     def ok(x, z):
-        c = np.clip(z, -330, 1150)
-        return (land.clearing(x, z) < 0.45) & (np.abs(x - land.stream(c)) > 12) & (_out(x, z) < 300 + 14 * np.sin(x * 0.05 + z * 0.03)) & (np.abs(x - land.path(c)) > 9 * (z < 240)) & (south.at("lake", x, z) > 9) & (south.at("road", x, z) > 7)
+        c = np.clip(z, -330, 1700)
+        return (land.clearing(x, z) < 0.45) & (np.abs(x - land.stream(c)) > 12) & (_out(x, z) < 300 + 14 * np.sin(x * 0.05 + z * 0.03)) & (np.abs(x - land.path(c)) > 9 * (z < 240)) & (south.at("lake", x, z) > 9) & (south.at("road", x, z) > 7) & (hill.at("wall", x, z) > 16)
 
-    items = [(q[1], "fir", q) for q in s.trees(-420, 400, -420, z1, 23, ok, 3)] + [(t[2], "broad", t[1:3]) for t in town.TREES]
+    items = [(q[1], "fir", q) for q in s.trees(-420, 400, -420, z1, 26, ok, 3)] + [(t[2], "broad", t[1:3]) for t in town.TREES]
     items += [(b[2], "house", b) for b in town.BUILDINGS if b[0] not in ("shed", "coop")]
     items += [(south.HUT[1], "house", ("shed", south.HUT[0] - 4, *south.HUT[1:]))]
     for _, kind, t in sorted(items, key=lambda q: q[0]):
@@ -500,24 +503,63 @@ def valley(p, chart):
             s.tower(X - 27, Y + 7, 10, 45, 40, True)
         elif kit == "mage_house":
             s.tower(X + 16, Y + 8, 8.5, 37, 29)
+    walled(s)
+
+
+def walled(s):
+    """The town on the hill, small: its wall and towers from behind to in front, and its houses between them."""
+    flat = lambda q: s.at(*hill.spot(*q))
+    s.clear([flat(q) for q in hill.CLOSED])
+    s.paint([flat(q) for q in hill.CLOSED], (0.80, 0.72, 0.55), 0.35)
+
+    def wall(a, b):
+        (ax, ay), (bx, by) = flat(a), flat(b)
+        s.solid([(ax, ay), (bx, by), (bx, by - 11), (ax, ay - 11)], STONE, 0.6, 2.0)
+        for i in range(1, max(2, int(math.dist((ax, ay), (bx, by)) / 6))):
+            t = i / max(2, int(math.dist((ax, ay), (bx, by)) / 6))
+            x, y = ax + (bx - ax) * t, ay + (by - ay) * t - 11
+            s.line([(x, y), (x, y - 3)], 2.2)
+
+    items = [(max(a[1], b[1]) - 1, "wall", (a, b)) for a, b in hill.RUNS] + [(q[1], "round", q) for q in hill.TOWERS + hill.KEEP]
+    items += [(q[1][1], "house", q) for q in hill.MARKET + hill.houses()[::2]] + [(hill.LORDS[0][1][1], "keep", hill.LORDS[0][1]), (hill.CHURCH[1][1], "church", hill.CHURCH[1]), (hill.GATE[1], "gate", hill.GATE)]
+    for _, kind, q in sorted(items, key=lambda v: v[0]):
+        if kind == "wall":
+            wall(*q)
+        elif kind == "round":
+            X, Y = flat(q)
+            s.tower(X, Y + 2, 4.6, 17, 9)
+        elif kind == "gate":
+            X, Y = flat(q)
+            for d in (-7, 7):
+                s.tower(X + d, Y + 3, 5.4, 21, 14)
+            s.blot([(X - 2.6, Y + 3), (X + 2.6, Y + 3), (X + 2.6, Y - 7), (X - 2.6, Y - 7)])
+        elif kind == "keep":
+            X, Y = flat(q)
+            s.tower(X, Y + 5, 10, 40, 20)
+        elif kind == "church":
+            X, Y = flat(q)
+            s.tower(X, Y + 4, 5.5, 24, 26, True)
+        else:
+            name, at, wide, deep, yaw = q[:5]
+            s.house(*hill.spot(*at), yaw, wide / 2, deep / 2, (3.4 if name.startswith("market") else 2.6, 3.4, TILE, LIME, 0, False), 1.25, True, False, 1.5)
 
 
 def _out(x, z):
     """How far from the line down the middle of the world, as the map has it."""
-    return np.hypot(x, z - np.clip(z, 0, 1010))
+    return np.hypot(x, z - np.clip(z, 0, 1560))
 
 
 def mountains(s):
     """They can be seen from anywhere, so they are on the map from the start, bigger the higher they are."""
     z1 = s.z0 + s.box[3] / s.k
     r = np.random.default_rng(5)
-    X, Z = np.meshgrid(np.arange(-670, 650, 94), np.arange(-600, z1 + 100, 78))
+    X, Z = np.meshgrid(np.arange(-820, 800, 119), np.arange(-600, z1 + 100, 99))
     X[1::2] += 47
     X, Z = X + r.uniform(-22, 22, X.shape), Z + r.uniform(-18, 18, X.shape)
     all_ = []
     for x, z in zip(X.ravel(), Z.ravel()):
-        o = math.hypot(x, max(0.0, abs(z - 380) - 380))
-        if o > 305 and abs(x - float(land.stream(np.clip(z, -330, 1100)))) > (90 if z > 0 else -1) and not (z < -215 and x > -30):
+        o = math.hypot(x, max(0.0, abs(z - 780) - 780))
+        if o > 305 and abs(x - float(land.stream(np.clip(z, -330, 1700)))) > (90 if z > 0 else -1) and not (z < -215 and x > -30):
             g = min(1.0, max(0.12, (o - 300) / 210))
             a, b = s.at(x, z)
             all_.append((b + 30, a, 104 + 92 * g, 44 + 92 * g * (1.2 if z < -200 else 1.0)))
@@ -637,7 +679,7 @@ NAMES = {
 def main():
     where = {}
     for name, seed, left, x, scale, corner, room, head, draw in (
-        ("valley", 21, True, 196, 1.2, (-590, -501), 700, (150, "V", "alley", GREEN, RED, 4), valley),
+        ("valley", 21, True, 196, 0.944, (-746, -400), 700, (150, "V", "alley", GREEN, RED, 4), valley),
         ("town", 22, False, 134, 1386 / 304, (-196, 236), 590, (88, "T", "own", RED, BLUE, 6), streets),
     ):
         box = (x + 42, 222, 1386, 1926)

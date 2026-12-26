@@ -8,6 +8,7 @@ from functools import lru_cache
 import cv2
 import numpy as np
 
+import hill
 import land as L
 
 S, N, E, W = 0.0, np.pi, np.pi / 2, -np.pi / 2
@@ -345,7 +346,7 @@ def level(x, z, h):
     bowl = top + np.where(pond < 0, -0.95 * L.smooth(0.1, -3.0, pond), 0.15 * L.smooth(0.0, 0.9, pond))
     dip = 1 - L.smooth(-0.2, 3.2, pond)
     H = H * (1 - dip) + bowl * dip
-    H = np.where(pond > 0, np.maximum(H, top + 0.15 * L.smooth(0.0, 0.9, pond) - 0.075 * np.maximum(pond - 1.2, 0) ** 1.2), H)
+    H = np.where((pond > 0) & ((Z < L.END) | hill.now["old"]), np.maximum(H, top + 0.15 * L.smooth(0.0, 0.9, pond) - 0.075 * np.maximum(pond - 1.2, 0) ** 1.2), H)
     for kit, bx, bz, yaw in BUILDINGS:
         w, d = SIZES[kit]
         near = (np.abs(X - bx) < w + d + 8) & (np.abs(Z - bz) < w + d + 8)

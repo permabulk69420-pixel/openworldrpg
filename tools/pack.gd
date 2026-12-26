@@ -943,6 +943,10 @@ func far() -> void:
         colors.append(Color(s * .4 + .2, 1, 0))
     show(root, "Pond", surface("pond|", {Mesh.ARRAY_COLOR: colors}), paint)
     colors = PackedColorArray()
+    for s in floats("fountain|deep"):
+        colors.append(Color(s * .4 + .2, 1, 0))
+    show(root, "Fountain", surface("fountain|", {Mesh.ARRAY_COLOR: colors}), paint)
+    colors = PackedColorArray()
     for s in floats("lake|deep"):
         colors.append(Color(s * .4 + .2, 1, 1))
     paint = paint.duplicate()

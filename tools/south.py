@@ -1,7 +1,8 @@
 """South of the town: the road goes on through a wood and comes out by a lake, with a meadow full of poppies above the shore,
-a fisherman's hut and a jetty. Beyond the water bandits have their camp in a clearing. The road then leaves for wherever is next.
+a fisherman's hut and a jetty. Beyond the water bandits have their camp in a clearing. The road then leaves for the town on
+the hill, which is in tools/hill.py.
 
-Everything here lies between land.END and land.Z1. The stream runs into the lake in the north and out of it in the south.
+Everything here lies between land.END and hill.BEGINS, only the road goes on. The stream runs into the lake in the north and out of it in the south.
 """
 
 from contextlib import contextmanager
@@ -10,6 +11,7 @@ from functools import lru_cache
 import cv2
 import numpy as np
 
+import hill
 import land as L
 
 S, N, E, W = 0.0, np.pi, np.pi / 2, -np.pi / 2
@@ -17,8 +19,9 @@ S, N, E, W = 0.0, np.pi, np.pi / 2, -np.pi / 2
 # The first points are the last of the town's south street, so that one runs into the other.
 BEYOND = [(-73, 830), (-78, 875), (-85, 920), (-81, 965), (-67, 1005), (-53, 1045), (-46, 1095), (-46, 1160)]
 TRACK = (1.0, 0.35, [(-84, 921), (-74, 917), (-63, 911.5), (-53, 909)])
-# Through the old wood it winds, so that nobody sees far along it.
-ROADS = {"road": (2.3, 0.62, [(-48, 600), (-46.5, 634), (-37, 660), (-33, 686), (-43, 709), (-61, 727), (-71, 748), (-67, 772), (-64, 795)] + BEYOND), "track": TRACK}
+# Through the old wood it winds, so that nobody sees far along it. SHORT is the road as it was when the world stopped at the lake.
+SHORT = {"road": (2.3, 0.62, [(-48, 600), (-46.5, 634), (-37, 660), (-33, 686), (-43, 709), (-61, 727), (-71, 748), (-67, 772), (-64, 795)] + BEYOND), "track": TRACK}
+ROADS = {"road": (*SHORT["road"][:2], SHORT["road"][2][:-1] + hill.ROAD), "track": TRACK}
 # It used to run straight. Whatever was planted by chance then is still planted so, and only then changed: tools/place.py.
 STRAIGHT = {"road": (2.3, 0.62, [(-48, 600), (-46, 650), (-44, 700), (-54, 745), (-67, 786)] + BEYOND), "track": TRACK}
 now = dict(roads=ROADS, banks=True)
@@ -171,7 +174,15 @@ def shape(x, z, h):
     k = 1 - L.smooth(16, 74, lake)
     H = H * (1 - k) + np.minimum(top + rise, np.maximum(H, top + 0.4 * rise)) * k
     # Nowhere lower than the water that it holds.
-    H = np.maximum(H, top + 0.10 * L.smooth(0, 2.5, lake)) * (lake > 0) + H * (lake <= 0)
+    least = top + 0.10 * L.smooth(0, 2.5, lake)
+    if not hill.now["old"]:
+        # But south of it the land goes on down with the river, which finds its way out.
+        least = least - 60 * L.smooth(3, 24, lake) * L.smooth(985, 1012, Z)
+        out_, along = L.near_stream(X, Z)
+        k = (1 - L.smooth(0.6, 6.5, out_ - L.width(along))) * L.smooth(996, 1008, Z)
+        H = H * (1 - k) + np.minimum(H, h[pick]) * k
+        least = least - 60 * k
+    H = np.maximum(H, least) * (lake > 0) + H * (lake <= 0)
     deep = np.maximum(-lake, 0)
     # Round the jetty one can always stand.
     c, s = np.cos(JETTY[2]), np.sin(JETTY[2])
