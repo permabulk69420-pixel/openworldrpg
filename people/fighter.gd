@@ -196,19 +196,22 @@ func _process_modification_with_delta(_delta: float) -> void:
     }
 
 func _arm(i: int, blade: Transform3D) -> void:
+    var held: Dictionary = hands["l" if i == 0 else "r"]
+    var hold := blade.basis
+    if i == 0:
+        # The left palm faces the other way.
+        hold = Basis(-hold.x, hold.y, -hold.z)
+    var turned: Basis = hold * (held.hold as Basis)
+    _reach(i, turned, blade.origin + blade.basis.y * (ARM_LEFT if i == 0 else 0.) - turned * (held.centre as Vector3))
+
+## The arm that puts a hand there, turned like that.
+func _reach(i: int, turned: Basis, wrist: Vector3) -> void:
     var s := "l" if i == 0 else "r"
     var collar := StringName("clavicle_" + s)
     var upper := StringName("upperarm_" + s)
     var fore := StringName("lowerarm_" + s)
     var hand := StringName("hand_" + s)
     _follow(collar)
-    var held: Dictionary = hands[s]
-    var hold := blade.basis
-    if i == 0:
-        # The left palm faces the other way.
-        hold = Basis(-hold.x, hold.y, -hold.z)
-    var turned: Basis = hold * (held.hold as Basis)
-    var wrist: Vector3 = blade.origin + blade.basis.y * (ARM_LEFT if i == 0 else 0.) - turned * (held.centre as Vector3)
     # The shoulder rises and comes forward to help a long reach.
     now[collar] = now[&"spine_03"]
     _follow(upper)

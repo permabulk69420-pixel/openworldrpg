@@ -80,7 +80,7 @@ const FOLK := {
         "hello": ["What'll it be?", "Take a seat."],
         "says": [["What is there to eat and drink?", "trade"],
             ["Is it always this quiet?", "In the day, yes. They come in when the work's done. Drovers and tanners, mostly."],
-            ["What's under the hatch?", "The cellar. I keep the beer down there."],
+            ["What's under the hatch?", "The cellar. They fight down there. You can go and look, if you want."],
             ["Do you have a bed?", "No, the rooms upstairs are let. Try the inn on the square."], ["Goodbye.", "bye"]],
         "sells": {&"ale": 12, &"loaf": 4, &"cheese": 3, &"sausage": 4},
         "buys": [&"venison", &"sausage", &"bacon", &"loaf", &"cheese", &"apples", &"mug"],

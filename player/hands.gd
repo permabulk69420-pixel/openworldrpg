@@ -7,6 +7,7 @@ const Hand := preload("hand.gd")
 var hands: Array[Hand] = []
 var grip_to_forward: Array[Basis] = [Basis.IDENTITY, Basis.IDENTITY]
 var grasp: Array[Dictionary] = [{}, {}] # how the fingers of each hand close round what it holds
+var fists := false # the index closes with the rest
 var points: Array[bool] = [false, false] # at something in the book
 
 func _ready() -> void:
@@ -26,7 +27,9 @@ func _process(delta: float) -> void:
         elif hands[i].visible:
             var grip := clampf(controllers[i].get_float(&"grip"), 0., 1.)
             var flex := clampf(controllers[i].get_float(&"trigger"), 0., 1.)
-            if points[i] and grip < .5:
+            if fists and grip > .4:
+                hands[i].pose(Vector3.ONE * smoothstep(.4, .75, grip), ease)
+            elif points[i] and grip < .5:
                 hands[i].pose(Vector3(.02 + .20 * flex, .42, .72), ease)
             else:
                 hands[i].pose(Vector3(.08 + .92 * flex, maxf(.12 + .48 * flex, grip), .14 + .86 * grip), ease)

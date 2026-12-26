@@ -19,6 +19,7 @@ var corner: Vector2
 var step: float
 var heights: PackedFloat32Array
 var fire: Vector3
+var fires := PackedVector3Array() # where there are several: the torches of the cellar
 var player: Node3D
 var chat: Array = [] # what the guests say to each other, from folk.gd
 var next := 0 # which line is next
@@ -41,6 +42,9 @@ func _ready() -> void:
     step = get_meta("air_step")
     heights = get_meta("air_heights")
     fire = to_global(spot(places.fire) + Vector3.UP * .2)
+    if places.has("fires"):
+        _torches()
+        return
     var hearth := Fire.new()
     hearth.wide = Vector2(.30, .16)
     hearth.tall = .46
@@ -50,6 +54,29 @@ func _ready() -> void:
     if places.has("fire_turn"):
         hearth.rotation.y = places.fire_turn
     add_child(hearth)
+
+func _torches() -> void:
+    for f: Array in places.fires:
+        fires.append(to_global(spot(f)))
+        var torch := Fire.new()
+        torch.wide = Vector2(.042, .042)
+        torch.tall = .23
+        torch.tongues = 6
+        torch.sparks = 0
+        torch.bed = false
+        torch.leads = fires.size() == 1
+        torch.speaks = fires.size() in [1, 3]
+        torch.loud = -6.
+        torch.position = spot(f)
+        add_child(torch)
+
+## The fire that somebody at `p` is lit by.
+func _by(p: Vector3) -> Vector3:
+    var best := fire
+    for f in fires:
+        if f.distance_squared_to(p) < best.distance_squared_to(p):
+            best = f
+    return best
 
 static func spot(p: Array) -> Vector3:
     return Vector3(p[0], p[1], p[2])
@@ -71,7 +98,7 @@ func seat(kind: String, where: Vector3, facing: float, clip: String, head: Node3
 func _light(p: Node3D) -> void:
     var at := p.global_position + Vector3.UP * 1.1
     var warm := _air(at)
-    var to := (fire - at).normalized() * minf(warm.w * 1.7, 1.6)
+    var to := (_by(at) - at).normalized() * minf(warm.w * 1.7, 1.6)
     # A candle on the table lights a face more than a fire across the room.
     for f: Array in places.flames:
         var way := to_global(spot(f)) - at
@@ -165,6 +192,6 @@ func _chatter(delta: float) -> void:
 
 func _warm() -> void:
     var at := player.global_position + Vector3.DOWN * .35 - player.global_basis.z * .3
-    RenderingServer.global_shader_parameter_set(&"sun_way", (fire - at).normalized())
+    RenderingServer.global_shader_parameter_set(&"sun_way", (_by(at) - at).normalized())
     RenderingServer.global_shader_parameter_set(&"sun_light", Vector3(3.4, 1.35, .40) * Fire.now)
-    RenderingServer.global_shader_parameter_set(&"shade_here", light_at(at))
+    RenderingServer.global_shader_parameter_set(&"shade_here", light_at(at) * (Vector3(.8, .36, 1.) if fires else Vector3.ONE))

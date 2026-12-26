@@ -84,7 +84,10 @@ func _step(at: Vector3, way: Vector3) -> void:
 ## Which of KINDS the player stands on.
 func under(at: Vector3) -> int:
     if doors.room:
-        # Flagstones in the round room of the herb shop, and boards everywhere else.
+        # Flagstones in the round room of the herb shop, in the taproom of the rough tavern and in its cellar, and boards
+        # everywhere else.
+        if doors.room.places.has("pit") or doors.room.places.get("doors") and doors.room.to_local(at).z > -.4:
+            return STONE
         return STONE if doors.room.places.get("brew") and doors.room.to_local(at).x < .4 else WOOD
     var x := floori(at.x) - corner.x
     var z := floori(at.z) - corner.y

@@ -28,9 +28,12 @@ class Door:
     var iron: MeshInstance3D
     var swing := 0. # how far it is lifted from the door
     var stand: Vector3 # where you are when you have come out of it
+    var look: Vector3 # and which way you look then, if it is not away from the door
 
 var outside: Array[Door] = []
 var inside: Door
+var further: Array[Door] = [] # those that lead from this room into another, and
+var back: Array[String] = [] # the rooms you have come through to get here
 var room: Node3D
 var hand := -1
 var door: Door
@@ -73,10 +76,11 @@ func _process(delta: float) -> void:
     var here: Array[Door] = []
     if room:
         here.append(inside)
+        here.append_array(further)
     else:
         here.assign(outside)
     for d in here:
-        if not room:
+        if d != inside:
             var away: float = d.ring.distance_to(head.global_position)
             if away < FETCH:
                 _fetch(d.room)
@@ -211,7 +215,20 @@ func _go() -> void:
     _sound("door")
     await fade(1.)
     _release()
-    if room:
+    if room and through != inside:
+        back.append(inside.room)
+        _leave()
+        await _go_in(through)
+    elif back:
+        # Up again, into the room above.
+        var from := inside.room
+        _leave()
+        var up: String = back.pop_back()
+        await _go_in(outside.filter(func(o: Door): return o.room == up)[0])
+        for d in further:
+            if d.room == from:
+                _stand(d.stand, d.look)
+    elif room:
         _come_out()
     else:
         await _go_in(through)
@@ -235,6 +252,15 @@ func _go_in(through: Door) -> void:
     inside.out = Vector3(places.door.faces[0], places.door.faces[1], places.door.faces[2])
     inside.stand = through.stand
     inside.iron = _iron(room)
+    for d: Dictionary in places.get("doors", []):
+        var o := Door.new()
+        o.room = d.room
+        o.ring = room.to_global(room.spot(d.ring))
+        o.out = room.spot(d.faces)
+        o.stand = room.to_global(room.spot(d.stand))
+        o.look = room.spot(d.look)
+        o.iron = _iron(room)
+        further.append(o)
     # The world waits outside.
     world.visible = false
     world.set_process(false)
@@ -247,9 +273,29 @@ func _go_in(through: Door) -> void:
     _stand(room.to_global(room.spot(places.door.stand)), inside.out)
     room.chat = room.Folk.CHAT.get(through.room, [])
     room.enter(head)
+    if places.has("pit"):
+        var pit: Node3D = preload("res://pit/pit.gd").new()
+        pit.doors = self
+        pit.room = room
+        pit.head = head
+        pit.hands = hands
+        pit.player = player
+        pit.carry = carry
+        pit.combat = combat
+        pit.life = get_tree().get_first_node_in_group(&"life")
+        room.add_child(pit)
     went.emit(through.room)
 
+## Out of a room and not into the world.
+func _leave() -> void:
+    room.leave()
+    world.indoors = null
+    further.clear()
+    room.queue_free()
+    room = null
+
 func _come_out() -> void:
+    further.clear()
     room.leave()
     world.indoors = null
     world.come_back()

@@ -10,7 +10,13 @@ const QUIET := 12. # and between two tunes
 var next := 0
 var wait := FIRST
 
+var hushed := false # somewhere it has no business to be
+
+func hush(on: bool) -> void:
+    hushed = on
+
 func _ready() -> void:
+    add_to_group(&"music")
     volume_db = LOUD
     ResourceLoader.load_threaded_request(_path())
 
@@ -18,6 +24,7 @@ func _path() -> String:
     return "res://music/%s.res" % TUNES[next]
 
 func _process(delta: float) -> void:
+    volume_db = move_toward(volume_db, LOUD - (45. if hushed else 0.), delta * 25.)
     if playing:
         return
     wait -= delta

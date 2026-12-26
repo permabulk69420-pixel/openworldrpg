@@ -41,6 +41,12 @@ ROOMS = {
         around=((0.6, 1.7, 3.4), (-4.0, 0.18, -0.2), (4.0, 2.7, 8.0)), noon=(1.8, (0.95, 1.02, 1.18)), heights=(0.7, 1.4, 2.2, 3.9, 4.6),
         guests=(("landlord", None, "wipe,lean"), ("sleeper", "window", "sleep"), ("tanner", "hall_west", "listen,listen,drink"), ("drover", "hall_east", "listen,drink")),
     ),
+    # Under it. No day comes down here: the light of the circle stays as it is, and that of the torches flickers.
+    "hill_cellar": dict(
+        kits=("cellar", "cellar_fine"), places="source/cellar_places.json", density=(16, 26) if DRAFT else (38, 72),
+        day=(0, 0, 0), candle=(0.070, 0.0345, 0.0117), hearth=5.0, hearth_wide=0.075, gain=(6.5, 0.85), fill=(0.0015, 0.0016, 0.002), eye=(0.04, 0.30, 0.02), white=(0.74, 1.03, 1.85), share=(0.020, 0.012, 0.005), over=2.5,
+        around=((0.0, 1.7, 0.0), (-5.6, 0.18, -5.2), (5.6, 2.98, 5.2)), heights=(0.7, 1.4, 2.0), guests=(),
+    ),
 }
 t0 = time.time()
 say = lambda *a: print("%5.0f s" % (time.time() - t0), *a, flush=True)
@@ -106,7 +112,9 @@ def for_the_game(places, R):
     seats[None] = (keeper["pos"], keeper["yaw_deg"])
     ring, faces = np.array(places["door"]["ring"], float), np.array(places["door"]["ring_facing"], float)
     stand = [ring[0], places["floor_y_at_door"], ring[2]] + faces * 0.75
-    return ({"fire_turn": places["fire_turn"]} if "fire_turn" in places else {}) | dict(
+    more = {k: places[k] for k in ("fire_turn", "fires", "up", "pit") if k in places}
+    more["doors"] = [dict(room=d["room"], ring=d["ring"], faces=d["ring_facing"], stand=d["stand"], look=d["look"]) for d in places.get("doors", [])]
+    return more | dict(
         fire=places["fire"], flames=places["flames"], floor=places["floor_y"], stair=places.get("stair"), door=dict(ring=ring.tolist(), faces=faces.tolist(), stand=stand.tolist()),
         brew=places.get("brew"), chest=R.get("chest"), loose=places.get("loose", []), around=R.get("around"), guests=[dict(who=who, at=seats[seat][0], faces=np.radians(seats[seat][1]), does=does) for who, seat, does in R["guests"]],
     )
@@ -159,9 +167,12 @@ def room(name):
     candles = [flame(np.add(f, (0, 0.022, 0)), 0.011, R["candle"]) for f in places["flames"]]
     # A dish of coals: wider, redder and weaker than a candle.
     candles += [flame(f, 0.05, np.multiply(R["candle"], (0.026, 0.019, 0.012))) for f in places.get("glows", [])]
+    # What hangs in its own shadow sheds its light from a little below.
+    candles += [flame(f, 0.05, np.multiply(R["candle"], 14.0)) for f in places.get("lamps", [])]
     lamps += candles
     hearth = np.array(places["fire"], float)
-    fire = [flame(hearth + (0, 0.16, 0), R["hearth_wide"], (R["hearth"],) * 3)]
+    fires = np.array(places.get("fires", [places["fire"]]), float)
+    fire = [flame(f + (0, 0.16 if len(fires) == 1 else 0.05, 0), R["hearth_wide"], (R["hearth"],) * 3) for f in fires]
     arrays, at, data = {}, 0, []
 
     def add(key, a):
@@ -206,6 +217,9 @@ def room(name):
             dark = scene.light(q, n, candles, k, 3, 13)
             np.savez(keep, steady=dark)
         steady = by_day(steady, dark, R)
+        if "share" in R:  # some of the torches' light does not flicker, and is not as red
+            dark = dark * R["over"] + warm * np.float32(R["share"])
+            steady = dark * np.float32(R["white"])
         # After a while by candlelight the eye takes it for less yellow than it is.
         dark, dark_warm = eyes(dark * np.float32(R["white"]), warm, R)
         say(kit, "lit,", len(p), "spots")
@@ -237,9 +251,14 @@ def room(name):
         total += scene.light(grid, np.tile(d, (len(grid), 1)), lamps, 64, 3) / 6
         dark += scene.light(grid, np.tile(d, (len(grid), 1)), candles, 64, 3, 13) / 6
     total, dark = by_day(total, dark, R), dark * np.float32(R["white"])
-    to = hearth - grid
-    to /= np.linalg.norm(to, axis=1, keepdims=True)
-    warm = scene.light(grid, to.astype(np.float32), fire, 64, 2)[:, :1]
+    warm = np.zeros((len(grid), 1), np.float32)
+    for f in fires:
+        to = f - grid
+        to /= np.linalg.norm(to, axis=1, keepdims=True)
+        warm = np.maximum(warm, scene.light(grid, to.astype(np.float32), fire, 64, 2)[:, :1])
+    if "share" in R:
+        dark = dark * R["over"] + warm * np.float32(R["share"])
+        total = dark
     for key, steady in (("air", total), ("air_night", dark)):
         add(key, np.c_[eyes(steady, warm, R)].reshape(len(y), len(z), len(x), 4).astype(np.float32))
     PACK.mkdir(parents=True, exist_ok=True)

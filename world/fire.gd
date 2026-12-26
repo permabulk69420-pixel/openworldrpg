@@ -16,6 +16,7 @@ const Sparks := preload("shaders/sparks.gdshader")
 @export var loud := 0. # decibels on top
 @export var leads := true # the light of the place goes by this one
 static var now := 1. # how bright it burns at this moment
+static var gusts := 0. # 1 in a cellar with a draught: it burns far less evenly
 static var eyes := 1. # how much its light seems, which is more in the dark
 var paints: Array[ShaderMaterial] = []
 var clock := randf() * 50.
@@ -60,6 +61,8 @@ func _process(delta: float) -> void:
         return
     # The light of it on everything round about.
     now = 1. + .10 * sin(clock * 7.3) * sin(clock * 4.1 + 1.) + .07 * sin(clock * 13.7 + 2.) + .05 * sin(clock * 23.1)
+    if gusts > 0.:
+        now += gusts * (.24 * sin(clock * 5.1 + 2. * sin(clock * 1.7)) * sin(clock * 2.3) - .40 * pow(maxf(0., sin(clock * 1.13) * sin(clock * .71 + 2.)), 6.) + .07 * sin(clock * 17.) * sin(clock * 3.1))
     now *= lerpf(.35, 1., minf(heat, 1.6)) * eyes
     RenderingServer.global_shader_parameter_set(&"fire_now", now)
 

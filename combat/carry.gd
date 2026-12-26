@@ -13,6 +13,7 @@ var holds: Array[StringName] = [&"", &""]
 var closed: Array[bool] = [false, false]
 var just: Array[bool] = [false, false] # closed in this frame
 var seen: Array[bool] = [false, false]
+var fists := false # a closed hand is a fist, and takes hold of nothing
 var yaw := NAN # which way the body faces, in the space the player walks round in
 
 func _ready() -> void:
@@ -23,9 +24,11 @@ func _process(delta: float) -> void:
     for i in 2:
         var grip := controllers[i].get_float(&"grip")
         var now := grip > (.35 if closed[i] else .6)
-        just[i] = now and not closed[i]
+        just[i] = now and not closed[i] and not fists
         closed[i] = now
         seen[i] = hands.hands[i].visible
+    hands.fists = fists
+    for i in 2:
         if holds[i] == &"":
             hands.grasp[i] = {}
     var way := -head.basis.z

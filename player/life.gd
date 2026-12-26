@@ -22,6 +22,7 @@ var spared := 0.
 var beat := 0. # where the heart is between two strokes
 var pound := 0.
 var down := false
+var daze := 0. # from fists, which leave no wound behind
 var veil := MeshInstance3D.new()
 var paint := ShaderMaterial.new()
 var heart := AudioStreamPlayer.new()
@@ -92,7 +93,7 @@ func _process(delta: float) -> void:
     spared -= delta
     if not down:
         wounds = maxf(0., wounds - delta * MENDS)
-    var bad := clampf((wounds - NUMB) / (1. - NUMB), 0., 1.)
+    var bad := maxf(clampf((wounds - NUMB) / (1. - NUMB), 0., 1.), smoothstep(.12, 1., daze) * .9)
     pound = maxf(0., pound - delta * 3.2)
     veil.visible = bad > 0. and not down
     if not veil.visible:
@@ -138,6 +139,32 @@ func _fall() -> void:
     await get_tree().create_timer(.5).timeout
     # The eyes open, close, and open.
     for to: Array in [[.45, .7], [1., .3], [0., 1.1]]:
+        await _lids(to[0], to[1])
+    doors.busy = false
+
+## Put on your back by a fist: you come to in the same room, where they have dragged you, sore and no worse. `then` is done
+## while it is dark.
+func floored(where: Vector3, look: Vector3, then: Callable) -> void:
+    if down or doors.busy:
+        return
+    down = true
+    doors.busy = true
+    player.set_physics_process(false)
+    player.velocity = Vector3.ZERO
+    var origin: Node3D = head.get_parent()
+    var was := origin.position.y
+    var sink := create_tween()
+    sink.tween_property(origin, "position:y", was - .45, .45).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+    await get_tree().create_timer(.18).timeout
+    await doors.fade(1.)
+    await get_tree().create_timer(2.2).timeout
+    origin.position.y = was
+    then.call()
+    wounds = maxf(wounds, .20)
+    doors._stand(where, look)
+    player.set_physics_process(true)
+    down = false
+    for to: Array in [[.45, .6], [1., .3], [0., .9]]:
         await _lids(to[0], to[1])
     doors.busy = false
 

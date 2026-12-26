@@ -140,7 +140,9 @@ def tap_shell(b):
     for w, u, y in ((right, 2.2, 1.75), (front, 2.6, 0.5), (left, 1.6, 0.6)):
         bare_stone(b, w, u, y)
     # Flagstones, wet more often than not.
-    T.flags(b, AX0, AX1, AZ0 - 0.45, AZ1, FY, 0.55)
+    x0, x1, z0, z1 = HATCH[0] - 0.08, HATCH[1] + 0.08, HATCH[2] - 0.08, HATCH[3] + 0.08
+    for q in ((AX0, AX1, AZ0 - 0.45, z0), (AX0, x0, z0, z1), (x1, AX1, z0, z1), (AX0, AX1, z1, AZ1)):
+        T.flags(b, *q, FY, 0.55)
     # The ceiling, close over one's head: boards on joists on one great beam.
     boards_over(b, AX0 - 0.05, AX1 + 0.05, AZ0 - 0.05, AZ1 + 0.05, LOW)
     bz = 3.62
@@ -219,31 +221,56 @@ def street_door(b):
     col(b, x0 - 0.1, x1 + 0.1, FY, y1 + 0.2, zl - 0.02, zl + 0.25)
 
 
+HATCH = (-3.80, -2.38, 6.30, 7.62)  # the way down to the cellar (tools/cellar.py)
+
+
 def cellar(b):
-    """Two flaps over the steps down, with a bar through their rings and a lock on it."""
-    x0, x1, z0, z1 = -3.80, -2.38, 6.30, 7.62
+    """The flap over the steps, thrown back against the wall, and the steps as far as one can see them. The ring on it is the
+    game's."""
+    x0, x1, z0, z1 = HATCH
     y = FY + 0.012
-    for a, c, d in (((x0, z0 - 0.06), (x1, z0 - 0.06), 0), ((x0, z1 + 0.06), (x1, z1 + 0.06), 0), ((x0 - 0.06, z0 - 0.12), (x0 - 0.06, z1 + 0.12), 1), ((x1 + 0.06, z0 - 0.12), (x1 + 0.06, z1 + 0.12), 1)):
-        beam(b, (a[0], y, a[1]), (c[0], y, c[1]), 0.12, 0.07, c=0.012, adze=0.004, tone=0.38)
-    m = (x0 + x1) / 2
-    for s, a, c in ((-1, x0, m), (1, m, x1)):
-        n = 4
-        for i in range(n):
-            wd = (z1 - z0) / n
-            z = z0 + wd * (i + 0.5)
-            bar(b, (a + 0.006, y + 0.012, z), (c - 0.006, y + 0.012, z), wd - 0.008, 0.05, "plank", 0.008, segs=4, adze=0.003, tone=b.tone(0.16, 0.42), grime=0.75)
-        for z in (z0 + 0.22, z1 - 0.22):
-            e, f = (a + 0.01, a + 0.52) if s < 0 else (c - 0.01, c - 0.52)
-            bar(b, (e, y + 0.043, z), (f, y + 0.043, z), 0.06, 0.010, "iron", 0.002, taper=0.6, tone=0.35)
-            for t in (0.1, 0.4, 0.7, 0.95):
-                lathe(b, (e + (f - e) * t, y + 0.047, z), [(0.012, 0), (0.008, 0.007), (0, 0.009)], 8, "iron", tone=0.45)
-        for z in ((z0 + z1) / 2,):
-            T.hoop(b, (m + s * 0.09, y + 0.062, z), 0.034, 0.008, "iron", 14, axis=(1, 0, 0), sect=6, tone=0.42)
-    zc = (z0 + z1) / 2
-    bar(b, (m - 0.26, y + 0.076, zc), (m + 0.26, y + 0.076, zc), 0.032, 0.020, "iron", 0.004, tone=0.4)
-    block = [(0.0, 0), (0.050, 0), (0.054, 0.010), (0.054, 0.034), (0.050, 0.044), (0, 0.044)]
-    lathe(b, (m + 0.20, y + 0.042, zc + 0.075), block, 18, "iron", tone=0.5)
-    T.hoop(b, (m + 0.19, y + 0.062, zc + 0.022), 0.034, 0.007, "iron", 14, axis=(0, 1, 0), sect=6, tone=0.5)
+    for a, c in (((x0, z0 - 0.06), (x1, z0 - 0.06)), ((x0, z1 + 0.06), (x1, z1 + 0.06)), ((x0 - 0.06, z0 - 0.12), (x0 - 0.06, z1 + 0.12)), ((x1 + 0.06, z0 - 0.12), (x1 + 0.06, z1 + 0.12))):
+        beam(b, (a[0], y, a[1]), (c[0], y, c[1]), 0.12, 0.09, c=0.012, adze=0.004, tone=0.38)
+    # The shaft.
+    deep = -1.9
+    dark = lambda p: max(0.10, 0.62 * smooth01(deep, FY, p.y))
+    for o, u, n, ln in (((x0, deep, z0), (0, 0, 1), (1, 0, 0), z1 - z0), ((x1, deep, z0), (0, 0, 1), (-1, 0, 0), z1 - z0), ((x0, deep, z0), (1, 0, 0), (0, 0, 1), x1 - x0), ((x0, deep, z1), (1, 0, 0), (0, 0, -1), x1 - x0)):
+        T.surface(b, o, u, UP, ln, FY - deep, "rubble", n, 0.2, wave=0.03, grime=dark, tone=0.4)
+    facing(b, [(x0, deep, z0), (x1, deep, z0), (x1, deep, z1), (x0, deep, z1)], "coal", UP, grime=0.2)
+    # Steps, from the side of the room down towards the wall.
+    n = 7
+    for i in range(n):
+        h, x = FY - 0.20 - 0.235 * i, x1 - 0.16 - 0.175 * i
+        bar(b, (x, h, z0 + 0.05), (x, h, z1 - 0.05), 0.245, 0.045, "plank", 0.010, segs=6, adze=0.006, tone=b.tone(0.16, 0.42), grime=dark(V((0, h, 0))))
+    for z in (z0 + 0.045, z1 - 0.045):
+        beam(b, (x1 - 0.02, FY - 0.13, z), (x1 - 0.02 - 0.175 * n, FY - 0.13 - 0.235 * n, z), 0.06, 0.20, tone=0.35, grime=0.5)
+    # A post to hold on to on the way down, with the game's ring on it, and a rail from there to the wall.
+    luck = b.rng.getstate()  # what is made after this stays as it was
+    px, pz = x1 + 0.06, z0 - 0.06
+    beam(b, (px, FY, pz), (px, FY + 1.16, pz), 0.12, 0.12, up=(0, 0, 1), c=0.014, adze=0.005, tone=0.36, grime=0.7)
+    lathe(b, (px, FY + 1.16, pz), [(0.070, 0), (0.078, 0.018), (0.060, 0.040), (0, 0.046)], 12, "beam", tone=0.40)
+    beam(b, (px, FY + 1.03, pz), (x0 - 0.15, FY + 1.03, pz), 0.05, 0.08, c=0.012, adze=0.005, sag=0.012, tone=0.38, grime=0.7)
+    beam(b, (x0 + 0.02, FY, pz), (x0 + 0.02, FY + 1.02, pz), 0.09, 0.09, up=(0, 0, 1), c=0.012, adze=0.005, tone=0.36, grime=0.7)
+    lathe(b, (px + 0.061, FY + 1.045, pz), [(0.030, 0), (0.026, 0.006), (0.012, 0.010), (0, 0.010)], 14, "iron", axis=(1, 0, 0), tone=0.4)
+    col(b, x0 - 0.1, px + 0.06, FY, FY + 1.1, pz - 0.06, pz + 0.06)
+    b.rng.setstate(luck)
+    # The flap, on its hinges, leaning on the wainscot.
+    lean = 0.10
+    at = lambda u, h, out=0.0: V((x0 - 0.045 - lean * h + out, FY + 0.05 + h, u))
+    tall, k = x1 - x0 - 0.02, 6
+    for i in range(k):
+        wd = (z1 - z0) / k
+        u = z0 + wd * (i + 0.5)
+        bar(b, at(u, 0), at(u, tall), wd - 0.007, 0.048, "plank", 0.008, up=(1, 0, 0), segs=6, adze=0.004, tone=b.tone(0.16, 0.42), grime=0.75)
+    for h in (0.24, tall - 0.22):
+        beam(b, at(z0 + 0.04, h, 0.045), at(z1 - 0.04, h, 0.045), 0.05, 0.10, up=(1, 0, 0), adze=0.004, tone=0.36)
+        for i in range(k):
+            lathe(b, at(z0 + (z1 - z0) / k * (i + 0.5), h, 0.070), [(0.013, 0), (0.009, 0.007), (0, 0.009)], 8, "iron", axis=(1, 0, 0), tone=0.45)
+    for u in (z0 + 0.25, z1 - 0.25):
+        bar(b, at(u, -0.03, 0.030), at(u, 0.52, 0.030), 0.05, 0.010, "iron", 0.002, up=(1, 0, 0), taper=0.6, tone=0.35)
+    lathe(b, at(z0 + 0.30, 1.03, 0.026), [(0.034, 0), (0.030, 0.006), (0.012, 0.010), (0, 0.010)], 14, "iron", axis=(1, 0, 0), tone=0.4)
+    # One does not fall in.
+    col(b, x0 - 0.1, x1 + 0.02, FY, FY + 0.95, z0 - 0.02, z1 + 0.1)
 
 
 def tap_things(b):
@@ -653,7 +680,8 @@ def main():
     PLACES.write_text(json.dumps(dict(
         note="Kit coordinates (glTF): x right, y up, +z to the street. yaw_deg: about +y, 0 faces +z, 90 faces +x.",
         floor_y=FY, floor_y_at_door=FY, upper_floor_y=UY, door=dict(ring=[DOOR[1] - 0.17, 1.15, AZ1 + 0.205], ring_facing=[0, 0, -1]),
-        fire=list(FIRE), fire_turn=-math.pi / 2, seats=SEATS, keeper=dict(pos=[-2.6, FY, 3.6], facing=[1, 0, 0], yaw_deg=90),
+        fire=list(FIRE), fire_turn=-math.pi / 2, doors=[dict(room="hill_cellar", ring=[HATCH[1] + 0.06 + 0.075, FY + 0.975, HATCH[2] - 0.06], ring_facing=[1, 0, 0], stand=[-1.62, FY, 6.72], look=[0.75, 0, -0.65])],
+        glows=[[-3.1, -1.45, 7.0]], seats=SEATS, keeper=dict(pos=[-2.6, FY, 3.6], facing=[1, 0, 0], yaw_deg=90),
         flames=T.FLAMES, loose=F.LOOSE, windows=T.EXTRA.get("windows", []),
     ), indent=1))
 

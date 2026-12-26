@@ -1,0 +1,29 @@
+[remap]
+
+importer="cubemap_texture"
+type="CompressedCubemap"
+uid="uid://kppd7yqndwff"
+path.s3tc="res://.godot/imported/hill_cellar_night.webp-e20062e34e3ae42bd2217059457b31bc.s3tc.ccube"
+path.etc2="res://.godot/imported/hill_cellar_night.webp-e20062e34e3ae42bd2217059457b31bc.etc2.ccube"
+metadata={
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
+}
+
+[deps]
+
+source_file="res://world/rooms/hill_cellar_night.webp"
+dest_files=["res://.godot/imported/hill_cellar_night.webp-e20062e34e3ae42bd2217059457b31bc.s3tc.ccube", "res://.godot/imported/hill_cellar_night.webp-e20062e34e3ae42bd2217059457b31bc.etc2.ccube"]
+
+[params]
+
+compress/mode=2
+compress/high_quality=false
+compress/lossy_quality=0.7
+compress/uastc_level=0
+compress/rdo_quality_loss=0.0
+compress/hdr_compression=1
+compress/channel_pack=0
+mipmaps/generate=true
+mipmaps/limit=-1
+slices/arrangement=3
