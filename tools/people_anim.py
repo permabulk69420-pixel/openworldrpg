@@ -1,6 +1,9 @@
 """Posing: every clip is a function time -> pose parameters; a solver turns parameters into bone
 rotations (two-bone IK for arms and legs, grips solved on the fingers).  Directions are Blender's:
 the person faces -Y, their right hand is at -X.  A "D" matrix is a bone's world rotation from rest."""
+import json
+from pathlib import Path
+
 import numpy as np, bpy
 from mathutils import Matrix
 
@@ -145,6 +148,11 @@ class Rig:
         """P: dict of pose parameters -> (D per bone, pelvis offset, joint positions)."""
         R = self.rest
         D = {b: I3 for b in self.bones}
+        step = P.get("step")
+        if step:                                                 # lengths in legs: see walking()
+            leg = sum(np.linalg.norm(R[a] - R[b]) for a, b in (("calf_l", "thigh_l"), ("foot_l", "calf_l")))
+            at = np.asarray(step["hip"]) * leg
+            P = dict(P, hip=np.asarray(P.get("hip", (0, 0, 0)), float) + (at[0], at[1], R["foot_l"][2] + at[2] - R["thigh_l"][2]))
         pos = {"Root": R["Root"], "pelvis": R["pelvis"] + np.asarray(P.get("hip", (0, 0, 0)), float)}
 
         def child(b):
@@ -186,6 +194,12 @@ class Rig:
                 c0, u0 = hand.grip(radius or 0.017)
                 Dh = frame(gd, pn) @ frame(u0, hand.n).T
                 wrist = np.asarray(gp, float) - Dh @ (c0 - hand.wrist)
+            elif "swing_" + s in P:       # (wrist from the shoulder, in arms; how far out; palm normal)
+                far, out, pn = P["swing_" + s]
+                l1, l2 = np.linalg.norm(R[f] - R[u]), np.linalg.norm(R[h] - R[f])
+                wrist = pos[u] + np.asarray(far) * (l1 + l2) + np.array([sg * out, 0, 0])
+                elbow, wrist, _ = two_bone(pos[u], wrist, l1, l2, P["elbow_" + s])
+                Dh = frame(n_(wrist - elbow) + np.array([0, 0, -0.35]), pn) @ frame(hand.f, hand.n).T
             else:                          # (wrist position, finger direction, palm normal)
                 wp, fd, pn = P["hand_" + s]
                 Dh = frame(fd, pn) @ frame(hand.f, hand.n).T
@@ -217,6 +231,9 @@ class Rig:
             # legs
             t, c_, ft, ball = "thigh_" + s, "calf_" + s, "foot_" + s, "ball_" + s
             child(t)
+            if step:
+                self.tread(s, step, leg, D, pos)
+                continue
             off = P.get("foot_" + s, (0, 0, 0))                   # offset from the rest ankle
             yaw = P.get("footyaw_" + s, sg * 8.0)
             ank = R[ft] + np.asarray(off, float)
@@ -249,6 +266,74 @@ class Rig:
             s_ = np.linalg.norm(a)
             D["prop"] = rot(a, np.arctan2(s_, np.dot(rest_axis, n_(axis)))) if s_ > 1e-6 else I3
         return D, pos["pelvis"] - R["pelvis"], pos
+
+    def tread(self, s, step, leg, D, pos):
+        """A leg in a walk: the heel comes down first, the foot rolls over the ball, and the toes stay behind on the ground."""
+        R, (f, pitch, yaw, down) = self.rest, step[s]
+        t, c_, ft, ball = "thigh_" + s, "calf_" + s, "foot_" + s, "ball_" + s
+        a0 = n_(R[ball] - R[ft])
+        turn = rot((0, 0, 1), np.radians(yaw) - np.arctan2(a0[0], -a0[1]))
+        side_ = rot((0, 0, 1), np.radians(yaw)) @ np.array([1.0, 0, 0])
+        Df = rot(side_, np.radians(-pitch)) @ turn
+        ank = np.array([f[0] * leg, R["thigh_" + s][1] + f[1] * leg, R[ft][2] + f[2] * leg])
+        heel, under = np.array([0, 0.045, -R[ft][2]]), R[ball] - R[ft]
+        under = np.array([under[0], under[1], -R[ft][2]])
+        low = min((Df @ heel)[2], (Df @ under)[2])               # the lowest of the sole, from the ankle
+        ank[2] += (-low - ank[2]) * down
+        ank[2] = max(ank[2], -low)
+        l1, l2 = np.linalg.norm(R[c_] - R[t]), np.linalg.norm(R[ft] - R[c_])
+        fwd = rot((0, 0, 1), np.radians(yaw * 0.6)) @ np.array([0, -1.0, 0])
+        knee, ank, side = two_bone(pos[t], ank, l1, l2, fwd)
+        D[t] = frame(knee - pos[t], side) @ frame(R[c_] - R[t], (0, -1, 0)).T
+        D[c_] = frame(ank - knee, side) @ frame(R[ft] - R[c_], (0, -1, 0)).T
+        D[ft] = Df
+        pos[c_], pos[ft], pos[ball] = knee, ank, ank + Df @ (R[ball] - R[ft])
+        off = np.clip((ank + Df @ under)[2] / 0.05, 0, 1) if pitch < 0 else 1.0
+        D[ball] = rot(side_, np.radians(-pitch * off)) @ turn
+
+
+# ---------------------------------------------------------------- walking
+WALKS = json.loads(Path("source/walks.json").read_text())
+
+
+def walking(name, leg, speed=None, out=(0.0, 0.0), lean=1.0, swing=1.0, twist=1.0, roll=0.85, stride=0.9, tall=0.022):
+    """(seconds, function of time) of a captured walk (tools/gait.py). leg is how long theirs is, speed what they really
+    go at in metres a second; the clip is made as long as that takes, so that the feet stay where they are put.
+    stride shortens the steps, and tall lifts the hips by so many legs, for straighter knees."""
+    W = {k: np.array(x) for k, x in WALKS[name].items()}
+    ground = W["seconds"] * W["speed"] * leg * stride
+    for k in ("foot_l", "foot_r", "hip"):
+        W[k] = W[k] * (1, stride, 1) + (0, 0, tall if k == "hip" else 0)
+    dur = round(ground / speed * FPS) / FPS if speed else round(float(W["seconds"]) * FPS) / FPS
+    n = len(W["hip"])
+
+    def at(k, t):
+        u = (t / dur * n) % n
+        i = int(u)
+        return W[k][i] + (W[k][(i + 1) % n] - W[k][i]) * (u - i)
+
+    def pose(t):
+        pelvis, chest, head = at("pelvis", t) * twist, at("chest", t) * twist, at("head", t) * 0.6
+        P = dict(step=dict(hip=at("hip", t)), pelvis=pelvis + (1.0, 0, 0), spine=chest - pelvis + (lean, 0, 0), head=head - chest - (lean, 0, 0),
+                 shrug_l=0.0, shrug_r=0.0)
+        for s, sg, o in (("l", 1, out[0]), ("r", -1, out[1])):
+            P["step"][s] = (at("foot_" + s, t), float(at("pitch_" + s, t)) * roll, float(at("yaw_" + s, t)) * 0.5 + sg * 4.0, float(at("down_" + s, t)))
+            hand, mean = at("hand_" + s, t), W["hand_" + s].mean(0)
+            P["swing_" + s] = (mean + (hand - mean) * swing, o, np.array([-sg, 0.25, 0.0]))
+            P["elbow_" + s] = at("elbow_" + s, t) + (sg * 0.25, 0.1, 0)
+        return P
+
+    pose.speed = ground / dur
+    return dur, pose
+
+
+def carried(P, name, leg, at, height=1.30, tall=0.022):
+    """Where something held at `at` goes in a walk made by walking(): along with the body, turning about its middle at that height."""
+    turn = euler(*(P["pelvis"] + P["spine"] * (0.2 if height < 1.1 else 1.0)))
+    mid = np.array([0, 0, height])
+    hip = P["step"]["hip"]
+    rise = hip[2] - np.mean(WALKS[name]["hip"], axis=0)[2] - tall
+    return turn @ (np.asarray(at, float) - mid) + mid + np.array([hip[0] * leg, 0, rise * leg])
 
 
 # ---------------------------------------------------------------- keyframes

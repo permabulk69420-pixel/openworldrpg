@@ -1,6 +1,6 @@
 extends "res://people/person.gd"
-## One of the two guards. They walk their rounds day and night, keeping to the right of the street, and carry a torch
-## when it is dark. The round goes on when the player is too far off to see it.
+## A guard. They walk their rounds day and night, keeping to the right of the street, and carry a torch when it is dark.
+## The round goes on when the player is too far off to see it. One without a way to go stands where he is.
 
 const Torch := preload("res://things/torch.gd")
 const Things := preload("res://things/things.gd")
@@ -14,10 +14,11 @@ var stick: Node3D
 
 func _process(delta: float) -> void:
     if way.is_empty():
-        way = get_meta("way")
+        way = get_meta("way", PackedVector3Array())
     super(delta)
     if away >= GONE:
-        _go(delta)
+        if way:
+            _go(delta)
         return
     var dark: bool = world.hour > DUSK.y or world.hour < DUSK.x
     if dark != (stick != null) and unseen():
@@ -28,7 +29,7 @@ func _process(delta: float) -> void:
 
 func act(delta: float) -> void:
     var after := "_torch" if stick else ""
-    if rest > 0. or _blocked():
+    if way.is_empty() or rest > 0. or _blocked():
         rest -= delta
         play("idle" + after)
         return
@@ -50,12 +51,13 @@ func _go(delta: float) -> void:
         rest = way[next].y * randf_range(.8, 1.3)
         next = (next + 1) % way.size()
 
-## Somebody stands in front of him. When the two guards meet, one waits for the other.
+## Somebody stands in front of him. When two guards meet, one waits for the other.
 func _blocked() -> bool:
     var ahead := global_basis.z
     var there: Array[Vector3] = [player.global_position]
-    if name == &"guard_b":
-        there.append((get_node("../guard_a") as Node3D).global_position)
+    for other: Node3D in get_parent().get_children():
+        if other.get_script() == get_script() and String(other.name) < String(name):
+            there.append(other.global_position)
     for p in there:
         var to := p - global_position
         to.y = 0.

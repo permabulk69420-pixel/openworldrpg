@@ -1234,15 +1234,12 @@ def maid(base):
     return p
 
 
-def maid_clips(p, carry):
-    stance = dict(hip=v(0, 0, -0.012), pelvis=v(0, 0, 0), spine=v(1, 0, 0), head=v(1, 0, 0),
-                  foot_l=v(0.0, -0.035, 0), foot_r=v(-0.01, 0.02, 0), footyaw_l=12.0, footyaw_r=-12.0,
-                  hand_r=(v(-0.265, -0.015, 0.835), v(0.02, -0.10, -1), v(1, 0.08, 0)),
-                  elbow_r=v(-0.45, 0.85, -0.2), shrug_l=0.0, shrug_r=0.0, **carry)
-
-    def held(P, dp):
-        w, f, n = carry["hand_l"]
-        P["hand_l"] = (w + dp, f, n)
+def maid_clips(p, carry=None, gait="woman", speed=1.0, out=0.095, feet=0.0):
+    """Standing about and walking. carry is where the left hand holds something against the hip; without it both arms are free."""
+    hang = lambda sg: (v(sg * 0.265, -0.015, 0.835 * p.J["upperarm_l"][2] / 1.36), v(-sg * 0.02, -0.10, -1), v(-sg, 0.08, 0))
+    stance = dict(dict(hip=v(0, 0, -0.012), pelvis=v(0, 0, 0), spine=v(1, 0, 0), head=v(1, 0, 0),
+                       foot_l=v(feet, -0.035, 0), foot_r=v(-0.01 - feet, 0.02, 0), footyaw_l=12.0, footyaw_r=-12.0,
+                       hand_l=hang(1), hand_r=hang(-1), elbow_l=v(0.45, 0.85, -0.2), elbow_r=v(-0.45, 0.85, -0.2), shrug_l=0.0, shrug_r=0.0), **(carry or {}))
 
     def idle(t):
         T = 8.0
@@ -1256,41 +1253,22 @@ def maid_clips(p, carry):
         yaw = np.mean([np.interp((t + o) % T, keys_t, [0, 0, -22, -22, 8, 16, 0, 0]) for o in np.linspace(-0.3, 0.3, 9)])
         tilt = np.mean([np.interp((t + o) % T, keys_t, [0, 0, 2, 5, -4, -2, 0, 0]) for o in np.linspace(-0.3, 0.3, 9)])
         P["head"] = v(1 + 1.2 * np.sin(2 * a + 1), yaw, tilt)
-        held(P, v(-0.022 * sway, 0, 0.003 * br))
-        w, f, n = stance["hand_r"]
-        P["hand_r"] = (w + v(-0.022 * sway, 0.012 * np.sin(2 * a), 0.003 * br), f, n)
+        for s in "lr":
+            w, f, n = stance["hand_" + s]
+            P["hand_" + s] = (w + v(-0.022 * sway, 0.012 * np.sin(2 * a) * (s == "r" or not carry), 0.003 * br), f, n)
         P["shrug_l"] = P["shrug_r"] = 1.0 + br
         return P
 
-    stride, cycle, duty = 0.648, 0.9, 0.6                # 1.2 m/s: the planted foot goes back at exactly that
-
-    def foot(u):
-        if u < duty:
-            k = u / duty
-            return -0.30 + stride * k, 0.0, 34 * sstep(0.62, 1.0, k)
-        s = (u - duty) / (1 - duty)
-        ease_ = s * s * (3 - 2 * s)
-        return (-0.30 + stride) - stride * ease_, 0.075 * np.sin(np.pi * min(s * 1.15, 1.0)), 34 * max(1 - s * 2.2, 0)
+    leg = p.J["thigh_l"][2] - p.J["foot_l"][2]
+    long, stroll = A.walking(gait, leg, speed, out=(out, out), swing=0.8)
 
     def walk(t):
-        u = (t / cycle) % 1.0
-        a = TAU * u
-        P = dict(stance)
-        for s, off in (("l", 0.0), ("r", 0.5)):
-            y, z, heel = foot((u + off) % 1.0)
-            P["foot_" + s] = v(-0.012 if s == "l" else 0.012, y, z)
-            P["heel_" + s] = heel
-            P["footyaw_" + s] = 5.0 if s == "l" else -5.0
-        bob = -0.014 * np.cos(2 * a)
-        P["hip"] = v(0.018 * np.sin(a + 0.35), 0.0, -0.07 + bob)
-        P["pelvis"] = v(2, -5.0 * np.cos(a), 2.5 * np.sin(a + 0.35))
-        P["spine"] = v(3 + 0.8 * np.cos(2 * a), 6.5 * np.cos(a), -2.6 * np.sin(a + 0.35))
-        P["head"] = v(-2 - 0.8 * np.cos(2 * a), -2.0 * np.cos(a), 0)
-        # the free arm swings against its leg
-        swing = np.cos(a)
-        P["hand_r"] = (v(-0.27, -0.03 + 0.16 * swing, 0.845 + 0.03 * swing * swing - 0.03 * swing + bob),
-                       v(0.02, -0.14 + 0.28 * swing, -1), v(1, 0.08, 0))
-        held(P, v(0.006 * np.sin(a), 0.006 * np.cos(2 * a), bob * 0.8))
+        P = stroll(t)
+        if carry:
+            P.pop("swing_l")
+            w, f, n = carry["hand_l"]
+            P["hand_l"] = (A.carried(P, gait, leg, w, 0.95), f, n)
+            P["elbow_l"] = carry["elbow_l"]
         return P
 
-    return {"idle": (8.0, idle), "walk": (cycle * 3, walk)}
+    return {"idle": (8.0, idle), "walk": (long, walk)}

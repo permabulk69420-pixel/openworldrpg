@@ -14,14 +14,16 @@ from people_sit import head_oval, hood_down, outward
 TAU = 2 * np.pi
 MADDER, OCHRE = (0.34, 0.115, 0.080), (0.47, 0.35, 0.17)
 SHAFT, TORCH = 0.0165, 0.0155  # how thick what they hold is
+SPEED = 1.05  # metres a second: he is in no hurry (guard.gd)
+MEAN_R = np.mean(A.WALKS["guard"]["hand_r"], axis=0)[1]
 
 
-def halves(p, inner):
-    """His left side is red and his right side yellow, sleeves and all, sewn together down the middle."""
+def halves(p, inner, colours=(MADDER, OCHRE), bright=(0.62, 1.02)):
+    """His left side is of one colour and his right side of another, sleeves and all, sewn together down the middle."""
     def paint(P, N, col):
         left = sstep(-0.0015, 0.0015, P[:, 0])[:, None]
         lum = col.mean(1, keepdims=True)
-        col = lum * (np.array(MADDER) / np.mean(MADDER) * 0.62 * left + np.array(OCHRE) / np.mean(OCHRE) * 1.02 * (1 - left))
+        col = lum * (np.array(colours[0]) / np.mean(colours[0]) * bright[0] * left + np.array(colours[1]) / np.mean(colours[1]) * bright[1] * (1 - left))
         # Where it is handled and rained on, the colour has gone.
         worn = sstep(0.55, 0.8, B.fbm(P, 7, 301)) * 0.22
         col += (col.mean(1, keepdims=True) * v(1.15, 1.0, 0.8) - col) * worn[:, None]
@@ -105,8 +107,8 @@ def side_sword(p, high, waist):
                     G.tube([at(0.70), at(0.775)], [(0.019, 0.009), (0.007, 0.006)], 8, ref=tuple(side), power=0.7), G.tube([at(0.0), at(0.045)], [(0.0275, 0.0112)] * 2, 8, ref=tuple(side), power=0.7)], iron, bone="pelvis", density=1.1)
 
 
-def guard(base, name, height, age, muscle, weight, details, skin_kw, iris, hood, seed, beard=None):
-    p = Person(base, name, height, gender=1.0, age=age, muscle=muscle, weight=weight, size=2048,
+def guard(base, name, height, age, muscle, weight, details, skin_kw, iris, hood, seed, beard=None, size=2048, coats=()):
+    p = Person(base, name, height, gender=1.0, age=age, muscle=muscle, weight=weight, size=size,
                skin="young_caucasian_male" if age < 30 else "middleage_caucasian_male", details=details)
     p.lod1 = 2600
     theta = [0, 0.6, 1.0, 1.25, 1.45, 1.7, 2.2, np.pi]
@@ -129,7 +131,7 @@ def guard(base, name, height, age, muscle, weight, details, skin_kw, iris, hood,
     V, F = G.largest_shell(V, F)
     V = folds(p, V, F, waist, hem, seed, 0.010)
     lift, stitched = quilting(p, hem, width=0.050)
-    coat = p.cloth((0.46, 0.46, 0.46), "rough_linen", 0.2, 0.6, 1.0, 0.14, height=lift, paint=halves(p, stitched), grime=0.8, seed=seed)
+    coat = p.cloth((0.46, 0.46, 0.46), "rough_linen", 0.2, 0.6, 1.0, 0.14, height=lift, paint=halves(p, stitched, *coats), grime=0.8, seed=seed)
     high = high_of(V, F)
     Vl, Fl = G.decimate(V, F, 2100)
     Vl, Fl, _ = G.rim(Vl, Fl, 0.010)
@@ -186,34 +188,25 @@ def clips(p, seed):
         P["shrug_l"] = P["shrug_r"] = 1.0 + br
         return with_torch(P, 0.016 * sway, 0.004 * br, 0.005 * br) if torch else P
 
-    stride, cycle, duty = 0.63, 1.0, 0.6  # 1.05 m/s: he is in no hurry
-
-    def foot(u):
-        if u < duty:
-            k = u / duty
-            return -0.30 + stride * k, 0.0, 34 * sstep(0.62, 1.0, k)
-        s = (u - duty) / (1 - duty)
-        ease_ = s * s * (3 - 2 * s)
-        return (-0.30 + stride) - stride * ease_, 0.080 * np.sin(np.pi * min(s * 1.15, 1.0)), 34 * max(1 - s * 2.2, 0)
+    leg = p.J["thigh_l"][2] - p.J["foot_l"][2]
+    long, stroll = A.walking("guard", leg, SPEED, out=(0.075, 0.075), lean=2.0, swing=0.7)
 
     def walk(t, torch=False):
-        a = TAU * ((t / cycle) % 1.0)
-        P = dict(rest)
-        for s, off in (("l", 0.0), ("r", 0.5)):
-            y, z, heel = foot((t / cycle + off) % 1.0)
-            P["foot_" + s] = v(0.004 if s == "l" else -0.004, y, z)
-            P["heel_" + s] = heel
-            P["footyaw_" + s] = 7.0 if s == "l" else -7.0
-        bob, swing = -0.024 * np.cos(2 * a), np.cos(a)
-        P["hip"] = v(0.016 * np.sin(a + 0.35), 0.0, -0.046 + bob)
-        P["pelvis"] = v(1.5, -4.5 * np.cos(a), 1.8 * np.sin(a + 0.35))
-        P["spine"] = v(2 + 0.8 * np.cos(2 * a), 5.0 * np.cos(a), -2.0 * np.sin(a + 0.35))
-        P["head"] = v(-1.5 - 0.8 * np.cos(2 * a), -0.8 * np.cos(a), 0)
-        P["grip_r"] = (v(-0.285 + 0.004 * np.sin(a), -0.175 + 0.022 * swing, 1.135 + bob * 0.7), up(0.085 + 0.012 * swing, 0.02), v(1, 0.25, 0))
-        P["hand_l"] = (v(0.290, -0.03 - 0.15 * swing, 0.862 + 0.03 * swing * swing + 0.03 * swing + bob), v(-0.02, -0.14 - 0.28 * swing, -1), v(-1, 0.08, 0))
-        return with_torch(P, 0.004 * np.sin(a), -0.012 * swing, bob * 0.6) if torch else P
+        P = stroll(t)
+        # What he carries goes with his chest and lags a little behind the arm that would have swung.
+        far = P.pop("swing_r")[0]
+        sway = (far[1] - MEAN_R) * 0.075
+        carried = lambda at: A.carried(P, "guard", leg, at)
+        P["grip_r"] = (carried((-0.285, -0.185 + sway, 1.125)), up(0.075 + sway * 0.35, 0.02), v(1, 0.25, 0))
+        P["elbow_r"] = rest["elbow_r"]
+        if torch:
+            P.pop("swing_l")
+            at, axis, palm = light()
+            P["grip_l"] = (carried(at), axis, palm)
+            P["elbow_l"] = v(0.6, 0.55, -0.75)
+        return P
 
-    return {"idle": (10.0, idle), "walk": (cycle * 3, walk), "idle_torch": (10.0, lambda t: idle(t, True)), "walk_torch": (cycle * 3, lambda t: walk(t, True))}
+    return {"idle": (10.0, idle), "walk": (long, walk), "idle_torch": (10.0, lambda t: idle(t, True)), "walk_torch": (long, lambda t: walk(t, True))}
 
 
 def guard_a(base):

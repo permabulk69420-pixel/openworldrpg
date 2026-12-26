@@ -86,6 +86,44 @@ const FOLK := {
         "buys": [&"venison", &"sausage", &"bacon", &"loaf", &"cheese", &"apples", &"mug"],
         "clips": ["lean", "lean"],
     },
+    # The market in the walled town.
+    "breadwife": {
+        "name": "Jana",
+        "first": "The bread's from this morning. I'm Jana. Tell me what you want.",
+        "hello": ["What can I get you?"],
+        "says": [["Show me what you have.", "trade"], ["Goodbye.", "bye"]],
+        "sells": {&"loaf": 8, &"roll": 10, &"apples": 12},
+        "buys": [&"apples", &"pear"],
+        "clips": ["idle", "idle"],
+    },
+    "grower": {
+        "name": "Matej",
+        "first": "Cheese, apples and onions. They're from my own farm, below the hill.",
+        "hello": ["Do you need anything?"],
+        "says": [["Show me what you have.", "trade"], ["Goodbye.", "bye"]],
+        "sells": {&"cheese": 6, &"apples": 10, &"pear": 8, &"onion": 12},
+        "buys": [&"cheese", &"onion"],
+        "clips": ["idle", "idle"],
+    },
+    "clothier": {
+        "name": "Kamil",
+        "first": "Wool and linen, by the length. The tailor makes the clothes.",
+        "hello": ["Good wool, all of it."],
+        "says": [["I'm only looking.", "Go ahead."], ["Goodbye.", "bye"]],
+        "clips": ["idle", "idle"],
+    },
+}
+# What people say to somebody who passes them, without stopping to talk. The first is said the first time.
+const PASSING := {
+    "watch_a": ["Go on in. Leave your weapons alone while you're inside.", "Go on."],
+    "watch_b": ["The market's straight ahead, on the square.", "Straight ahead."],
+    "watch_c": ["You're new here.", "Move along."],
+    "watch_d": ["Don't block the street.", "Move along."],
+    "loader": ["I'm waiting for the rest of the load."],
+    "goodwife": ["Excuse me."],
+    "matron": ["Good day."],
+    "tenant": ["I can't stop, sorry.", "Good day."],
+    "elder": ["Good day to you."],
 }
 # Said by the game itself, whatever has been asked.
 const MORE := {

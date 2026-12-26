@@ -5,8 +5,21 @@ const Person := preload("person.gd")
 
 const HOURS := {"guard_a": Vector2(-1., 25.), "guard_b": Vector2(-1., 25.), "smith": Vector2(6.7, 20.2), "farmer": Vector2(5.9, 20.4), "butcher": Vector2(6.8, 19.6), "maid": Vector2(6.2, 20.8), "swordmaster": Vector2(7., 21.)}
 
+# Of the walled town, those who keep other hours than the rest. The watch is always out.
+const HILL_HOURS := {"breadwife": Vector2(6.4, 19.4), "clothier": Vector2(7.2, 19.), "grower": Vector2(6.6, 18.8), "loader": Vector2(6.8, 19.2), "matron": Vector2(8.2, 19.6), "elder": Vector2(8., 19.)}
+const PACE := {"maid": 1., "goodwife": 1., "matron": .9, "tenant": 1.15, "loader": 1.15, "elder": .62} # what their clips walk at
+const COMES := 300. # metres from the middle of the walled town where its people are fetched
+const LEAVES := 380.
+
 @export var world: Node3D
 @export var head: Node3D
+
+var hill: Dictionary = (load("res://people/hill.json") as JSON).data
+var hill_middle := Vector2(hill.middle[0], hill.middle[1])
+var waited: Array[String] = [] # files still on their way
+var kept: Array[Resource] = [] # and those that are here
+var due: Array = [] # who is still to be put in his place
+var there := false
 
 func _ready() -> void:
     var who: Dictionary = world.far.get_meta("people")
@@ -24,6 +37,48 @@ func _ready() -> void:
         if at.size() > 3:
             p.set_meta("way", at[3])
         p.setup(kind, world, head)
+
+## The people of the walled town are only there while the player is somewhere near it: read in the background, and then
+## put down one at a time, all of it long before anybody can be seen.
+func _process(_delta: float) -> void:
+    var far := Vector2(head.global_position.x, head.global_position.z).distance_to(hill_middle)
+    if not there:
+        if far < COMES:
+            there = true
+            due = hill.who.keys()
+            for kind: String in due:
+                for part: String in [".glb", "_albedo.jpg", "_normal.jpg", "_hair.png"]:
+                    var file := "res://people/" + kind + part
+                    if ResourceLoader.exists(file):
+                        ResourceLoader.load_threaded_request(file)
+                        waited.append(file)
+    elif waited:
+        while waited and ResourceLoader.load_threaded_get_status(waited[-1]) != ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+            kept.append(ResourceLoader.load_threaded_get(waited.pop_back()))
+    elif due:
+        if Engine.get_process_frames() % 12 == 0:
+            _put(due.pop_back())
+        if not due:
+            kept.clear()
+    elif far > LEAVES:
+        there = false
+        for kind: String in hill.who:
+            get_node(kind).free()
+
+func _put(kind: String) -> void:
+    var guards := kind.begins_with("watch_")
+    var has: Dictionary = hill.who[kind]
+    var p: Node3D = (preload("guard.gd") if guards else (Maid if has.has("way") else Person)).new()
+    add_child(p)
+    p.position = Vector3(has.at[0], 0, has.at[1])
+    p.rotation.y = has.at[2]
+    p.hours = Vector2(-1., 25.) if guards else HILL_HOURS.get(kind, p.hours)
+    if has.has("way"):
+        var way := PackedVector3Array()
+        for q: Array in has.way:
+            way.append(Vector3(q[0], q[2], q[1]) if guards else Vector3(q[0], 0, q[1]))
+        p.set_meta("way", way)
+    p.setup(kind, world, head)
 
 ## Hammers at the anvil, and the anvil rings when the hammer lands.
 class Smith extends "res://people/person.gd":
@@ -83,7 +138,6 @@ class Butcher extends "res://people/person.gd":
 
 ## Walks between the well and wherever else she has something to do, and stops for whoever is in the way.
 class Maid extends "res://people/person.gd":
-    const SPEED := 1.2
     var next := 1
     var step := 1
     var rest := 4.
@@ -98,7 +152,7 @@ class Maid extends "res://people/person.gd":
         var to := way[next] - global_position
         to.y = 0.
         rotation.y = lerp_angle(rotation.y, atan2(to.x, to.z), 1. - exp(-delta * 4.))
-        global_position += Vector3(sin(rotation.y), 0, cos(rotation.y)) * SPEED * delta
+        global_position += Vector3(sin(rotation.y), 0, cos(rotation.y)) * PACE[kind] * delta
         settle()
         if to.length() < .5:
             if next == 0 or next == way.size() - 1:

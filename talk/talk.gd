@@ -23,6 +23,8 @@ const LINE := 74.
 @export var brew: Node3D
 @export var life: Node3D
 
+var passing := 0.
+var passed := {} # who has said something in passing, and when
 var who: Node3D # somebody of the town, or a guest in a room
 var folk: Dictionary
 var path := [] # the lists of things to say that were gone into
@@ -113,6 +115,8 @@ func _process(delta: float) -> void:
         looking = looking + delta if best and _looks_at(best) and not had else 0.
         if looking > .35:
             _greet(best)
+        else:
+            _pass_by(delta)
     much = move_toward(much, 1. if up else 0., delta / .22)
     slip.visible = much > 0.
     if not slip.visible:
@@ -124,6 +128,23 @@ func _process(delta: float) -> void:
     slip.scale = Vector3.ONE * lerpf(.86, 1., e)
     for i in 2:
         _hand(i)
+
+## Someone in the street has a word for whoever walks past him, and not again for a while.
+func _pass_by(delta: float) -> void:
+    passing -= delta
+    if passing > 0. or mouth.playing or doors.room:
+        return
+    passing = .25
+    for p: Node3D in people.get_children():
+        var lines: Array = Folk.PASSING.get(p.kind, [])
+        if not lines or p.home or not p.visible or _level(p) > 2.6 or absf(p.global_position.y - head.global_position.y + 1.6) > 1. or not _looks_at(p):
+            continue
+        var now := Time.get_ticks_msec() / 1000.
+        if now - passed.get(p.kind, -INF) < 150.:
+            continue
+        speak(p, lines.pick_random() if passed.has(p.kind) else lines[0])
+        passed[p.kind] = now
+        return
 
 func _level(p: Node3D) -> float:
     var to := p.global_position - head.global_position

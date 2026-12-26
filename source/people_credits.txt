@@ -10,4 +10,6 @@ Poly Haven textures (CC0), https://polyhaven.com : rough_linen, poly_wool_herrin
   caban, fabric_leather_01, rusty_metal_02, oak_veneer_01, hessian_230, wool_boucle
 
 The hair strand atlases (people/*_hair.png) are painted by tools/people_hair.py.
-Clothes, gear, hair, caps and all animation are made by the scripts in tools/ (no motion capture).
+Clothes, gear, hair, caps and all animation but the walks are made by the scripts in tools/.
+
+How they walk: motion capture from the CMU Graphics Lab Motion Capture Database, mocap.cs.cmu.edu, free for all uses; created with funding from NSF EIA-0196217. As .bvh by Bruce Hahne. Recordings 07_01, 07_04, 37_01 and 82_08, cut to a few steps by tools/gait.py.
