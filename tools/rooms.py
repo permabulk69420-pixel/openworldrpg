@@ -34,6 +34,13 @@ ROOMS = {
         day=(2.5, 2.8, 3.0), candle=(0.150, 0.076, 0.027), hearth=1.7, hearth_wide=0.20, gain=(4.6, 4.2), fill=(0.034, 0.029, 0.024), eye=(0.50, 0.96, 0.02), white=(0.92, 1.05, 1.36),
         around=((-3.3, 1.75, 0.0), (-4.5, 0.18, -1.9), (4.75, 2.6, 2.4)), noon=(2.0, (0.95, 1.02, 1.18)), heights=(0.7, 1.4, 2.0), guests=(("herbalist", None, "grind,idle"),),
     ),
+    # The rough tavern in the walled town. The game knows its door as hill_tavern.
+    "hill_tavern": dict(
+        kits=("alehouse_tap", "alehouse_tap_fine", "alehouse_hall", "alehouse_hall_fine"), places="source/alehouse_places.json", density=(16, 30, 14, 30) if DRAFT else (36, 80, 32, 80),
+        day=(2.3, 2.75, 3.2), candle=(0.150, 0.074, 0.025), hearth=3.4, hearth_wide=0.26, gain=(4.6, 4.2), fill=(0.034, 0.028, 0.024), eye=(0.50, 0.94, 0.02), white=(0.92, 1.05, 1.36),
+        around=((0.6, 1.7, 3.4), (-4.0, 0.18, -0.2), (4.0, 2.7, 8.0)), noon=(1.8, (0.95, 1.02, 1.18)), heights=(0.7, 1.4, 2.2, 3.9, 4.6),
+        guests=(("landlord", None, "wipe,lean"), ("sleeper", "window", "sleep"), ("tanner", "hall_west", "listen,listen,drink"), ("drover", "hall_east", "listen,drink")),
+    ),
 }
 t0 = time.time()
 say = lambda *a: print("%5.0f s" % (time.time() - t0), *a, flush=True)
@@ -99,7 +106,7 @@ def for_the_game(places, R):
     seats[None] = (keeper["pos"], keeper["yaw_deg"])
     ring, faces = np.array(places["door"]["ring"], float), np.array(places["door"]["ring_facing"], float)
     stand = [ring[0], places["floor_y_at_door"], ring[2]] + faces * 0.75
-    return dict(
+    return ({"fire_turn": places["fire_turn"]} if "fire_turn" in places else {}) | dict(
         fire=places["fire"], flames=places["flames"], floor=places["floor_y"], stair=places.get("stair"), door=dict(ring=ring.tolist(), faces=faces.tolist(), stand=stand.tolist()),
         brew=places.get("brew"), chest=R.get("chest"), loose=places.get("loose", []), around=R.get("around"), guests=[dict(who=who, at=seats[seat][0], faces=np.radians(seats[seat][1]), does=does) for who, seat, does in R["guests"]],
     )

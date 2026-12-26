@@ -16,6 +16,9 @@ func _initialize() -> void:
     for who: String in Folk.MORE:
         for words: String in Folk.MORE[who]:
             add(who, words)
+    for room: String in Folk.CHAT:
+        for line: Array in Folk.CHAT[room]:
+            add(line[0], line[1])
     FileAccess.open("res://tools/cache/lines.json", FileAccess.WRITE).store_string(JSON.stringify(out, " "))
     quit()
 

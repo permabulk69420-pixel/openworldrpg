@@ -21,6 +21,7 @@ import people_folk
 import people_guard
 import people_herbs
 import people_sit
+import people_tavern
 import people_you
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -192,7 +193,7 @@ if __name__ == "__main__":
         bpy.ops.wm.read_factory_settings(use_empty=True)
         t = time.time()
         base = MH.Base()
-        module = next(m for m in (people_folk, people_herbs, people_sit, people_you, people_guard, people_butcher, people_bandit, people_cast) if hasattr(m, who))
+        module = next(m for m in (people_tavern, people_folk, people_herbs, people_sit, people_you, people_guard, people_butcher, people_bandit, people_cast) if hasattr(m, who))
         person = getattr(module, who)(base)
         print("built", who, round(time.time() - t, 1), {x.name: len(G.tris_of(x.F)) for x in person.parts})
         finish(person, quick)

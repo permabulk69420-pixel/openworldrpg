@@ -4,6 +4,7 @@ extends Node3D
 
 const Fire := preload("fire.gd")
 const Person := preload("res://people/person.gd")
+const Folk := preload("res://talk/folk.gd")
 
 var sun_way := Vector3(.01, 1., 0.) # the fire takes the sun's place
 var night := 0. # how far the day has gone from the windows
@@ -19,8 +20,16 @@ var step: float
 var heights: PackedFloat32Array
 var fire: Vector3
 var player: Node3D
+var chat: Array = [] # what the guests say to each other, from folk.gd
+var next := 0 # which line is next
+var quiet := 5. # and in how long
+var mouth := AudioStreamPlayer3D.new()
 
 func _ready() -> void:
+    mouth.unit_size = 1.6
+    mouth.max_distance = 14.
+    mouth.volume_db = -3.
+    add_child(mouth)
     # See `_wake` in world.gd.
     var flames: MultiMesh = $Flames.multimesh
     flames.set_instance_custom_data(0, Color.WHITE)
@@ -119,13 +128,40 @@ func enter(head: Node3D) -> void:
 func leave() -> void:
     player = null
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
     if player:
         _warm()
+        if chat:
+            _chatter(delta)
     if absf(night - lit) > .03:
         lit = night
         for p in seats:
             _light(p)
+
+## The next line, by whoever's turn it is, as long as there is somebody near enough to hear it.
+func _chatter(delta: float) -> void:
+    quiet -= delta
+    if quiet > 0.:
+        return
+    var line: Array = chat[next]
+    var who: Array = seats.filter(func(p: Node3D) -> bool: return p.kind == line[0])
+    var spoken := Folk.voice(line[0], line[1])
+    if not who or not ResourceLoader.exists(spoken) or who[0].global_position.distance_to(player.global_position) > 12.:
+        quiet = 2.
+        return
+    next = (next + 1) % chat.size()
+    mouth.stream = load(spoken)
+    mouth.global_position = who[0].global_position + Vector3.UP * 1.1
+    mouth.play()
+    who[0].minding = "talk"
+    var long := mouth.stream.get_length()
+    get_tree().create_timer(long + .2, false).timeout.connect(func() -> void:
+        if is_instance_valid(who[0]):
+            who[0].minding = "")
+    # A breath before the answer, and a while between one matter and the next.
+    quiet = long + (randf_range(.6, 1.6) if next % 2 else randf_range(9., 22.))
+    if next == 0:
+        quiet += 90.
 
 func _warm() -> void:
     var at := player.global_position + Vector3.DOWN * .35 - player.global_basis.z * .3

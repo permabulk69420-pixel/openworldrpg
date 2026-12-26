@@ -1,0 +1,29 @@
+[remap]
+
+importer="cubemap_texture"
+type="CompressedCubemap"
+uid="uid://b6g0nrxh06m6i"
+path.s3tc="res://.godot/imported/hill_tavern_day.webp-864e8ec7d469d479b324f0ab695e3e0a.s3tc.ccube"
+path.etc2="res://.godot/imported/hill_tavern_day.webp-864e8ec7d469d479b324f0ab695e3e0a.etc2.ccube"
+metadata={
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
+}
+
+[deps]
+
+source_file="res://world/rooms/hill_tavern_day.webp"
+dest_files=["res://.godot/imported/hill_tavern_day.webp-864e8ec7d469d479b324f0ab695e3e0a.s3tc.ccube", "res://.godot/imported/hill_tavern_day.webp-864e8ec7d469d479b324f0ab695e3e0a.etc2.ccube"]
+
+[params]
+
+compress/mode=2
+compress/high_quality=false
+compress/lossy_quality=0.7
+compress/uastc_level=0
+compress/rdo_quality_loss=0.0
+compress/hdr_compression=1
+compress/channel_pack=0
+mipmaps/generate=true
+mipmaps/limit=-1
+slices/arrangement=3

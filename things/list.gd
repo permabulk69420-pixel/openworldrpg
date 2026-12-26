@@ -23,7 +23,7 @@ const KINDS := {
         "grip": "bunch", "solid": [[Vector3(.030, .40, .030), Vector3(0, .04, 0)], [Vector3(.060, .12, .060), Vector3(-.006, .30, 0)]], "shine": .04},
     &"apples": {"name": "Apples", "one": "Apple", "what": "From the orchard", "words": "Small and sweet. Eat one and you'll feel a little better.", "sort": "Food", "eat": [3, .03, .023], "inside": Color(.80, .72, .47), "note": ["When eaten", "helps a little"], "worth": 1,
         "grip": "ball", "solid": [[.036, Vector3.ZERO]], "shine": .30},
-    &"loaf": {"name": "Rye loaf", "what": "Baked yesterday", "words": "Dark, heavy bread. It fills you up.", "sort": "Food", "eat": [6, .035, .033], "inside": Color(.42, .28, .15), "note": ["When eaten", "helps a little"], "worth": 2,
+    &"loaf": {"name": "Rye loaf", "what": "Baked yesterday", "words": "Dark, heavy bread. It fills you up.", "sort": "Food", "eat": [6, .035, .033], "inside": Color(.42, .28, .15), "tint": Vector3(1.30, 1.03, .80), "note": ["When eaten", "helps a little"], "worth": 2,
         "grip": "loaf", "solid": [[Vector3(.10, .17, .058), Vector3.ZERO]], "shine": .06},
     &"flask": {"name": "Empty flask", "what": "Green glass and a cork", "words": "It holds about a cupful. Potions are kept in these.", "sort": "Craft", "worth": 3,
         "grip": "ball", "solid": [[Vector3(.062, .062, .062), Vector3(0, .003, 0)], [Vector3(.026, .05, .026), Vector3(0, .062, 0)]], "shine": 1.},

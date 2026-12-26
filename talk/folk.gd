@@ -73,6 +73,19 @@ const FOLK := {
         "buys": [&"venison", &"hide", &"pelt", &"sausage", &"bacon"],
         "clips": ["idle", "idle"],
     },
+    # The rough tavern in the walled town.
+    "landlord": {
+        "name": "Vilem",
+        "first": "I don't know you. I'm Vilem, this is my place. It's quiet now. Sit where you like.",
+        "hello": ["What'll it be?", "Take a seat."],
+        "says": [["What is there to eat and drink?", "trade"],
+            ["Is it always this quiet?", "In the day, yes. They come in when the work's done. Drovers and tanners, mostly."],
+            ["What's under the hatch?", "The cellar. I keep the beer down there."],
+            ["Do you have a bed?", "No, the rooms upstairs are let. Try the inn on the square."], ["Goodbye.", "bye"]],
+        "sells": {&"ale": 12, &"loaf": 4, &"cheese": 3, &"sausage": 4},
+        "buys": [&"venison", &"sausage", &"bacon", &"loaf", &"cheese", &"apples", &"mug"],
+        "clips": ["lean", "lean"],
+    },
 }
 # Said by the game itself, whatever has been asked.
 const MORE := {
@@ -80,10 +93,18 @@ const MORE := {
     "herbalist": ["Anything else?", "Is that all?"],
     "smith": ["Anything else?", "Is that all?"],
     "butcher": ["Anything else?", "Is that all?"],
+    "landlord": ["Anything else?", "Is that all?"],
     # The men in the camp across the lake: when they see somebody, when they have had enough, and when he goes.
     "bandit_a": ["That's close enough. Turn around.", "You were told.", "Go on, walk away."],
     "bandit_b": ["Who's that?", "Get him!", "Don't come back."],
     "bandit_c": ["Somebody's coming.", "Take his purse.", "He's leaving."],
+}
+# What guests of a room say to each other, in turn.
+const CHAT := {
+    "hill_tavern": [["drover", "You're not working today?"], ["tanner", "The river's too low. I can't rinse anything until it rains."],
+        ["drover", "It'll rain by Sunday."], ["tanner", "It had better."],
+        ["drover", "What are you asking for a cow hide now?"], ["tanner", "Same as before. I haven't put it up."],
+        ["drover", "I'm taking the sheep down to Brodek on Monday. Do you need anything from there?"], ["tanner", "Salt. I always need salt."]],
 }
 const DOES := ["trade", "bed", "back", "bye"]
 const BED := 4 # what a night costs

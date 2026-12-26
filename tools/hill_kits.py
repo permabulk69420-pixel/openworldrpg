@@ -528,6 +528,36 @@ def town_house(w, d, storeys, gable, mat, seed, ringed=True):
     return build
 
 
+def tavern_wing(b):
+    """The hall behind the rough tavern: tools/alehouse.py is what it looks like inside, and its windows are where they are there."""
+    rnd = random.Random(27)
+    b.lean = b.sparse = True
+    W, D, G, F = 12.72, 8.15, 2.75, 2.45
+    x, z, H = W / 2, D / 2, 2.75 + 2.45
+    X, Z = lambda v: v + 1.0, lambda v: v + 4.335  # from the room's frame to this one
+    walls = rect(b, -x, x, -z, z)
+    low = [[], [Win(z - Z(-6.95), 1.05, 0.9, 1.0, "open")], [Win(x - X(-5.95), 1.12, 0.75, 0.8, "one"), Win(x - X(2.95), 1.05, 0.95, 1.0, "open")], [Win(Z(-4.35) + z, 1.15, 0.7, 0.75, "open")]]
+    high = [[], [Win(z - Z(-4.35), 3.55, 0.95, 1.25, None, "leaded")], [Win(x - X(-3.6), 3.55, 0.95, 1.25, None, "leaded"), Win(x - X(2.95), 3.45, 0.95, 1.25, None, "leaded")], [Win(Z(-5.9) + z, 3.95, 0.8, 0.95, "open"), Win(Z(-2.9) + z, 3.95, 0.8, 0.95, "one")]]
+    for i, q in enumerate(walls):
+        q.panel(-1.4, G, "rubble", openings(low[i], []))
+        for w in low[i]:
+            q.window(w["u"], w["sill"], w["w"], w["h"], lit=True, kind="leaded", shutters=w["shutters"])
+        n = 7 if i % 2 == 0 else 5
+        posts = [q.L * j / n for j in range(n + 1)]
+        posts[0], posts[-1] = 0.1, q.L - 0.1
+        # A post never crosses a window.
+        for w in high[i]:
+            posts = [p for p in posts if abs(p - w["u"]) > w["w"] / 2 + 0.12] + [w["u"] - w["w"] / 2 - 0.19, w["u"] + w["w"] / 2 + 0.19]
+        frame(b, q, G, H, "lime", sorted(posts), [dict(w) for w in high[i]], mid=G + 0.62 if b.lod == 0 else None, eaves=i % 2 == 0)
+    roof = gable_roof(b, W, D, H, pitch=48, mat="thatch")
+    for q, e in ((b.wall((x, z), (x, -z)), 1), (b.wall((-x, -z), (-x, z)), -1)):
+        gable_timbers(b, q, roof, e, H, None, "lime", posts=b.lod < 2)
+    from timber import chimney
+
+    chimney(b, X(-0.55), -z + 0.45, H - 0.5, H + roof.rise + 1.0, 1.05, 0.80, "rubble")
+    b.col_box(-x, x, -1.4, H + 1.5, -z, z)
+
+
 def chimney_(b, x, z, y0, y1):
     from timber import chimney
 
@@ -761,7 +791,7 @@ def fountain(b):
 OPENS = [(name, bay) for name, bay, *_ in hill.shops().values()]  # the game hangs the rings of these
 KITS = {
     "walls": {"wall_a": wall_piece, "wall_b": lambda b: wall_piece(b, second=True), "wall_door": lambda b: wall_piece(b, door=True), "wall_tower": wall_tower, "wall_turret": wall_turret, "gatehouse": gatehouse, "keep_gate": keep_gate},
-    "houses": {name: town_house(w, d, storeys, gable, mat, 100 + int(name[6:]), ringed=(name, 0) not in OPENS) for name, _, w, d, _, storeys, gable, mat in hill.houses()},
+    "houses": {name: town_house(w, d, storeys, gable, mat, 100 + int(name[6:]), ringed=(name, 0) not in OPENS) for name, _, w, d, _, storeys, gable, mat in hill.houses()} | {"tavern_wing": tavern_wing},
     "market": {name: market_house(w, d, storeys, 300 + i, belfry=name == "market_e", opens=[i for k, i in OPENS if k == name]) for i, (name, _, w, d, _, storeys) in enumerate(hill.MARKET)},
     "keep": masonry.KITS | {"fountain": fountain},
 }

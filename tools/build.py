@@ -860,7 +860,7 @@ for name, (m, _, _) in STAND.items():
     flues = [p["pos"][p["pos"][:, 1] > p["pos"][:, 1].max() - 0.2] for p in kits[name]["LOD0"] if p["material"] == "iron"]
     if name == "mage_house":
         flues = [np.float32([[2.7, 5.5, -0.75]])]
-    if not flues or not name.startswith(("cottage", "farmhouse", "inn", "smithy", "mage", "house_", "market_")) or name == "market_e":
+    if not flues or not name.startswith(("cottage", "farmhouse", "inn", "smithy", "mage", "house_", "market_", "tavern_")) or name == "market_e":
         continue
     if name.startswith("house_") and int(name[6:]) % 3:
         continue

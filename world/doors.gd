@@ -245,6 +245,7 @@ func _go_in(through: Door) -> void:
     for guest: Dictionary in places.get("guests", []):
         room.seat(guest.who, room.spot(guest.at), guest.faces, guest.does, head)
     _stand(room.to_global(room.spot(places.door.stand)), inside.out)
+    room.chat = room.Folk.CHAT.get(through.room, [])
     room.enter(head)
     went.emit(through.room)
 

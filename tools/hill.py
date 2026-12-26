@@ -98,6 +98,11 @@ def shops():
     return out
 
 
+def wings():
+    """What was built on behind a house: name, whose it is, how far along its front and out from its middle, how wide and deep."""
+    return [("tavern_wing", "house_27", -1.0, -8.525, 12.72, 8.15)]
+
+
 CELLAR = "house_27"  # what goes on under that tavern comes later
 # Kit, u, v and which way. Lanterns stand along the streets by themselves.
 THINGS = [
@@ -255,6 +260,9 @@ def masks():
         best = np.minimum(best, d)
     m["street"] = best
     built = [corners(*at, w, d, yaw) for _, at, w, d, yaw, *_ in houses()] + [corners(*at, w, d, yaw) for _, at, w, d, yaw, *_ in MARKET + LORDS + [(*CHURCH,)]]
+    for _, of, a, b, w, d in wings():
+        _, (u, v), _, _, yaw, *_ = next(h for h in houses() if h[0] == of)
+        built.append(corners(u + math.cos(yaw) * a + math.sin(yaw) * b, v - math.sin(yaw) * a + math.cos(yaw) * b, w, d, yaw))
     built += [[(x - AT[0], z - AT[1]) for x, z in town.box(k, *spot(u, v), yaw)] for k, u, v, yaw in OUTSIDE]
     m["house"] = signed(built, True)
     for name in ("wheat", "soil", "stubble"):
@@ -483,6 +491,8 @@ def stand(out):
         x, y, z, yaw, *_ = base[name]
         place.add(out, kit, row(x + math.cos(yaw) * a + math.sin(yaw) * b, y + h, z - math.sin(yaw) * a + math.cos(yaw) * b, yaw + turn))
 
+    for name, of, a, b, *_ in wings():
+        on(of, name, a, 0.0, b)
     for what, name, a in SIGNS:
         *_, wide, deep, storeys = base[name]
         if name.startswith("market"):

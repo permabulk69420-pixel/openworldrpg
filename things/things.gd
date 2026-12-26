@@ -105,6 +105,7 @@ func _paint_of(kind: StringName) -> ShaderMaterial:
         return ware.duplicate()
     var m: ShaderMaterial = paint.duplicate()
     m.set_shader_parameter("shine", List.KINDS[kind].shine)
+    m.set_shader_parameter("tint", List.KINDS[kind].get("tint", Vector3.ONE))
     return m
 
 func _bring(kind: StringName, i: int) -> void:
@@ -197,17 +198,26 @@ func _went(where: String) -> void:
 func _light(t: Thing) -> void:
     var at := t.node.global_position
     var light: Vector3 = world.light_at(at)
+    var room: Node3D = world.indoors
+    # What a room knows of the light in its air is too coarse for a candle that stands right beside a thing.
+    var close := 0.
+    if room:
+        for f: Array in room.places.flames:
+            var far := at.distance_squared_to(room.to_global(room.spot(f)))
+            if far < 1.5:
+                close += .075 / (far + .08) * smoothstep(1.5, .5, far)
+        close = minf(close, .55)
+        light.x += close * .30
     t.paint.set_shader_parameter("shade", light if light.y > 0. else Vector3(1., 1., 0.))
     t.lit = t.hand < 0 and not t.body
     if not List.KINDS[t.kind].has("ware"):
         return
-    var room: Node3D = world.indoors
     t.paint.set_shader_parameter("indoors", 1. if room else 0.)
     t.paint.set_shader_parameter("lies", 0. if t.hand >= 0 else 1.)
     if not room:
         return
     var air: Vector4 = room._air(at)
-    t.paint.set_shader_parameter("steady", Vector3(air.x, air.y, air.z))
+    t.paint.set_shader_parameter("steady", Vector3(air.x * 1.07 + close, air.y * .98 + close * .56, air.z * .87 + close * .22))
     t.paint.set_shader_parameter("warm", air.w)
     t.paint.set_shader_parameter("hearth", room.fire)
     t.paint.set_shader_parameter("room_at", room.global_position)
@@ -327,6 +337,7 @@ func _pick(i: int) -> void:
 func turn_into(t: Thing, kind: StringName) -> void:
     t.kind = kind
     t.paint.set_shader_parameter("shine", List.KINDS[kind].shine)
+    t.paint.set_shader_parameter("tint", List.KINDS[kind].get("tint", Vector3.ONE))
     var was := t.node
     t.node = model(kind, t.paint)
     was.add_sibling(t.node)

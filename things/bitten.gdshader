@@ -5,6 +5,7 @@ render_mode unshaded, fog_disabled, cull_disabled;
 uniform sampler2D albedo : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform vec3 shade = vec3(1., 1., 0.);
 uniform float shine = .1;
+uniform vec3 tint = vec3(1.);
 uniform vec3 inside = vec3(.8, .7, .5);
 uniform vec4 bites[6]; // where, in the thing's own frame, and how wide
 uniform int many = 0;
@@ -26,7 +27,7 @@ void fragment() {
     float wet;
     if (FRONT_FACING) {
         n = normalize(mat3(INV_VIEW_MATRIX) * NORMAL);
-        c = texture(albedo, UV).rgb;
+        c = texture(albedo, UV).rgb * tint;
         wet = shine;
     } else {
         // One looks into the hole: the far side of whichever bite is deepest there.

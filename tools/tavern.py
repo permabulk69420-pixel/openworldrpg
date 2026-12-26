@@ -1192,10 +1192,11 @@ def panelled(b, o, across, wide, y0, y1, n, frieze=0.115, carved=True):
     F.cut(b, P(-0.02, y0 + 0.028, -0.012), P(wide + 0.02, y0 + 0.028, -0.012), 0.066, 0.056, "fine_oak", 0.016, step=0.12, tone=0.32, grime=0.7)
 
 
-def counter(b):
-    x0, x1, z0, z1 = 1.78, 2.34, -0.98, 2.62
+def counter(b, z0=-0.98):
+    """The bar. It can be longer: that end is then further off."""
+    x0, x1, z1 = 1.78, 2.34, 2.62
     under = BAR_TOP - 0.088
-    panelled(b, (x0, 0, z0 + 0.10), (0, 0, 1), z1 - z0 - 0.10, FY, under, 5)
+    panelled(b, (x0, 0, z0 + 0.10), (0, 0, 1), z1 - z0 - 0.10, FY, under, round((z1 - z0 - 0.10) / 0.7))
     panelled(b, (x1 + 0.01, 0, z0), (-1, 0, 0), x1 - x0 - 0.09, FY, under, 1)
     panelled(b, (x0 + 0.10, 0, z1), (1, 0, 0), X1 - x0 - 0.10, FY, under, 4)
     for z, s in ((z0 + 0.05, -1), (z1 - 0.05, 1)):
@@ -1208,7 +1209,7 @@ def counter(b):
     # Behind it: two shelves and what carries them.
     for y in (FY + 0.35, FY + 0.7):
         F.cut(b, (x1 - 0.14, y, z0 + 0.05), (x1 - 0.14, y, z1 - 0.1), 0.28, 0.035, tone=0.36, grime=0.72)
-    for z in (z0 + 0.98, z0 + 1.9, z0 + 2.82):
+    for z in [z0 + 0.98 + 0.92 * i for i in range(9) if z0 + 0.98 + 0.92 * i < z1 - 0.6]:
         F.cut(b, (x1 - 0.03, FY, z), (x1 - 0.03, under, z), 0.07, 0.07, "fine_oak", 0.01, up=(1, 0, 0), step=0.2)
     x = x0 + 0.105
     z = z0 + 0.02
@@ -1233,7 +1234,7 @@ def counter(b):
     for i, (u0, u1) in enumerate(((z1 - 0.38, z1 - 0.165), (z1 - 0.165, z1 + 0.05))):
         F.cut(b, (c + 0.002, y, (u0 + u1) / 2), (X1, y, (u0 + u1) / 2), u1 - u0 - 0.003, 0.088, r=0.026 if i else 0.011, step=0.05, k=4, strip=(6, 1)[i], tone=0.45, grime=stains)
     # Brackets under the overhang, and a rail for the feet on iron arms.
-    for z in (z0 + 0.142, z0 + 0.82, z0 + 1.5, z0 + 2.18, z0 + 2.86, z1 - 0.10):
+    for z in [z0 + 0.142 + 0.68 * i for i in range(9) if z0 + 0.142 + 0.68 * i < z1 - 0.45] + [z1 - 0.10]:
         for k in range(6):
             t0, t1 = k / 6, (k + 1) / 6
             p = lambda t: V((x0 - 0.012 - 0.105 * math.sin(t * 1.45) ** 1.6, under - 0.20 * (1 - t), z))
@@ -1281,8 +1282,8 @@ def stillage(b):
     col(b, 3.55, X1, FY, FY + 1.15, -1.8, 2.45)
 
 
-def stool_round(b, x, z, r=0.17, h=0.46, turn=0.0, legs=3, y=FY):
-    F.scan(b, "stool", (x, y, z), turn, (r / 0.18, h / 0.45, r / 0.18), tone=b.tone(0.2))
+def stool_round(b, x, z, r=0.17, h=0.46, turn=0.0, legs=3, y=FY, clean=1.0):
+    F.scan(b, "stool", (x, y, z), turn, (r / 0.18, h / 0.45, r / 0.18), tone=b.tone(0.2) - 0.45 * (1 - clean), grime=clean)
     col(b, x - r, x + r, y, y + h, z - r, z + r)
 
 
