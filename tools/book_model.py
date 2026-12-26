@@ -20,7 +20,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 PW, PH = 0.54, 0.72  # one page
 TILT = math.radians(5)  # each page leans towards the reader
-RIBBONS = [("Inventory", (0.50, 0.085, 0.055)), ("Map", (0.10, 0.19, 0.36))]
+RIBBONS = [("Inventory", (0.50, 0.085, 0.055)), ("Map", (0.10, 0.19, 0.36)), ("Settings", (0.12, 0.26, 0.13))]
 FIRST, APART, TUCK, LONG, TALL = 0.235, 0.128, 0.055, 0.228, 0.0835
 SHEETS = 16
 OUT, KEEP = Path("book"), Path("tools/cache/book")

@@ -252,7 +252,7 @@ func _undo() -> void:
             if _xr():
                 _xr().foveation_level = sharp
         "no SpaceWarp":
-            _warp(true)
+            _warp(player.warp)
     for g: Variant in hidden:
         if is_instance_valid(g):
             g.layers = hidden[g]

@@ -15,14 +15,14 @@ const BAND := 312.5 # that many metres make one step in the order, by the engine
 ## Where the first level ends, the second and so on. The last is where it ends for good, or a picture takes over.
 const TREE := [36., 82., 112.]
 const LIMITS := {
-    "sapling_a": [24., 78.], "sapling_b": [16., 48.], "bush_b": [24., 92.], "hedge": [26., 60., 150.],
+    "sapling_a": [24., 78.], "sapling_b": [16., 48.], "thicket": [22., 50., 84.], "bush_b": [24., 92.], "hedge": [26., 60., 150.],
     "boulder_a": [22., 88.], "boulder_b": [20., 66.], "boulder_c": [28., 125.], "log_a": [20., 66.], "log_b": [20., 66.], "stump": [18., 56.], "snag_a": [30., 130.]}
 const LARGE := [28., 78., 165.]
 const SMALL := [15., 34., 60.]
 const SPECIAL := {"rock_a": [16., 36.], "rock_b": [15., 32.], "stones": [14., 28.], "clover": [14., 32.], "branches": [15., 34.], "roots": [16., 36.], "grass_b": [14., 40.], "turf": [16., 40.], "wheat": [16., 42., 98.], "reeds": [16., 42., 92.], "cabbage": [13., 32., 72.], "flowers_b": [16., 42., 98.]}
 ## Not all of a kind of plant are drawn to the last: there are so many in a row out there.
 const THINS := ["fern_a", "fern_b", "grass_a", "grass_b", "turf", "clover", "meadow", "flowers_a", "flowers_b", "wheat", "nettles", "reeds", "cabbage", "herbs"]
-const BIG := ["fir_a", "fir_b", "pine_a", "pine_b"]
+const BIG := ["fir_old", "fir_a", "fir_b", "pine_a", "pine_b"]
 const BROAD := ["linden", "oak", "birch", "willow"]
 ## How many squares a side go together at each level.
 const WIDE := [1, 2, 4]
@@ -189,9 +189,13 @@ func _order(where: Vector3) -> void:
 func _look(those: Array, from: Vector2) -> void:
     var out := []
     for plot: Plot in those:
-        var changed := _look_at(plot, from)
-        if changed:
-            out.append([plot, changed])
+        # One kind at a time is enough for a frame, only trees and their pictures belong together.
+        var parts := {}
+        for one: Array in _look_at(plot, from):
+            var whose: Variant = one[0] if one[0] is Kind and one[0].last != CARDS else null
+            parts.get_or_add(whose, []).append(one)
+        for part: Array in parts.values():
+            out.append([plot, part])
     # Nearest last, for they are taken from the end.
     out.sort_custom(func(a: Array, b: Array) -> bool: return a[0].at.distance_squared_to(from) > b[0].at.distance_squared_to(from))
     ready_ = out
@@ -324,7 +328,7 @@ func _put_in(work: Array) -> void:
             _patch(plot, one[0], one[1], one[2])
         else:
             _pictures(plot, one[0], one[2])
-    if plot.fresh:
+    if plot.fresh and work[1].any(func(one: Array) -> bool: return one[0] is String or one[0].last == CARDS):
         plot.fresh = false
         _tile(plot, false)
 

@@ -36,8 +36,9 @@ CHUNKS = [(x, z) for z in range(*L.CZ) for x in range(*L.CX)]
 DOING = [(x, z) for x, z in CHUNKS if PART is None or (PART[0] <= x <= PART[2] and PART[1] <= z <= PART[3])]
 
 BIG = ("fir_a", "fir_b", "pine_a", "pine_b")
+OLD = ("fir_old",)  # from afar it is a taller fir_a
 BROAD = tuple(v["kit"] for v in json.loads(Path("source/trees_far_broad.json").read_text())["rows"])
-TALL = BIG + BROAD + ("snag_a", "sapling_a", "sapling_b")
+TALL = BIG + BROAD + OLD + ("thicket", "snag_a", "sapling_a", "sapling_b")
 BULKY = ("boulder_a", "boulder_b", "boulder_c", "log_a", "log_b", "stump")
 SHRUBS = ("hedge", "bush_b")
 SMALL = ("rock_a", "rock_b", "stones", "branches", "roots", "fern_a", "fern_b", "bush_a", "grass_a", "grass_b", "turf", "clover", "meadow", "flowers_a", "flowers_b", "wheat", "nettles", "reeds", "cabbage", "herbs")
@@ -339,7 +340,7 @@ for name, r in where.items():
     if name in JOINED:
         continue
     r = r[(r[:, 0] >= L.X0) & (r[:, 0] < L.X1) & (r[:, 2] >= L.Z0) & (r[:, 2] < L.Z1)]
-    if name not in BIG + BROAD:
+    if name not in BIG + BROAD + OLD:
         r = r[todo[((r[:, 2] - L.Z0) // C).astype(int), ((r[:, 0] - L.X0) // C).astype(int)]]
     if len(r):
         buffers[name] = instances(name, r)
@@ -669,6 +670,10 @@ def pictured(b, kind, group="trees"):
 pictures = {}
 for group, names in (("trees", BIG), ("broad", BROAD)):
     got = [pictured(buffers[name], np.full(len(buffers[name]), i), group) for i, name in enumerate(names) if name in buffers]
+    if group == "trees" and "fir_old" in buffers:
+        old = pictured(buffers["fir_old"], np.zeros(len(buffers["fir_old"]), int))
+        old[:, 13] = 31.6 / 32
+        got.append(old)
     pictures[group] = np.concatenate(got) if got else np.zeros((0, 20), np.float32)
 for cx, cz in CHUNKS:
     for key, arr in zip(("pos", "normal", "index"), patch(cx * C, cz * C, 8, 8.0, 3.0)):

@@ -93,6 +93,104 @@ def tame(x, z):
 
 
 def everything():
+    """What was planted on the land as it was, set down on the land as it is, and the old wood in the middle of it."""
+    with south.before():
+        out = planted()
+        was = {k: r[:, 1] - L.ground(r[:, 0], r[:, 2]) for k, r in out.items()}
+    for k, r in out.items():
+        near = (r[:, 2] > 600) & (r[:, 2] < 830)
+        r[near, 1] = L.ground(r[near, 0], r[near, 2]) + was[k][near]
+    old_wood(out)
+    return {k: v for k, v in out.items() if len(v)}
+
+
+def old_wood(out):
+    """Between the town and the lake: old firs far apart with their branches high up, thickets of young ones that close the
+    view, banks along the road, and moss and fern under it all."""
+    own = np.random.default_rng(901)
+    v = own.uniform
+    wood = lambda x, z: south.old_wood(x, z)[0]
+    off = lambda x, z: south.at("centre", x, z)
+    trees = ("fir_a", "fir_b", "pine_a", "pine_b", "snag_a", "oak", "birch", "willow")
+    for k in trees + ("sapling_a", "sapling_b", "boulder_a", "boulder_b", "boulder_c", "rock_a", "rock_b", "stones", "log_a", "log_b", "stump", "branches", "roots",
+                      "fern_a", "fern_b", "bush_a", "bush_b", "grass_a", "grass_b", "clover", "turf", "meadow", "flowers_a", "nettles"):
+        if k not in out:
+            continue
+        r = out[k]
+        m, d = south.old_wood(r[:, 0], r[:, 2])
+        keep = own.random(len(r)) >= m
+        # Nothing stands in the road where it runs now, and little of the open land's grass where it used to.
+        keep &= ~((r[:, 2] > 628) & (r[:, 2] < 830) & (south.at("road", r[:, 0], r[:, 2]) < (1.9 if k in trees else 0.4)) & (k not in ("turf", "stones")))
+        out[k] = r[keep]
+    box = (-165, 616, 60, 796)
+    dry = lambda x, z: L.near_stream(x, z)[0] - 3.2 > 0
+
+    def stand(gap, chance, tries, others=(), least=0.0):
+        p = L.scatter(own, gap, box, lambda x, z: chance(x, z) * wood(x, z) * dry(x, z), tries=tries)
+        for r in others:
+            p = away(p, r, least)
+        return p
+
+    def put(kit, p, size, sink=0.03, tilt=0.0):
+        n = len(p)
+        if n:
+            r = rows(p, 1.0, 0.0, tilt)
+            r[:, 3], r[:, 4], r[:, 7] = v(0, 2 * np.pi, n), size(n) if callable(size) else size, own.random(n)
+            r[:, 1] -= sink * r[:, 4]
+            add(out, kit, r)
+        return p
+
+    around = np.concatenate([out[k] for k in trees if k in out])
+    around = around[(around[:, 0] > -190) & (around[:, 0] < 90) & (around[:, 2] > 590) & (around[:, 2] < 830)][:, :3]
+    # The road's edge is kept by trees that almost lean over it.
+    glade = lambda x, z: L.smooth(0.30, 0.50, L.fbm(x, z, 34, 3, 530)) * L.smooth(9, 15, off(x, z))
+    piny = lambda x, z: L.fbm(x, z, 60, 2, 540) > 0.16
+    big = stand(8.6, lambda x, z: (off(x, z) > 3.9) * (1 - glade(x, z)) * 0.9, 16000, [around], 4.5)
+    pine = piny(big[:, 0], big[:, 1])
+    old = put("fir_old", big[~pine], lambda n: v(0.80, 1.12, n), 0.10)
+    put("pine_a", big[pine], lambda n: v(0.95, 1.2, n), 0.06)
+    seat = lambda p: np.c_[p[:, 0], p[:, 0], p[:, 1]]
+    second = stand(8.0, lambda x, z: 0.55 * (off(x, z) > 7) * (1 - glade(x, z)), 9000, [around, seat(big)], 4.2)
+    put("fir_b", second, lambda n: v(0.75, 1.3, n), 0.05)
+    stems = [seat(big), seat(second), around]
+    # Thickets: along the backs of the banks, with gaps to look through, here and there further in, and all round the outside.
+    def close(x, z):
+        d = off(x, z)
+        gaps = L.smooth(-0.22, -0.02, L.fbm(x, z, 15, 2, 520))
+        bank = L.smooth(9, 13, d) * (1 - L.smooth(25, 31, d)) * gaps * 0.92
+        inner = L.smooth(0.10, 0.34, L.fbm(x, z, 22, 2, 524)) * L.smooth(28, 34, d) * 0.7
+        rim = L.smooth(50, 58, d) * (1 - L.smooth(76, 84, d)) * 0.55
+        mouth = np.exp(-(((np.asarray(z) - 634) / 7) ** 2)) * L.smooth(5, 8, d) * 0.9
+        return np.maximum.reduce([bank, inner, rim, mouth]) * (1 - 0.8 * glade(x, z))
+
+    thick = put("thicket", stand(3.9, close, 26000, stems, 2.0), lambda n: v(0.75, 1.25, n), 0.04)
+    stems.append(seat(thick))
+    put("sapling_a", stand(4.2, lambda x, z: 0.09 * (off(x, z) > 4), 9000, stems, 2.3), lambda n: v(0.6, 1.2, n), 0.03)
+    # Stone in the banks, and what has fallen.
+    ledge = lambda x, z: np.exp(-(((off(x, z) - 6.4) / 2.0) ** 2)) * L.smooth(0.05, 0.3, L.fbm(x, z, 19, 2, 550))
+    lying = stems[:]
+    for kit, gap, c, size, sink in (("boulder_c", 19, 0.4, (0.7, 1.1), 0.30), ("boulder_a", 5, 0.6, (0.6, 1.6), 0.25)):
+        lying.append(seat(put(kit, stand(gap, lambda x, z: c * (ledge(x, z) * (off(x, z) > (7.0 if kit == "boulder_c" else 4.2)) + 0.05 * (off(x, z) > 12)), 9000, lying, 1.7), lambda n: v(*size, n), sink, 0.75)))
+    lying.append(seat(put("log_a", stand(15, lambda x, z: 0.8 * (off(x, z) > 5.5), 3000, lying, 2.0), lambda n: v(1.0, 1.6, n), 0.05, 1.0)))
+    lying.append(seat(put("log_b", stand(17, lambda x, z: 0.7 * (off(x, z) > 5.0), 3000, lying, 2.0), lambda n: v(0.9, 1.5, n), 0.05, 1.0)))
+    lying.append(seat(put("stump", stand(14, lambda x, z: 0.7 * (off(x, z) > 3.8), 3000, lying, 1.7), lambda n: v(0.8, 1.5, n), 0.05, 0.6)))
+    # The floor.
+    def sown(gap, chance):
+        x, z = np.meshgrid(np.arange(box[0], box[2], gap), np.arange(box[1], box[3], gap))
+        x, z = x.ravel() + v(-0.48, 0.48, x.size) * gap, z.ravel() + v(-0.48, 0.48, z.size) * gap
+        k = own.random(x.size) < chance(x, z) * wood(x, z) * dry(x, z) * (off(x, z) > 2.5)
+        return np.c_[x[k], z[k]]
+
+    ferny = lambda x, z: np.maximum(L.smooth(-0.14, 0.18, L.fbm(x, z, 17, 3, 560)), glade(x, z)) * (0.45 + 0.55 * L.smooth(3, 6, off(x, z)))
+    put("fern_a", away(sown(1.2, lambda x, z: 0.72 * ferny(x, z)), np.concatenate(lying), 0.75), lambda n: v(1.1, 2.0, n), 0.02, 0.6)
+    berry = lambda x, z: L.smooth(0.05, 0.35, L.fbm(x, z, 23, 3, 570)) * (1 - ferny(x, z))
+    put("bush_a", away(sown(1.15, lambda x, z: 0.6 * berry(x, z)), np.concatenate(lying), 0.75), lambda n: v(0.8, 1.5, n), 0.02, 0.8)
+    verge = lambda x, z: np.exp(-(((off(x, z) - 3.3) / 0.9) ** 2)) * 0.75 + 0.06
+    put("grass_b", sown(0.95, verge), lambda n: v(0.8, 1.5, n), 0.01, 0.7)
+    put("branches", sown(5.0, lambda x, z: 0.35 * (off(x, z) > 3.5)), lambda n: v(0.7, 1.3, n), 0.0, 1.0)
+
+
+def planted():
     """The land of the town first and that of the lake after it, so that changes there move nothing here."""
     global B, SHARE
     out = forest()

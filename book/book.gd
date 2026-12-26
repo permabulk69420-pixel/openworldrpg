@@ -9,7 +9,8 @@ extends Node3D
 const Leaf := preload("leaf.gd")
 const PAGE := Vector2(.54, .72) # one page. tools/book_model.py has the same numbers
 const TILT := deg_to_rad(5.)
-const RIBBONS := ["Inventory", "Map"]
+const RIBBONS := ["Inventory", "Map", "Settings"]
+const TRADE := 3 # the tab that has no ribbon: one gets there by asking
 const FIRST := .235
 const APART := .128
 const LONG := .228
@@ -104,7 +105,7 @@ func _ready() -> void:
         dots.append(dot)
     chart = preload("chart.gd").new(self)
     trade = preload("trade.gd").new(self)
-    tabs = [preload("inventory.gd").new(self), chart, trade] # the last has no ribbon: one gets there by asking
+    tabs = [preload("inventory.gd").new(self), chart, preload("settings.gd").new(self), trade]
     if XRServer.find_interface("OpenXR") and XRServer.find_interface("OpenXR").is_initialized():
         for side in 2:
             var layer := OpenXRCompositionLayerQuad.new()
@@ -166,7 +167,7 @@ func trade_with(who: Dictionary, stock: Dictionary) -> void:
     trade.who = who
     trade.stock = stock
     tabs[tab].close()
-    tab = 2
+    tab = TRADE
     _open()
 
 func chink() -> void:
@@ -213,7 +214,7 @@ func _gone() -> void:
         layer.quad_size = Vector2.ONE * .01
         layer.position = Vector3.DOWN * 50.
     tabs[tab].close()
-    if tab == 2:
+    if tab == TRADE:
         tab = 0
     for leaf in leaves:
         leaf.render_target_update_mode = SubViewport.UPDATE_DISABLED
@@ -262,7 +263,7 @@ func _turn_to(n: int) -> void:
     over = [null, null]
     tabs[tab].open(leaves[0], leaves[1])
     for side in 2:
-        var page: String = [["inventory_left", "inventory_right"], ["valley", "town"], ["wares", "yours"]][tab][side]
+        var page: String = [["inventory_left", "inventory_right"], ["valley", "town"], ["settings", "settings_right"], ["wares", "yours"]][tab][side]
         (glints[side].material_override as ShaderMaterial).set_shader_parameter("gold", load("res://book/%s_gold.webp" % page))
 
 func redraw() -> void:
@@ -300,7 +301,7 @@ func _move() -> void:
     for g in glints:
         (g.material_override as ShaderMaterial).set_shader_parameter("much", smoothstep(.85, 1., much))
     for n in ribbons.size():
-        ribbons[n].visible = tab < 2
+        ribbons[n].visible = tab < TRADE
         var back := 0. if n == tab else (OUT * .55 if over[0] is int and over[0] == n or over[1] is int and over[1] == n else OUT)
         ribbons[n].position.x = lerpf(ribbons[n].position.x, -back - LONG * .8 * (1. - smoothstep(.55, 1., much)), .25 if much == 1. else 1.)
         ribbons[n].position.z = ribbons[n].position.x * tan(TILT) # it stays under the page
@@ -312,7 +313,7 @@ func _aim(i: int) -> Dictionary:
     var tip := whole.to_local(hands.hands[i].index_tip())
     var way: Vector3 = (whole.global_basis.inverse() * (-(controllers[i].global_basis.orthonormalized() * (hands.grip_to_forward[i] as Basis)).z)).normalized()
     var best := {}
-    for n in ribbons.size() if tab < 2 else 0:
+    for n in ribbons.size() if tab < TRADE else 0:
         var z := PAGE.x * sin(TILT) - .012
         var t := (z - tip.z) / way.z if way.z < -.05 else -1.
         var close := absf(tip.z - z) < .045
@@ -385,7 +386,7 @@ func _hand(i: int) -> void:
             turning = i
             held = whole.global_basis.orthonormalized().inverse() * controllers[i].global_basis.orthonormalized()
     else:
-        if not (tab == 2 and what is String):
+        if not (tab == TRADE and what is String):
             _sound("leaf_2", -16.)
         tabs[tab].press(aim.side, what)
 

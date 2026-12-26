@@ -8,6 +8,7 @@ const SPRINT_GRACE := .4
 const TURN := 1.76
 const RATES := [90., 72.] # of the screen, the best first. With SpaceWarp the game draws every other picture
 const DEADZONE := .16
+const KEPT := "user://settings.cfg"
 # X jumps. With the stick back or to a side it is a quick hop that way, low and out of reach.
 const JUMP := 3.35 # metres a second, upwards
 const HOP := 5.6
@@ -28,10 +29,14 @@ var since_leap := 9.
 var hop := Vector3.ZERO
 var shoved := Vector3.ZERO # what a heavy blow does to him
 var pushed := Vector2.ZERO # where the stick is
+var warp := true # SpaceWarp, as the page of settings in the book has it
 signal leapt
 signal landed
 
 func _ready() -> void:
+    var kept := ConfigFile.new()
+    if kept.load(KEPT) == OK:
+        warp = kept.get_value("headset", "spacewarp", true)
     var xr := XRServer.find_interface("OpenXR") as OpenXRInterface
     immersive = xr != null and xr.is_initialized()
     if immersive:
@@ -48,8 +53,14 @@ func _ready() -> void:
 func _focussed(xr: OpenXRInterface) -> void:
     xr.set_cpu_level(OpenXRInterface.PERF_SETTINGS_LEVEL_SUSTAINED_HIGH)
     xr.set_gpu_level(OpenXRInterface.PERF_SETTINGS_LEVEL_SUSTAINED_HIGH)
+    _pace(xr)
+
+## Without SpaceWarp every picture has to be drawn, so the screen goes slower.
+func _pace(xr: OpenXRInterface) -> void:
+    if Engine.has_singleton(&"OpenXRFbSpaceWarpExtension"):
+        Engine.get_singleton(&"OpenXRFbSpaceWarpExtension").set_space_warp_enabled(warp)
     var has := xr.get_available_display_refresh_rates()
-    for want: float in RATES:
+    for want: float in RATES if warp else RATES.slice(1):
         for hz: float in has:
             if is_equal_approx(hz, want):
                 xr.display_refresh_rate = hz
@@ -60,6 +71,14 @@ func _focussed(xr: OpenXRInterface) -> void:
 func _beat(hz: float) -> void:
     if hz > 1.:
         Engine.physics_ticks_per_second = roundi(hz)
+
+func set_warp(on: bool) -> void:
+    warp = on
+    var kept := ConfigFile.new()
+    kept.set_value("headset", "spacewarp", on)
+    kept.save(KEPT)
+    if immersive:
+        _pace(XRServer.find_interface("OpenXR") as OpenXRInterface)
 
 func _left_pressed(button: StringName) -> void:
     if button == &"primary_click":

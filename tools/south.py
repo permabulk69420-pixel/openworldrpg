@@ -4,6 +4,7 @@ a fisherman's hut and a jetty. Beyond the water bandits have their camp in a cle
 Everything here lies between land.END and land.Z1. The stream runs into the lake in the north and out of it in the south.
 """
 
+from contextlib import contextmanager
 from functools import lru_cache
 
 import cv2
@@ -14,10 +15,13 @@ import land as L
 S, N, E, W = 0.0, np.pi, np.pi / 2, -np.pi / 2
 
 # The first points are the last of the town's south street, so that one runs into the other.
-ROADS = {
-    "road": (2.3, 0.62, [(-48, 600), (-46, 650), (-44, 700), (-54, 745), (-67, 786), (-73, 830), (-78, 875), (-85, 920), (-81, 965), (-67, 1005), (-53, 1045), (-46, 1095), (-46, 1160)]),
-    "track": (1.0, 0.35, [(-84, 921), (-74, 917), (-63, 911.5), (-53, 909)]),
-}
+BEYOND = [(-73, 830), (-78, 875), (-85, 920), (-81, 965), (-67, 1005), (-53, 1045), (-46, 1095), (-46, 1160)]
+TRACK = (1.0, 0.35, [(-84, 921), (-74, 917), (-63, 911.5), (-53, 909)])
+# Through the old wood it winds, so that nobody sees far along it.
+ROADS = {"road": (2.3, 0.62, [(-48, 600), (-46.5, 634), (-37, 660), (-33, 686), (-43, 709), (-61, 727), (-71, 748), (-67, 772), (-64, 795)] + BEYOND), "track": TRACK}
+# It used to run straight. Whatever was planted by chance then is still planted so, and only then changed: tools/place.py.
+STRAIGHT = {"road": (2.3, 0.62, [(-48, 600), (-46, 650), (-44, 700), (-54, 745), (-67, 786)] + BEYOND), "track": TRACK}
+now = dict(roads=ROADS, banks=True)
 IN, OUT = 806.0, 1003.0  # where the stream meets the lake and where it leaves
 SHORE = [(27, 803), (52, 811), (84, 809), (118, 822), (146, 846), (158, 878), (154, 912), (163, 944), (146, 975), (112, 990), (80, 986), (48, 1001), (14, 1006), (-12, 992), (-33, 966), (-41, 938), (-47, 910), (-38, 884), (-30, 858), (-9, 836), (4, 818)]
 BASIN = (57, 905, 105, 98)  # about how big it is: middle and half sizes
@@ -66,7 +70,7 @@ def masks():
     x, z = np.meshgrid(RX + np.arange(RW) * RS, RZ + np.arange(RH) * RS)
     best = np.full((RH, RW), 99.0, np.float32)
     centre, wet = best.copy(), np.zeros((RH, RW), np.float32)
-    for half, much, way in ROADS.values():
+    for half, much, way in now['roads'].values():
         line = np.zeros((RH, RW), np.uint8)
         cv2.polylines(line, [_pix(town.smooth_way(way))], False, 255, 1, cv2.LINE_AA, 4)
         d = far(line > 60) - half
@@ -81,6 +85,30 @@ def masks():
     calm = L.smooth(8, 26, np.hypot(x - JETTY[0], z - JETTY[1]))
     m["lake"] = (far(a) - inner + calm * (2.6 * L.fbm(x, z, 19, 3, 400) + 0.5 * L.fbm(x, z, 4.5, 2, 405))).astype(np.float32)
     return m
+
+
+@contextmanager
+def before():
+    """The land as it was before the old wood."""
+    def forget():
+        masks.cache_clear()
+        L.core.cache_clear()
+
+    now.update(roads=STRAIGHT, banks=False)
+    forget()
+    try:
+        yield
+    finally:
+        now.update(roads=ROADS, banks=True)
+        forget()
+
+
+def old_wood(x, z):
+    """1 in the wood of old trees between the town and the lake, and how far the road is."""
+    x, z = np.asarray(x, float), np.asarray(z, float)
+    d = at("centre", x, z)
+    d = d + 5 * L.fbm(x, z, 30, 2, 505)
+    return L.smooth(618, 640, z) * (1 - L.smooth(776, 794, z)) * (1 - L.smooth(70, 88, d)), at("centre", x, z)
 
 
 def at(name, x, z, outside=99.0):
@@ -129,6 +157,13 @@ def shape(x, z, h):
     pick = z[:, 0] > 592
     X, Z, H = x[pick], z[pick], h[pick].copy()
     lake, top = at("lake", X, Z), level()
+    if now["banks"]:
+        # The road through the old wood goes over a rise, and then between banks.
+        wood, off = old_wood(X, Z)
+        out = L.near_stream(X, Z)[0]
+        H += 2.7 * np.exp(-(((Z - 654) / 14) ** 2)) * (1 - L.smooth(34, 72, off)) * L.smooth(8, 24, out)
+        lump = np.clip(0.72 + 0.9 * L.fbm(X, Z, 21, 3, 510), 0.05, 1.5)
+        H += wood * 2.3 * lump * L.smooth(3.4, 10.0, off) * (1 - L.smooth(16, 38, off)) * L.smooth(5, 16, out)
     # The land comes down to it: a gentle meadow on the road's side, steeper across the water.
     west = L.smooth(30, -30, X)
     rise = 0.10 + (0.055 + 0.075 * (1 - west)) * np.maximum(lake, 0) + 0.0011 * (1 - 0.6 * west) * np.maximum(lake, 0) ** 2
@@ -178,6 +213,9 @@ def layers(x, z, w, out, n1, n2):
     put("meadow", open_ * (1 - bank))
     lush = L.smooth(0.0, 0.55, n2 + 0.7 * np.exp(-((lake / 16) ** 2)) - 0.12)
     put("grass", open_ * (1 - bank) * 0.85 * lush)
+    # Moss lies thick under the old trees.
+    wood, _ = old_wood(x, z)
+    put("moss", (1 - open_) * wood * L.smooth(-0.55, 0.1, n1 + 0.5 * n2) * 0.86 * L.smooth(0.3, 2.2, at("road", x, z)))
     # The wood's floor by the water is mossy.
     put("moss", (1 - open_) * np.exp(-((np.maximum(lake, 0) / 20) ** 2)) * L.smooth(-0.3, 0.3, n1) * 0.6)
     # Shingle where the waves come in, and mud among the reeds and further out.

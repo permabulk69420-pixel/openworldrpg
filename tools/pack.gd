@@ -20,7 +20,9 @@ const WATER := 12
 const LAND := [92., 215.]
 ## Trees one cannot see through, and how far out the dark heart of the crown reaches at each level: the share of the leaves
 ## that is nearer to the stem. It hides whatever stands behind it, which else would all be drawn.
-const HEARTS := {"fir_a": [.07, .24, .42], "fir_b": [.07, .24, .42], "linden": [.12, .22, .36], "oak": [.12, .22, .36], "willow": [.12, .22, .36], "hedge": [.5, .5, .5]}
+const HEARTS := {"fir_a": [.07, .24, .42], "fir_b": [.07, .24, .42], "linden": [.12, .22, .36], "oak": [.12, .22, .36], "willow": [.12, .22, .36], "hedge": [.5, .5, .5], "fir_old": [.07, .22, .42], "thicket": [.16, .22, .34]}
+## Where the trees of a thicket stand (tools/trees.py): each has a heart of its own.
+const STANDS := {"thicket": [Vector2(0, 0), Vector2(1.45, .75), Vector2(-1.25, 1.), Vector2(.15, -1.5)]}
 const ROCK := 5
 
 var info: Dictionary
@@ -166,7 +168,8 @@ func kits() -> void:
                 mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES if leaf else 0)
                 mesh.surface_set_material(mesh.get_surface_count() - 1, material(kit, set_name, level, whole.end.y, half))
                 if leaf and HEARTS.has(kit):
-                    solid = both(solid, heart(a, HEARTS[kit][level], kit == "hedge", kit.begins_with("fir")))
+                    for one: Array in stand(a, STANDS.get(kit, [])):
+                        solid = both(solid, heart(one, HEARTS[kit][level], kit == "hedge", kit.begins_with("fir") or kit == "thicket", kit == "thicket"))
                 if solid:
                     mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, solid)
                     mesh.surface_set_material(mesh.get_surface_count() - 1, material(kit, set_name, 1, whole.end.y, half, true))
@@ -243,10 +246,26 @@ func both(a: Array, b: Array) -> Array:
     out[Mesh.ARRAY_INDEX] = index
     return out
 
+## The leaves of several trees, by which of them each triangle is nearest to.
+func stand(a: Array, feet: Array) -> Array:
+    if feet.is_empty():
+        return [a]
+    var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+    var index: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+    var whose := feet.map(func(_f: Vector2) -> Array: return [])
+    for i in range(0, index.size(), 3):
+        var p := (v[index[i]] + v[index[i + 1]] + v[index[i + 2]]) / 3.
+        var best := 0
+        for k in feet.size():
+            if feet[k].distance_squared_to(Vector2(p.x, p.z)) < feet[best].distance_squared_to(Vector2(p.x, p.z)):
+                best = k
+        whose[best].append_array([index[i], index[i + 1], index[i + 2]])
+    return whose.map(func(three: Array) -> Array: return only(a, PackedInt32Array(three)))
+
 ## A closed, dark shape inside a crown: a few rings, each round the middle of the leaves at its height.
-func heart(leaves: Array, share: float, square: bool, skirts := false) -> Array:
-    const RINGS := 6
-    const SIDES := 7
+func heart(leaves: Array, share: float, square: bool, skirts := false, plain := false) -> Array:
+    var RINGS := 4 if plain else 6
+    var SIDES := 4 if plain else 7
     var v: PackedVector3Array = leaves[Mesh.ARRAY_VERTEX]
     var index: PackedInt32Array = leaves[Mesh.ARRAY_INDEX]
     var parts := []
@@ -325,11 +344,11 @@ func heart(leaves: Array, share: float, square: bool, skirts := false) -> Array:
             var r := reach * luck.randf_range(.70, 1.22) * (.3 if i == 0 else (.55 if i == RINGS - 1 else 1.))
             points.append(Vector3(middle.x + cos(turn) * r, y, middle.y + sin(turn) * r))
     if skirts:
-        return tiers(points, SIDES * 2, card)
+        return tiers(points, SIDES * 2, card, .45 if plain else 1.)
     return closed(points, RINGS, SIDES, card)
 
 ## Pairs of rings, a hem and what it hangs from. The hems get more light.
-func tiers(points: PackedVector3Array, sides: int, card: Rect2) -> Array:
+func tiers(points: PackedVector3Array, sides: int, card: Rect2, bright: float) -> Array:
     var st := SurfaceTool.new()
     st.begin(Mesh.PRIMITIVE_TRIANGLES)
     for i in points.size():
@@ -338,7 +357,7 @@ func tiers(points: PackedVector3Array, sides: int, card: Rect2) -> Array:
         var middle := Vector3.ZERO
         for j in sides:
             middle += points[i - k + j] / sides
-        st.set_color(Color(.26 if hem and k % 2 == 0 else (.21 if hem else .15), 0, fposmod(i / sides * .37, 1.), 1))
+        st.set_color(Color((.26 if hem and k % 2 == 0 else (.21 if hem else .15)) * bright, 0, fposmod(i / sides * .37, 1.), 1))
         st.set_uv(card.position + card.size * Vector2(pingpong(k * .5, 1.), 0. if hem else 1.))
         st.set_normal(((points[i] - middle) * Vector3(1, 0, 1)).normalized() * .8 + Vector3.UP * .6)
         st.add_vertex(points[i])
@@ -953,6 +972,7 @@ func far() -> void:
         var rows: Array = JSON.parse_string(FileAccess.get_file_as_string("res://source/trees_far%s.json" % ("" if group == "trees" else "_broad"))).rows
         for i in rows.size():
             pictures[rows[i].kit] = [group, (i + .5) / 8., rows[i].height_m / 32.]
+    pictures.fir_old = ["trees", .5 / 8., 31.6 / 32.]
     root.set_meta("pictures", pictures)
     root.set_meta("region", Rect2i(int(info.cx[0]), int(info.cz[0]), int(info.cx[1] - info.cx[0]), int(info.cz[1] - info.cz[0])))
     root.set_meta("chunk", float(info.chunk))

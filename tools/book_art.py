@@ -572,6 +572,28 @@ def yours():
     p.save("yours")
 
 
+def settings():
+    """How the game is to run, on the left. The page beside it stays empty."""
+    p = Page(15, True)
+    v = Vine(41)
+    v.along([(188, 470), (126, 720), (176, 1010), (118, 1300), (174, 1590), (124, 1880), (170, 2130)], 92, -1, 1.05)
+    v.along([(230, 2262), (520, 2290), (860, 2262), (1200, 2292), (1290, 2280)], 56, 1, 1.05)
+    v.along([(560, 128), (820, 104), (1120, 124), (1560, 100)], 50, -1, 1.0)
+    v.draw(p)
+    bar(p, 226, 150, 2262)
+    initial(p, 226, 150, 310, "S", GREEN, BLUE, 6)
+    p.text(585, 356, "ettings", "title", 230, INK)
+    p.save("settings")
+    p = Page(16, False)
+    v = Vine(43)
+    v.along([(1614, 250), (1676, 520), (1622, 800), (1680, 1090), (1624, 1380), (1678, 1670), (1626, 1960), (1660, 2160)], 88, 1, 1.05)
+    v.along([(1560, 2262), (1280, 2290), (940, 2262), (600, 2292), (500, 2280)], 56, -1, 1.05)
+    v.along([(1560, 150), (1330, 110), (1080, 132), (900, 108)], 46, 1, 1.0)
+    v.draw(p)
+    bar(p, 1548, 150, 2262)
+    p.save("settings_right")
+
+
 if __name__ == "__main__":
     (OUT / "drawn").mkdir(parents=True, exist_ok=True)
     what = sys.argv[1:]
@@ -581,6 +603,8 @@ if __name__ == "__main__":
     if not what or "pages" in what or "trade" in what:
         wares()
         yours()
+    if not what or "pages" in what or "settings" in what:
+        settings()
     if not what or "drawn" in what:
         for i, f in enumerate(sorted(CACHE.glob("*.npz"))):
             picture(f.stem, seed=20 + i, **PENS.get(f.stem, {}))

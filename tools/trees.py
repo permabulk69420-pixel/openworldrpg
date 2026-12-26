@@ -13,7 +13,7 @@ from cards import ART, ROOT, SRC, pad, raster
 CARDS = json.load(open(f'{SRC}/trees_cards.json'))
 UP = np.array([0.0, 1.0, 0.0])
 HIGH = 10.0  # nobody ever comes nearer than this to what grows above it, so it has less detail
-LIMITS = {'fir': (7000, 1500, 350), 'pine': (6500, 1500, 350), 'sapling': (1400, 420, 120), 'snag': (2500, 700, 200)}
+LIMITS = {'thicket': (3000, 900, 260), 'fir': (7000, 1500, 350), 'pine': (6500, 1500, 350), 'sapling': (1400, 420, 120), 'snag': (2500, 700, 200)}
 
 
 def unit(v):
@@ -271,18 +271,21 @@ class Tree:
 
 # ---------------------------------------------------------------- species
 
-def fir(height, r0, first, rmax, per_tier, spacing, seed, lean):
+def fir(height, r0, first, rmax, per_tier, spacing, seed, lean, floor=2.7, dead=None, foot=6):
+    """dead: from where to where bare limbs stand on the trunk, how many, and how long."""
     t = Tree(seed, height, 'bark_fir')
     rng = t.rng
-    t.first, t.floor = first, 2.7
+    t.first, t.floor = first, floor
+    young = min(1.0, height / 15)
     t.bend = np.array([lean, lean * 0.6, 0.12])
     s_of = lambda y: np.clip((y - first) / (height - first), 0, 1)
-    t.crown = lambda y: rmax * (1 - s_of(y)) ** 0.8 + 0.55
+    t.crown = lambda y: rmax * (1 - s_of(y)) ** 0.8 + 0.55 * young
     t.trunk(r0, 0.03, flare=0.3)
-    t.roots(r0, 6)
+    if foot:
+        t.roots(r0, foot)
     sprays = ['fir_a', 'fir_b', 'fir_c', 'fir_d']
     y, az = first, rng.random() * 6
-    while y < height - 1.5:
+    while y < height - 1.5 * young:
         s = s_of(y)
         n = per_tier if s < 0.8 else per_tier - 1
         az += np.pi / n + rng.normal(0, 0.2)
@@ -330,14 +333,44 @@ def fir(height, r0, first, rmax, per_tier, spacing, seed, lean):
                    prio=2, res=(1, 2))
         y += spacing * (1.12 - 0.45 * s) * rng.uniform(0.9, 1.1)
     # leader: upright sprigs
-    for h, L in ((height - 1.9, 1.3), (height - 1.3, 1.05), (height - 0.8, 0.8)):
+    for h, L in ((height - 1.9 * young, 1.3 * young), (height - 1.3 * young, 1.05 * young), (height - 0.8 * young, 0.8 * young)):
         for k in range(3):
             t.card('fir_tip', t.axis(h), k * 2.1 + h, np.radians(55), L * 0.85, lift=0.25, width=1.1, prio=0,
                    res=(1, 2))
     for k in range(2):
-        t.card('fir_tip', t.axis(height - 0.9), k * np.pi / 2, np.radians(90), 1.0, width=0.9, prio=0, res=(1, 1))
-    dead_branches(t, 1.6, first + 1.0, int(first * 4.5), rmax * 0.45)
+        t.card('fir_tip', t.axis(height - 0.9 * young), k * np.pi / 2, np.radians(90), young, width=0.9, prio=0, res=(1, 1))
+    if dead is None:
+        dead_branches(t, 1.6, first + 1.0, int(first * 4.5), rmax * 0.45)
+    elif dead:
+        dead_branches(t, *dead)
     return t
+
+
+class Thicket:
+    """Young firs that stand so close that nobody sees through them."""
+
+    def __init__(self, trees):
+        self.trees = trees  # [tree, x, z]
+        self.H = max(t.H for t, _, _ in trees)
+        self.lod1_res, self.max_grow = (1, 2), 3.0
+
+    def mesh(self, lod, grow=1.0, count=None):
+        m = Mesh()
+        whole = sum(t.H for t, _, _ in self.trees)
+        for t, x, z in self.trees:
+            one = t.mesh(lod, grow, None if count is None else int(count * t.H / whole))
+            for mat, a in one.arrays().items():
+                m.add(mat, a['pos'] + (x, 0, z), a['nrm'], a['uv'], a['col'], a['tri'])
+        return m
+
+
+def thicket(seed, stand):
+    out = []
+    for i, (x, z, height) in enumerate(stand):
+        t = fir(height, height * 0.014, height * 0.07, height * 0.31, 4, height * 0.135, seed + i, 0.05 * (-1) ** i, floor=0.12, dead=(), foot=0)
+        t.lod1_res = (1, 2)
+        out.append([t, x, z])
+    return Thicket(out)
 
 
 def dead_branches(t, y0, y1, n, reach):
@@ -471,6 +504,8 @@ def snag(seed):
 KITS = {
     'fir_a': lambda: fir(24.0, 0.52, 5.0, 4.1, 7, 1.05, 11, 0.35),
     'fir_b': lambda: fir(17.0, 0.34, 3.9, 3.1, 7, 0.82, 23, -0.2),
+    'fir_old': lambda: fir(31.0, 0.80, 9.6, 5.3, 8, 1.42, 61, 0.25, floor=7.0, dead=(4.6, 9.4, 13, 1.7), foot=8),
+    'thicket': lambda: thicket(71, ((0.0, 0.0, 5.4), (1.45, 0.75, 4.3), (-1.25, 1.0, 4.7), (0.15, -1.5, 3.5))),
     'pine_a': lambda: pine(26.0, 0.50, 14.0, 5.0, 31, 5, 0.5),
     'pine_b': lambda: pine(20.0, 0.36, 11.0, 4.0, 30, 17, 2.3),
     'sapling_a': lambda: sapling(3.5, 112, 31),
@@ -556,6 +591,14 @@ def make_lods(tree, limits, tex):
 
 def collision(tree):
     m = Mesh()
+    if isinstance(tree, Thicket):  # nobody gets through either
+        a = np.linspace(0, 2 * np.pi, 7, endpoint=False)
+        for t, x, z in tree.trees:
+            ring = np.stack([np.cos(a), np.zeros(7), np.sin(a)], 1) * t.H * 0.15
+            pos = np.concatenate([ring, ring * 0.7 + UP * t.H * 0.55]) + (x, 0, z)
+            tri = np.array([q for i in range(7) for q in ([i, i + 7, (i + 1) % 7], [(i + 1) % 7, i + 7, (i + 1) % 7 + 7])])
+            m.add(t.bark, pos, unit(np.tile(ring, (2, 1))), np.zeros((14, 2)), np.ones((14, 4)), tri)
+        return m.arrays()
     top = min(4.0, tree.H)
     ys = np.array([0.0, top])
     path = tree.axis(ys)
