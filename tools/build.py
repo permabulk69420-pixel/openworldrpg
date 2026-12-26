@@ -10,6 +10,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+from scipy.interpolate import RegularGridInterpolator
 from scipy.spatial import cKDTree
 from PIL import Image
 
@@ -320,6 +321,8 @@ def town_lamps():
             found += M.windows(p["pos"], p["index"], which, (2.4, 0, 0))
         if name == "lantern":
             found = [flame((0.40, 2.0, 0), 0.17, (1.5, 0, 0))]
+        if name == "wall_lantern":
+            found = [flame((0, 2.15, 0.40), 0.17, (1.5, 0, 0))]
         if name == "campfire":
             found = [flame((0, 0.42, 0), 0.24, (4.5, 0, 0))]
         for one in np.array(found, np.float32).reshape(-1, 16):
@@ -558,7 +561,9 @@ for cx, cz in DOING:
     low = [sun_on(cx, cz, k) for k in (3, 4)]
     fires, lamps = glow_near(x0, z0, C), lamps_near(x0, z0, C, 4 if DRAFT else 14)
     if fires or lamps:
-        p = spots(cx, cz, LIT, 0.01)
+        p = spots(cx, cz, LIT)
+        # Lamps are low, and the land that the light meets is coarser than the ground: nothing may lie under it.
+        p[:, 1] = np.maximum(p[:, 1], RegularGridInterpolator((az[::2], ax[::2]), h[::2, ::2], bounds_error=False, fill_value=-1e3)(p[:, [2, 0]])) + 0.02
         n_ = np.tile(np.float32([0, 1, 0]), (len(p), 1))
         burn = [one(p, n_).reshape(LIT, LIT) if one else np.zeros((LIT, LIT), np.float32) for one in (fires, lamps)]
         coarse_lamps[square(cx, cz)] = cv2.resize(burn[1], (C, C), interpolation=cv2.INTER_AREA)
@@ -900,6 +905,8 @@ deer = dict(corner=[L.X0, L.Z0], wide=x.shape[1], step=2.0, parties=town.DEER + 
 f.add("roam", roam.astype(np.uint8))
 # Doors that lead somewhere: the ring on them, which way they face, and where one stands who comes out.
 DOORS = {"inn": ("inn", (-1.96, 1.15, 4.36), (0, 0, 1), (-1.96, 0.0, 5.15)), "herb_shop": ("mage_house", (-1.86, 1.18, 2.766), (0, 0, 1), (-2.19, 0.0, 3.6))}
+# In the walled town. Until there is a room behind it such a door is locked.
+DOORS |= {"hill_" + what: (kit, ring_, (0, 0, 1), at_) for what, (kit, _, ring_, at_) in hill.shops().items()}
 doors = [dict(room=room, ring=(STAND[kit][0][0] @ np.float32([*ring_, 1]))[:3].tolist(), out=(STAND[kit][0][0][:3, :3] @ np.float32(out)).tolist(), stand=(STAND[kit][0][0] @ np.float32([*at_, 1]))[:3].tolist()) for room, (kit, ring_, out, at_) in DOORS.items()]
 stone = where["runestone"][0]
 tower = STAND["church"][0][0] @ np.float32([-9.0, 24.0, 0, 1])

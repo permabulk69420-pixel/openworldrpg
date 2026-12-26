@@ -283,26 +283,6 @@ def grave(b):
 # --- dirt ----------------------------------------------------------------------------------
 
 
-def gutter(b):
-    """A length of the open drain that runs down the middle of a street: stones on edge, and what has been emptied into it."""
-    b.foot = False
-    L = 1.22
-    look(b, [(-0.24, 0.016, -L), (0.24, 0.016, -L), (0.24, 0.016, L), (-0.24, 0.016, L)], "leather", (0, 1, 0), tone=0.05, grime=0.24)
-    if b.lod == 2:
-        return
-    k = 5 if b.lod == 0 else 2
-    for s in (-1, 1):
-        for i in range(k):
-            z0, z1 = -L + 2 * L * i / k + 0.015, -L + 2 * L * (i + 1) / k - 0.015
-            j = b.rng.uniform(-0.03, 0.03)
-            lo, hi = sorted((s * (0.21 + j * 0.5), s * (0.42 + j)))
-            b.box((lo, -0.12, z0), (hi, 0.05 + b.rng.uniform(-0.012, 0.018), z1), "ashlar", skip=("-y",), tone=b.tone(0.22, 0.42), grime=0.68, moss=0.12)
-    if b.lod == 0:
-        for _ in range(4):
-            x, z, r = b.rng.uniform(-0.15, 0.15), b.rng.uniform(-L * 0.9, L * 0.9), b.rng.uniform(0.035, 0.08)
-            b.lump((x, 0.02, z), r, b.rng.choice(["straw", "coal", "leather", "leather"]), tone=0.25, squash=(1.2, 0.35, 1.0), grime=0.5)
-
-
 def privy(b):
     """The town's own: a roof against the wall and one long board with holes. The wall is at z = 0."""
     L, D = 2.5, 1.55
@@ -425,7 +405,7 @@ def seats(b):
     b.col_box(-L, L, 0.88, 1.32, -1.2, -0.80)
 
 
-KITS = {f"sign_{k}": sign(v) for k, v in SIGNS.items()} | dict(gallows=gallows, pillory=pillory, gaol=gaol, bone_house=bone_house, grave=grave, gutter=gutter, privy=privy, privy_out=privy_out, tan_pit=tan_pit, cellar_hatch=cellar_hatch, tub=tub, seats=seats)
+KITS = {f"sign_{k}": sign(v) for k, v in SIGNS.items()} | dict(gallows=gallows, pillory=pillory, gaol=gaol, bone_house=bone_house, grave=grave, privy=privy, privy_out=privy_out, tan_pit=tan_pit, cellar_hatch=cellar_hatch, tub=tub, seats=seats)
 
 if __name__ == "__main__":
     for name in sys.argv[1:] or KITS:

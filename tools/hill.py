@@ -78,13 +78,33 @@ SIGNS = [
     ("inn", "market_w", 0.0), ("general", "market_e", 7.6), ("armourer", "market_e", -7.6), ("butcher", "market_sw", 0.0), ("baker", "market_se", 0.0), ("tailor", "market_s", 0.0),
     ("tavern", "house_27", 0.0), ("potion", "house_10", 0.0), ("bath", "house_21", 0.0),
 ]
+
+
+def shops():
+    """The doors behind which there will be a room: what it is, on which house, which bay of an arcade, and in the house's own
+    frame where the ring hangs and where one stands who comes out. The rooms are called hill_<what>."""
+    out = {}
+    for what, name, a in SIGNS:
+        if name.startswith("market"):
+            _, _, wide, deep, *_ = next(m for m in MARKET if m[0] == name)
+            n = max(2, round(wide / 4.1))
+            bay = min(range(0, n, 2), key=lambda i: abs((i + 0.28) * wide / n - (a + wide / 2)))
+            u, z = (bay + 0.28) * wide / n - wide / 2, deep / 2 - 2.7
+            out[what] = name, bay, (u + 0.39, 1.02, z - 0.044), (u, 0.05, z + 0.85)
+        else:
+            _, _, wide, deep, _, storeys, *_ = next(h for h in houses() if h[0] == name)
+            s, z = 1 if door_left(name) else -1, deep / 2 - 0.32 * (storeys - 1)
+            out[what] = name, 0, (s * (1.24 - wide / 2), 1.12, z - 0.044), (s * (0.9 - wide / 2), 0.05, z + 0.85)
+    return out
+
+
 CELLAR = "house_27"  # what goes on under that tavern comes later
 # Kit, u, v and which way. Lanterns stand along the streets by themselves.
 THINGS = [
     ("pillory", -8.5, -10.5, E + 0.5), ("noticeboard", 6.8, -20.0, N + 0.5), ("stall_a", -11.5, 13.6, N + 0.22), ("stall_b", -6.4, 15.0, N + 0.08), ("stall_a", 11.6, 14.2, N - 0.2), ("wagon", 11.5, -15.5, 0.5), ("cart", 13.0, 3.5, 2.7),
     ("crates", -14.2, 15.6, 0.4), ("sacks", -9.0, 16.0, 1.3), ("barrels", 14.6, 15.4, 2.0), ("barrels", -17.4, -22.6, 0.8), ("crates", 16.2, -21.4, 1.9), ("bench", -3.4, -3.6, S + 0.75), ("bench", 3.7, 4.0, N + 0.75), ("barrel", 9.0, 15.4, 0), ("sacks", 15.6, -19.4, 0.3),
     # the back lanes
-    ("midden", 58.6, -15.2, 0.4), ("midden", -41.5, -53.5, 2.0), ("midden", 25.0, -41.8, 1.2), ("woodpile", -39.6, 0.2, 2.0), ("barrels", -30.2, 9.7, 0.9), ("barrel", 46.8, -23.2, 0), ("crates", 30.2, -43.9, 0.6), ("laundry", 60.5, -21, 1.4), ("cart", -47.5, -30.5, 0.2),
+    ("midden", 58.6, -15.2, 0.4), ("midden", -41.5, -53.5, 2.0), ("midden", 25.0, -41.8, 1.2), ("woodpile", -39.6, 0.2, 2.0), ("barrel", 46.8, -23.2, 0), ("crates", 30.2, -43.9, 0.6), ("laundry", 60.5, -21, 1.4), ("cart", -47.5, -30.5, 0.2),
     # the bath house by the small gate, and the town's privy over the ditch
     ("tub", 66.3, 7.4, 0.0), ("tub", 68.2, 8.4, 1.3), ("woodpile", 67.0, 14.0, E), ("bucket", 67.2, 7.2, 0), ("trough", 70.2, 5.4, E + 0.1),
     # before the gate: the archers, the smith, the horses
@@ -483,6 +503,8 @@ def stand(out):
     for u, v, yaw in ((-10.5, -219.8, 0.3), (-12.8, -221.4, 0.1), (-15.2, -221.0, -0.2), (-18.0, -221.8, 0.25)):
         place.add(out, "grave", place.rows(np.array([spot(u, v)]), 1.0, 0.0, 1.0, yaw=np.array([yaw])))
     for kit, u, v, yaw in THINGS:
+        if kit != "bridge":
+            u, v = beside((u, v), 0.45)[0]  # nothing stands in a street
         place.add(out, kit, place.rows(np.array([spot(u, v)]), 1.0, 0.0, 1.0 if kit in ("midden", "trough", "bench", "table", "crates", "barrels", "sacks", "woodpile") else 0.0, yaw=np.array([yaw])))
     # Graves in crooked rows, the stones looking east, with the bone house at the end.
     own = random.Random(41)
@@ -509,29 +531,73 @@ def stand(out):
     p = [spot(u + r * math.cos(math.radians(a)), v + r * math.sin(math.radians(a))) for a in range(-34, 291, 25)]
     place.add(out, "ring_rail", place.lengths(place.line(p, 2.0)))
     place.add(out, "seats", place.rows(np.array([spot(u - 1.0, v + 8.6)]), 1.0, 0.0, 0.0, yaw=np.array([N])))
-    # Drains down the middle of the streets, and lanterns by the side of them.
+    place.add(out, "fence_post", place.rows(np.array([p[-1]]), 0.8, 0.0, 0.0, yaw=np.zeros(1)))
+    lights(out, on, base)
+
+
+def ways():
+    """The middle of every street, a point every quarter of a metre."""
     import town
 
-    for name, (half, way) in STREETS.items():
-        if name in ("up", "tan"):
-            continue
-        way = np.array(town.smooth_way(way, 0.25))
-        far = np.r_[0, np.cumsum(np.hypot(*np.diff(way, axis=0).T))]
-        side = 1
-        for i, d in enumerate(np.arange(1.2, far[-1], 2.44)):
-            x, z = np.interp(d, far, way[:, 0]), np.interp(d, far, way[:, 1])
-            dx, dz = np.interp(min(d + 1, far[-1]), far, way[:, 0]) - np.interp(d - 1, far, way[:, 0]), np.interp(min(d + 1, far[-1]), far, way[:, 1]) - np.interp(d - 1, far, way[:, 1])
-            others = min(math.hypot(x - a, z - b) for n, (_, w) in STREETS.items() if n != name for a, b in town.smooth_way(w, 1.0))
-            if at("square", *spot(x, z)) > 0.6 and others > 2.4 and (name != "main" or z > -71) and (name != "east" or x < 71):
-                place.add(out, "gutter", place.rows(np.array([spot(x, z)]), 1.0, 0.0, 1.0, yaw=np.array([math.atan2(dx, dz)])))
-            if i % 6 == 2 and at("square", *spot(x, z)) > 2 and (name != "main" or z > -70):
-                n = np.array([dz, -dx]) / math.hypot(dx, dz) * side
-                q = np.array([x, z]) + n * (half + 0.12)
-                if at("house", *spot(*q)) > 0.15 and at("wall", *spot(*q)) < -2.2:
-                    place.add(out, "lantern", place.rows(np.array([spot(*q)]), 1.0, 0.0, 0.0, yaw=np.array([math.atan2(n[1], -n[0])])))
-                    side = -side
-    for u, v, yaw in ((-15.6, -8.0, 0.0), (-15.6, 9.0, 0.0), (15.0, -6.0, math.pi), (15.6, 9.4, math.pi), (-5.6, -22.6, -math.pi / 2), (-2.0, 22.8, math.pi / 2), (4.6, -84.5, math.pi), (-4.6, -84.5, 0.0), (9.4, 53.2, math.pi), (-2.4, 81.8, math.pi / 2), (-9.0, -110.2, 0.0)):
+    return {name: (half, np.array(town.smooth_way(way, 0.25))) for name, (half, way) in STREETS.items()}
+
+
+def beside(p, clear):
+    """The nearest place to p that is so far from the edge of every street, and the way from there to the nearest one."""
+    p = np.array(p, float)
+    for _ in range(80):
+        d, to = min(((float(np.hypot(*(w - p).T).min()) - half, w[np.hypot(*(w - p).T).argmin()] - p) for half, w in ways().values()), key=lambda e: e[0])
+        if d >= clear:
+            break
+        p -= to / max(float(np.hypot(*to)), 1e-6) * 0.05
+    return p, to / max(float(np.hypot(*to)), 1e-6)
+
+
+def lights(out, on, base):
+    """Lanterns: on the walls of the houses, where people pass close by, and on posts only where there is no wall."""
+    import place
+
+    have = []
+
+    def wall(name, a, b, h=0.0):
+        x, _, z, yaw, *_ = base[name]
+        have.append((x - AT[0] + math.cos(yaw) * a + math.sin(yaw) * b, z - AT[1] - math.sin(yaw) * a + math.cos(yaw) * b))
+        on(name, "wall_lantern", a, h, b)
+
+    # Before the gates, and at the smith's.
+    for u, v, yaw in ((4.6, -84.5, math.pi), (-4.6, -84.5, 0.0), (9.4, 53.2, math.pi), (-9.0, -110.2, 0.8)):
         place.add(out, "lantern", place.rows(np.array([spot(u, v)]), 1.0, 0.0, 0.0, yaw=np.array([yaw])))
+        have.append((u, v))
+    # Under the arches of the market, but not where a sign hangs.
+    for name, _, wide, deep, *_ in MARKET:
+        n = max(2, round(wide / 4.1))
+        signs, last = [round((a + wide / 2) / (wide / n)) for _, k, a in SIGNS if k == name], -9
+        for i in range(1, n):
+            if i not in signs and i - last > 1:
+                wall(name, -wide / 2 + wide / n * i, deep / 2)
+                last = i
+    wall("great_tower", -2.75, 6.2, 1.45)
+    wall("great_hall", -10.7, 5.25, 0.45)
+    wall(CHURCH[0], 2.85, 10.45, 0.45)
+    # By the doors in the lanes. Where there is a sign there is a light as well.
+    named = [k for _, k, _ in SIGNS]
+    for name, _, wide, deep, _, storeys, *_ in sorted(houses(), key=lambda h: h[0] not in named):
+        x, _, z, yaw, *_ = base[name]
+        a, b = (1.72 - wide / 2) * (1 if door_left(name) else -1), deep / 2 - 0.32 * (storeys - 1)
+        q = (x - AT[0] + math.cos(yaw) * a + math.sin(yaw) * b, z - AT[1] - math.sin(yaw) * a + math.cos(yaw) * b)
+        if name in named or all(math.hypot(q[0] - u, q[1] - v) > 9.5 for u, v in have):
+            wall(name, a, b)
+    for name, (half, way) in ways().items():
+        if name == "tan":
+            continue
+        for u, v in way[::4]:
+            for s in (1, -1):
+                i = int(np.hypot(*(way - (u, v)).T).argmin())
+                d = way[min(i + 4, len(way) - 1)] - way[max(i - 4, 0)]
+                q, to = beside(np.array([u, v]) + np.array([d[1], -d[0]]) / np.hypot(*d) * s * (half + 0.5), 0.5)
+                if min(math.hypot(q[0] - a, q[1] - b) for a, b in have) > 13 and at("house", *spot(*q)) > 1.2 and at("wall", *spot(*q)) < -2.4 and at("square", *spot(*q)) > 1.0:
+                    have.append(tuple(q))
+                    place.add(out, "lantern", place.rows(np.array([spot(*q)]), 1.0, 0.0, 0.0, yaw=np.array([math.atan2(-to[1], to[0])])))
 
 
 def door_left(name):
@@ -622,7 +688,7 @@ def plant(out):
     for k, r in more.items():
         if k.startswith(big) and len(r):
             U, V = r[:, 0] - AT[0], r[:, 2] - AT[1]
-            r = r[~((np.abs(U + 34) < 28) & (np.abs(V + 94) < 6.2) | (np.hypot(U - GALLOWS[0], V - GALLOWS[1]) < 8.5) | (np.hypot(U - 71, V + 9) < 4.6))]
+            r = r[~((np.abs(U + 34) < 28) & (np.abs(V + 94) < 6.2) | (np.hypot(U - GALLOWS[0], V - GALLOWS[1]) < 8.5) | (np.hypot(U - 71, V + 9) < 4.6) | (np.abs(U - CHURCH[1][0]) < 5) & (np.abs(V - CHURCH[1][1] - 14) < 5))]
         if len(r):
             add(out, k, r)
 

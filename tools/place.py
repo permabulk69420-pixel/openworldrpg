@@ -574,7 +574,7 @@ def herb_garden(out):
     own = np.random.default_rng(77)
     c = np.array(town.HERB_GARDEN, float)
     for kit in out:
-        if not kit.startswith(("house", "mage", "fence", "lantern")):
+        if not kit.startswith(("house", "mage", "fence", "lantern", "wall_lantern")):
             r = out[kit]
             tree = kit in ("apple", "birch", "oak", "linden", "willow", "bush_b", "hedge")
             out[kit] = r[town.at("herb_garden", r[:, 0], r[:, 2]) > (2.6 if tree else 0.15)]

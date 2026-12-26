@@ -96,7 +96,10 @@ func _process(delta: float) -> void:
         held += delta
         _hold()
         if held > HOLD:
-            _go()
+            if room or ResourceLoader.exists(_path(door.room)):
+                _go()
+            else:
+                _locked()
         return
     for i in 2:
         var found: Door
@@ -166,6 +169,12 @@ func _release() -> void:
         carry.holds[hand] = &""
     hand = -1
     door = null
+
+## Nobody has built what is behind it yet: it gives a little and goes no further.
+func _locked() -> void:
+    carry.buzz(hand, .8, .06)
+    combat.noise.play("knock", door.ring, .7, .7)
+    _release()
 
 func _path(name_: String) -> String:
     return "res://world/rooms/%s.scn" % name_

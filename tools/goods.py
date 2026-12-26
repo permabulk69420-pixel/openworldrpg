@@ -1732,10 +1732,9 @@ def laundry(b):
 LAMP = square(3, 0, 0.04, 0.04, 0.96, 0.96)
 
 
-def lantern(b):
-    cx, y0, y1 = 0.40, 1.88, 2.13
+def hung(b, cx, y0, y1):
+    """The lantern itself: six panes of horn in an iron frame."""
     fine = b.lod == 0
-    b.col_box(-0.07, 0.07, 0, 2.2, -0.07, 0.07)
 
     def panes(sides, r0, r1):
         for k in range(sides):
@@ -1747,20 +1746,12 @@ def lantern(b):
                  want=(math.cos(am), 0, math.sin(am)))
 
     if b.lod == 2:
-        tube(b, [(0, -0.6, 0), (0, 2.34, 0)], 0.07, 3, "beam", tone=0.3, caps=(False, False))
         panes(4, 0.09, 0.13)
         quad(b, loop((cx, y1, 0), 0.13, 4), "iron", tone=0.3, want=(0, 1, 0))
         return
-    bar(b, (0, -0.6, 0), (0.015, 2.34, 0), 0.12, 0.12, "beam", 0.028 if fine else 0.0, up=(0, 0, 1), segs=8 if fine else 1, adze=0.008 if fine else 0,
-        taper=0.82, ends=(False, True), tone=0.35)
-    bar(b, (0.0, 2.27, 0), (0.47, 2.33, 0), 0.05, 0.06, "beam", 0.012 if fine else 0.0, tone=0.35)
     if fine:
-        bar(b, (0.03, 1.88, 0), (0.29, 2.28, 0), 0.042, 0.042, "beam", 0.01, tone=0.35)
-        for y in (2.27, 1.9):
-            tube(b, loop((0.012, y, 0), 0.075, 16) + [V((0.087, y, 0))], 0.006, 5, "iron", tone=0.3, caps=(False, False))
-        lathe(b, (0.015, 2.34, 0), [(0.06, 0), (0.055, 0.012), (0.02, 0.04), (0, 0.045)], 12, "iron", tone=0.3)
-        for i, y in enumerate((2.30, 2.272, 2.244)):
-            tube(b, loop((0.40, y, 0), 0.018, 10, (1, 0, 0) if i % 2 else (0, 0, 1), (0, 1, 0)), 0.0042, 5, "iron", tone=0.4, caps=(False, False))
+        for i, y in enumerate((y1 + 0.17, y1 + 0.142, y1 + 0.114)):
+            tube(b, loop((cx, y, 0), 0.018, 10, (1, 0, 0) if i % 2 else (0, 0, 1), (0, 1, 0)), 0.0042, 5, "iron", tone=0.4, caps=(False, False))
     sides = 6 if fine else 4
     panes(sides, 0.085, 0.115)
     lathe(b, (cx, 0, 0), [(0.11, y1 - 0.004), (0.155, y1), (0.152, y1 + 0.012), (0.085, y1 + 0.055), (0.03, y1 + 0.095), (0.022, y1 + 0.115), (0.0, y1 + 0.12)],
@@ -1775,6 +1766,43 @@ def lantern(b):
         for y, r in ((y0 + 0.008, 0.089), (y0 + 0.125, 0.104), (y1 - 0.008, 0.119)):
             pts = [(cx + math.cos(TAU * i / 6) * r, y, math.sin(TAU * i / 6) * r) for i in range(7)]
             tube(b, pts, 0.0048, 4, "iron", tone=0.4, caps=(False, False))
+
+
+def lantern(b):
+    """On a post, with its arm along +X."""
+    fine = b.lod == 0
+    b.col_box(-0.07, 0.07, 0, 2.2, -0.07, 0.07)
+    if b.lod == 2:
+        tube(b, [(0, -0.6, 0), (0, 2.34, 0)], 0.07, 3, "beam", tone=0.3, caps=(False, False))
+    else:
+        bar(b, (0, -0.6, 0), (0.015, 2.34, 0), 0.12, 0.12, "beam", 0.028 if fine else 0.0, up=(0, 0, 1), segs=8 if fine else 1, adze=0.008 if fine else 0,
+            taper=0.82, ends=(False, True), tone=0.35)
+        bar(b, (0.0, 2.27, 0), (0.47, 2.33, 0), 0.05, 0.06, "beam", 0.012 if fine else 0.0, tone=0.35)
+        if fine:
+            bar(b, (0.03, 1.88, 0), (0.29, 2.28, 0), 0.042, 0.042, "beam", 0.01, tone=0.35)
+            for y in (2.27, 1.9):
+                tube(b, loop((0.012, y, 0), 0.075, 16) + [V((0.087, y, 0))], 0.006, 5, "iron", tone=0.3, caps=(False, False))
+            lathe(b, (0.015, 2.34, 0), [(0.06, 0), (0.055, 0.012), (0.02, 0.04), (0, 0.045)], 12, "iron", tone=0.3)
+    hung(b, 0.40, 1.88, 2.13)
+
+
+def wall_lantern(b):
+    """The same on an iron bracket, for a house's wall at z = 0. It stands out along +Z."""
+    out, y0, y1 = 0.40, 2.03, 2.28
+    with b.at(0, 0, 0, -90):
+        if b.lod < 2:
+            top = y1 + 0.185
+            sides = 7 if b.lod == 0 else 3
+            bar(b, (0.008, 1.98, 0), (0.008, 2.60, 0), 0.055, 0.016, "iron", 0.004 if b.lod == 0 else 0.0, up=(0, 0, 1), tone=0.35)
+            tube(b, [(0, top + 0.02, 0), (0.24, top + 0.025, 0), (out + 0.04, top, 0), (out + 0.075, top + 0.015, 0), (out + 0.07, top + 0.05, 0), (out + 0.04, top + 0.05, 0)][: 6 if b.lod == 0 else 3], 0.0095, sides, "iron", tone=0.38, caps=(False, True))
+        if b.lod == 0:
+            curl = [(0.012, 2.05), (0.03, 2.16), (0.09, 2.29), (0.18, 2.39), (0.27, 2.445), (0.33, 2.47)]
+            tube(b, [(x, y, 0) for x, y in curl], 0.0075, 6, "iron", tone=0.38, caps=(False, False))
+            ring = [(0.115 + math.cos(k * 0.62) * 0.052 * (1 - k / 15), 2.215 + math.sin(k * 0.62) * 0.052 * (1 - k / 15), 0) for k in range(12)]
+            tube(b, ring, 0.006, 5, "iron", tone=0.38, caps=(False, True))
+            for y in (2.02, 2.56):
+                lathe(b, (0.014, y, 0), [(0.012, 0), (0.009, 0.006), (0, 0.008)], 8, "iron", axis=(1, 0, 0), tone=0.45)
+        hung(b, out, y0, y1)
 
 
 def shield(b, centre, r, rect, yaw, lean):
@@ -1979,7 +2007,7 @@ def scarecrow(b):
 
 KITS = dict(stall_a=stall_a, stall_b=stall_b, stall_c=stall_c, barrel=barrel, barrels=barrels, basket=basket, crate=crate_kit, crates=crates, sacks=sacks,
             bucket=bucket, trough=trough, bench=bench_kit, table=table, chopping=chopping, woodpile=woodpile, haystack=haystack, hayrack=hayrack,
-            beehives=beehives, midden=midden, laundry=laundry, lantern=lantern, target=target, dummy=dummy, scarecrow=scarecrow)
+            beehives=beehives, midden=midden, laundry=laundry, lantern=lantern, wall_lantern=wall_lantern, target=target, dummy=dummy, scarecrow=scarecrow)
 # kits that only ever had a near and a middle level
 TWO = {"barrel", "barrels", "basket", "crate", "crates", "sacks", "bucket", "trough", "bench", "table", "chopping", "hayrack"}
 NO_COL = {"bucket", "basket"}

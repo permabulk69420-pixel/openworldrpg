@@ -1,5 +1,5 @@
-"""What the walled town is built of: its walls and gates, the long houses round the market, the houses along the lanes, and the
-first plain shapes of the keep. Where they stand is in hill.py. From the repo root:
+"""What the walled town is built of: its walls and gates, the long houses round the market and the houses along the lanes.
+The church and the keep are in masonry.py. Where it all stands is in hill.py. From the repo root:
 
     python3 /home/claude/work/hh/bl.py - tools/hill_kits.py [kit ...]     (walls, houses, market, keep: whole groups)
 """
@@ -10,6 +10,7 @@ import sys
 
 sys.path.insert(0, "tools")
 import hill  # noqa: E402
+import masonry  # noqa: E402
 from houses import Door, Win, footing, frame, gable_timbers, openings, rect  # noqa: E402
 from timber import UP, V, build_kit, gable_roof, noise  # noqa: E402
 
@@ -447,7 +448,7 @@ def keep_gate(b):
 # --- houses --------------------------------------------------------------------------------
 
 
-def town_house(w, d, storeys, gable, mat, seed):
+def town_house(w, d, storeys, gable, mat, seed, ringed=True):
     """One of a row: the ground floor plastered over stone, timber and lime above it, each floor a little further out over the lane."""
     def build(b):
         rnd = random.Random(seed)
@@ -470,7 +471,7 @@ def town_house(w, d, storeys, gable, mat, seed):
         walls[0].panel(-1.2, G, lime, openings(wins, [door]), eaves=G)
         for q in wins:
             walls[0].window(q["u"], q["sill"], q["w"], q["h"], lit=rnd.random() < 0.45, kind=q["kind"], shutters=q["shutters"])
-        walls[0].door(door["u"], door["w"], door["h"], door["y0"], hinge=door["hinge"])
+        walls[0].door(door["u"], door["w"], door["h"], door["y0"], hinge=door["hinge"], ringed=ringed)
         walls[1].panel(-1.2, G, lime, eaves=G)
         walls[3].panel(-1.2, G, lime, eaves=G)
         walls[2].panel(-1.2, G, "rubble", openings(back, []), eaves=G)
@@ -533,7 +534,7 @@ def chimney_(b, x, z, y0, y1):
     chimney(b, x, z, y0, y1, 0.62, 0.55, "rubble")
 
 
-def market_house(W, D, storeys, seed, belfry=False):
+def market_house(W, D, storeys, seed, belfry=False, opens=()):
     """A long house on the market: stone arches along its front with a covered way behind them, a shop under every other two,
     and two floors of homes over that."""
     def build(b):
@@ -563,6 +564,10 @@ def market_house(W, D, storeys, seed, belfry=False):
             q.panel(-1.2, A, "ashlar", u0=0 if s > 0 else D - 0.62, u1=0.62 if s > 0 else D)
         look(b, [(-x, A - 0.02, zf - deep), (x, A - 0.02, zf - deep), (x, A - 0.02, zf - 0.6), (-x, A - 0.02, zf - 0.6)], "boards", (0, -1, 0), grime=0.42)
         look(b, [(-x, 0.0, zf - deep), (x, 0.0, zf - deep), (x, 0.0, zf - 0.02), (-x, 0.0, zf - 0.02)], "ashlar", (0, 1, 0), grime=0.62, tone=0.4)
+        # Its floor is a step up from the square.
+        look(b, [(-x, -1.2, zf - 0.02), (x, -1.2, zf - 0.02), (x, 0.0, zf - 0.02), (-x, 0.0, zf - 0.02)], "ashlar", (0, 0, 1), grime=0.7, tone=0.45)
+        for s in (-1, 1):
+            look(b, [(s * (x - 0.01), -1.2, zf - deep), (s * (x - 0.01), -1.2, zf - 0.02), (s * (x - 0.01), 0.0, zf - 0.02), (s * (x - 0.01), 0.0, zf - deep)], "ashlar", (s, 0, 0), grime=0.7, tone=0.45)
         if b.lod == 0:
             k = round(W / 1.15)
             for i in range(k):
@@ -588,8 +593,8 @@ def market_house(W, D, storeys, seed, belfry=False):
                 b.box((p.x, p.y - 0.05, p.z), (r.x, r.y, p.z + 0.52), "plank", tone=0.45)
                 for e in (p.x + 0.12, r.x - 0.12):
                     b.beam((e, p.y - 0.5, p.z + 0.0), (e, p.y - 0.04, p.z + 0.42), 0.05, 0.05, out=(1, 0, 0))
-        for q in doors:
-            shop.door(q["u"], q["w"], q["h"], q["y0"], hinge=q["hinge"], step=False)
+        for i, q in enumerate(doors):
+            shop.door(q["u"], q["w"], q["h"], q["y0"], hinge=q["hinge"], step=False, ringed=2 * i not in opens)
         rear = b.wall((x, zb), (-x, zb))
         rw = [Win(W * (i + 0.5) / n, 1.2, 0.7, 0.7, rnd.choice(["open", "closed"])) for i in range(n)]
         rear.panel(-1.2, A, "rubble", openings(rw, []), eaves=A)
@@ -689,26 +694,7 @@ def bell(b, x, z, top):
     look(b, p, "boards", (0, -1, 0), grime=0.5)
 
 
-# --- church and keep: their shapes, to be finished later -------------------------------------
-
-
-def stone_block(b, W, D, H, wins=(), mat="rubble", low=-3.0):
-    x, z = W / 2, D / 2
-    ws = rect(b, -x, x, -z, z)
-    for q, v in zip(ws, wins or ((), (), (), ())):
-        q.panel(low, H, mat, openings(v, []), step=2.6)
-        for o in v:
-            q.window(o["u"], o["sill"], o["w"], o["h"], lit=o.get("lit", False), kind="leaded", shutters=None)
-    if b.lod < 2:
-        for sx in (-1, 1):
-            for sz in (-1, 1):
-                k, i = 0.0, 0
-                step = 0.45 if b.lod == 0 else 0.9
-                while k < H - 0.3:
-                    lx, lz = ((0.7, 0.36), (0.36, 0.7))[i % 2]
-                    b.box((min(sx * (x + 0.03), sx * (x - lx)), k, min(sz * (z + 0.03), sz * (z - lz))), (max(sx * (x + 0.03), sx * (x - lx)), min(H, k + step - 0.03), max(sz * (z + 0.03), sz * (z - lz))), "ashlar", tone=b.tone(0.12, 0.56))
-                    k, i = k + step, i + 1
-    return ws
+# --- the top of the keep's tower, and the fountain. The church and the keep are in masonry.py ----
 
 
 def roofed(b, W, D, H, pitch, mat, infill="rubble"):
@@ -734,102 +720,6 @@ def battlements(b, x, z, floor, every=1.9, o=0.35):
                 b.box(lo, hi, "rubble", skip=("-y",), tone=b.tone(0.08), grime=0.92)
                 if b.lod < 2:
                     b.box((lo[0] - 0.05, hi[1], lo[2] - 0.05), (hi[0] + 0.05, hi[1] + 0.12, hi[2] + 0.05), "ashlar", tone=0.58)
-
-
-def church_block(b):
-    b.foot = False
-    W, D = 9.0, 14.5
-    lit = lambda us, sill, w, h: [dict(Win(u, sill, w, h, None, "leaded"), lit=i % 2 == 0) for i, u in enumerate(us)]
-    with b.at(0, 0, 3.2, 90):
-        stone_block(b, D, W, 6.6, (lit((2.6, 5.8, 9.0, 12.0), 2.0, 1.0, 3.0), (), lit((2.6, 5.8, 9.0, 12.0), 2.0, 1.0, 3.0), ()), "ashlar")
-        roofed(b, D, W, 6.6, 58, "tile", "ashlar")
-    with b.at(0, 0, -7.0):
-        w = stone_block(b, 6.0, 6.0, 17.5, (lit((3.0,), 12.6, 1.1, 2.6), lit((3.0,), 12.6, 1.1, 2.6), lit((3.0,), 12.6, 1.1, 2.6), lit((3.0,), 12.6, 1.1, 2.6)))
-        if b.lod < 2:
-            for y in (6.0, 11.6, 17.3):
-                b.box((-3.12, y, -3.12), (3.12, y + 0.22, 3.12), "ashlar", tone=0.57)
-        p = [(-3.4, 17.5, 3.4), (3.4, 17.5, 3.4), (3.4, 17.5, -3.4), (-3.4, 17.5, -3.4)]
-        o = [(math.sin(TAU * (i + 0.5) / 8) * 2.5, 19.6, math.cos(TAU * (i + 0.5) / 8) * 2.5) for i in range(8)]
-        for i in range(8):
-            look(b, [o[i], o[(i + 1) % 8], (0, 31.5, 0)], "shingle", (o[i][0] + o[(i + 1) % 8][0], 1, o[i][2] + o[(i + 1) % 8][2]), tone=0.42)
-        for i, (a, c) in enumerate(zip(p, p[1:] + p[:1])):
-            m = V(((a[0] + c[0]) / 2, 0, (a[2] + c[2]) / 2))
-            near = sorted(o, key=lambda q: -(q[0] * m.x + q[2] * m.z))[:2]
-            near.sort(key=lambda q: (V(q) - V(a)).length)
-            look(b, [a, c, near[1], near[0]], "shingle", (m.x, 2, m.z), tone=0.42)
-        for a in p:
-            near = sorted(o, key=lambda q: (V(q) - V(a)).length)[:2]
-            look(b, [a, near[0], near[1]], "shingle", (a[0], 3, a[2]), tone=0.42)
-        look(b, p, "boards", (0, -1, 0), grime=0.4)
-        if b.lod < 2:
-            b.cyl((0, 31.2, 0), (0, 33.0, 0), 0.06, 0.04, sides=5, mat="iron")
-            b.box((-0.45, 32.3, -0.04), (0.45, 32.4, 0.04), "iron")
-    # The way in is in the south end.
-    front = b.wall((-W / 2, 10.45), (W / 2, 10.45))
-    b.box((-1.5, -0.4, 10.4), (1.5, 3.3, 10.9), "ashlar", skip=("-z",), tone=0.56)
-    look(b, [(-0.85, 0.05, 10.91), (0.85, 0.05, 10.91), (0.85, 2.5, 10.91), (-0.85, 2.5, 10.91)], "boards", (0, 0, 1), tone=0.35)
-    b.col_box(-4.5, 4.5, -3, 9, -4.05, 10.5)
-    b.col_box(-3, 3, -3, 18, -10, -4)
-
-
-def great_tower(b):
-    b.foot = False
-    W = 12.4
-    v = lambda: [dict(Win(u, y, 0.8, 1.5, None, "leaded"), lit=k == 1) for k, (u, y) in enumerate(((3.6, 7.0), (8.6, 7.0), (3.6, 13.0), (8.6, 13.0)))]
-    stone_block(b, W, W, 18.6, (v(), v()[:2], v()[2:], v()), low=-4)
-    if b.lod < 2:
-        for y in (5.6, 11.6):
-            b.box((-W / 2 - 0.09, y, -W / 2 - 0.09), (W / 2 + 0.09, y + 0.25, W / 2 + 0.09), "ashlar", tone=0.57)
-    battlements(b, W / 2, W / 2, 18.6)
-    # A steep roof set back behind the teeth.
-    with b.at(0, 0, 0):
-        roofed(b, 9.4, 9.0, 19.6, 58, "tile", "lime")
-    z = W / 2
-    b.box((-1.5, -0.4, z - 0.02), (1.5, 3.2, z + 0.42), "ashlar", skip=("-z",), tone=0.56)
-    look(b, [(-0.8, 0.05, z + 0.43), (0.8, 0.05, z + 0.43), (0.8, 2.4, z + 0.43), (-0.8, 2.4, z + 0.43)], "boards", (0, 0, 1), tone=0.33)
-    b.col_box(-W / 2, W / 2, -4, 22, -W / 2, W / 2)
-
-
-def great_hall(b):
-    b.foot = False
-    W, D, H = 23.0, 10.5, 7.4
-    row = lambda: [dict(Win(u, 2.4, 1.2, 3.2, None, "leaded"), lit=True) for u in (8.0, 11.6, 15.2, 18.8)]
-    stone_block(b, W, D, H, (row(), (), row(), ()), low=-4)
-    roofed(b, W, D, H, 55, "tile")
-    if b.lod < 2:
-        for z, s in ((D / 2, 1), (-D / 2, -1)):
-            for u in (-5.4, -1.8, 1.8, 5.4, 9.0):
-                b.box((u - 0.4, -0.5, min(z, z + s * 0.9)), (u + 0.4, 4.4, max(z, z + s * 0.9)), "ashlar", tone=0.53)
-                b.box((u - 0.36, 4.4, min(z, z + s * 0.5)), (u + 0.36, 6.4, max(z, z + s * 0.5)), "ashlar", tone=0.53)
-    z = D / 2
-    b.box((-9.3, -0.4, z - 0.02), (-6.3, 3.5, z + 0.5), "ashlar", skip=("-z",), tone=0.56)
-    look(b, [(-8.6, 0.05, z + 0.51), (-7.0, 0.05, z + 0.51), (-7.0, 2.6, z + 0.51), (-8.6, 2.6, z + 0.51)], "boards", (0, 0, 1), tone=0.33)
-    chimney_(b, 3.0, -2.2, H, H + 9.5)
-    b.col_box(-W / 2, W / 2, -4, 13, -D / 2, D / 2)
-
-
-def keep_stable(b):
-    W, D, H = 16.0, 6.4, 3.3
-    ws = rect(b, -W / 2, W / 2, -D / 2, D / 2)
-    doors = [Door(u, 1.5, 2.3, 0.04, -1, False) for u in (2.6, 6.2, 9.8, 13.4)]
-    frame(b, ws[0], 0.0, H, "boards", [0.1, 4.4, 8.0, 11.6, W - 0.1], (), doors, eaves=True)
-    for q in ws[1:]:
-        q.panel(-1.5, H, "rubble")
-    ws[0].panel(-1.5, 0.02, "rubble")
-    roofed(b, W, D, H, 46, "shingle", "boards")
-    b.col_box(-W / 2, W / 2, -1.5, 5, -D / 2, D / 2)
-
-
-def chapel(b):
-    b.foot = False
-    W, D, H = 10.5, 6.2, 5.2
-    row = lambda: [dict(Win(u, 1.7, 0.8, 2.3, None, "leaded"), lit=True) for u in (5.0, 7.0, 9.0)]
-    stone_block(b, W, D, H, (row(), (), row(), ()), "ashlar", low=-2)
-    roofed(b, W, D, H, 58, "shingle", "ashlar")
-    z = D / 2
-    b.box((-4.2, -0.3, z - 0.02), (-1.8, 2.9, z + 0.35), "ashlar", skip=("-z",), tone=0.57)
-    look(b, [(-3.6, 0.05, z + 0.36), (-2.4, 0.05, z + 0.36), (-2.4, 2.2, z + 0.36), (-3.6, 2.2, z + 0.36)], "boards", (0, 0, 1), tone=0.33)
-    b.col_box(-W / 2, W / 2, -2, 8, -D / 2, D / 2)
 
 
 def fountain(b):
@@ -868,11 +758,12 @@ def fountain(b):
     b.col_box(-0.4, 0.4, H, 2.8, -0.4, 0.4)
 
 
+OPENS = [(name, bay) for name, bay, *_ in hill.shops().values()]  # the game hangs the rings of these
 KITS = {
     "walls": {"wall_a": wall_piece, "wall_b": lambda b: wall_piece(b, second=True), "wall_door": lambda b: wall_piece(b, door=True), "wall_tower": wall_tower, "wall_turret": wall_turret, "gatehouse": gatehouse, "keep_gate": keep_gate},
-    "houses": {name: town_house(w, d, storeys, gable, mat, 100 + int(name[6:])) for name, _, w, d, _, storeys, gable, mat in hill.houses()},
-    "market": {name: market_house(w, d, storeys, 300 + i, belfry=name == "market_e") for i, (name, _, w, d, _, storeys) in enumerate(hill.MARKET)},
-    "keep": {"church_block": church_block, "great_tower": great_tower, "great_hall": great_hall, "keep_stable": keep_stable, "chapel": chapel, "fountain": fountain},
+    "houses": {name: town_house(w, d, storeys, gable, mat, 100 + int(name[6:]), ringed=(name, 0) not in OPENS) for name, _, w, d, _, storeys, gable, mat in hill.houses()},
+    "market": {name: market_house(w, d, storeys, 300 + i, belfry=name == "market_e", opens=[i for k, i in OPENS if k == name]) for i, (name, _, w, d, _, storeys) in enumerate(hill.MARKET)},
+    "keep": masonry.KITS | {"fountain": fountain},
 }
 
 if __name__ == "__main__":

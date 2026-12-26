@@ -126,7 +126,7 @@ func material(kit: String, set_name: String, level: int, height: float, half: Ve
 func kits() -> void:
     var dir := ProjectSettings.globalize_path("res://kits/")
     for file in DirAccess.get_files_at(dir):
-        if not file.ends_with(".glb"):
+        if not file.ends_with(".glb") or file.ends_with("_fine.glb") or file.ends_with("_glass.glb"): # those are in the rooms
             continue
         var doc := GLTFDocument.new()
         var state := GLTFState.new()
