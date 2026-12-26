@@ -1,6 +1,7 @@
 // Needles, ferns and grass: cut-out cards lit at their corners. LEVEL says for how far off: 0 has everything, 1 only the slow
 // gusts and no torch, 2 stands still. There are a million corners in a wood, and SpaceWarp goes over each of them twice more.
-// The engine does the last step to the screen itself, or SpaceWarp could not tell how far they moved.
+// The last step to the screen has to be the engine's: VIEW_MATRIX is always the one of now, also where SpaceWarp asks for the
+// place a leaf had in the frame before. Done here, no leaf would seem to move when the head turns.
 #include "light.gdshaderinc"
 #include "thing.gdshaderinc"
 uniform sampler2D albedo : source_color, filter_linear_mipmap, repeat_enable;
@@ -15,6 +16,7 @@ varying float cut;
 
 void vertex() {
     vec3 at = (MODEL_MATRIX * vec4(VERTEX, 1.)).xyz;
+    vec3 rest = at;
     vec3 eye = MAIN_CAM_INV_VIEW_MATRIX[3].xyz;
     if (fewer > 0.) {
         // Each goes at its own distance (world/growth.gd reckons the same), and sinks into the ground just before.
@@ -50,7 +52,9 @@ void vertex() {
     mist = haze_.rgb * haze_.a;
     // Far away the mipmaps thin the leaves out. Ask for less there.
     cut = mix(.42, .2, clamp(distance(at, eye) / 70., 0., 1.));
-    VERTEX = (VIEW_MATRIX * vec4(at, 1.)).xyz;
+    // The way it has gone as the plant itself sees it: its three axes are square to each other, but not always as long.
+    mat3 own = mat3(MODEL_MATRIX);
+    VERTEX += (at - rest) * own / vec3(dot(own[0], own[0]), dot(own[1], own[1]), dot(own[2], own[2]));
 }
 
 void fragment() {

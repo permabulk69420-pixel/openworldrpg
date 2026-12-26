@@ -424,8 +424,17 @@ func _fill(node: MultiMeshInstance3D, numbers: PackedFloat32Array) -> void:
     numbers.resize(many.instance_count * 20)
     many.visible_instance_count = n
     many.buffer = numbers
-    # With SpaceWarp the engine keeps the list of the frame before as well, and takes the difference for movement. A tree in
-    # another's place would smear. So it gets this one twice, and is made to take the first in between.
-    RenderingServer.multimesh_get_aabb(many.get_rid())
-    many.buffer = numbers
+    both(many)
     node.visible = true
+
+## With SpaceWarp the engine keeps two copies of a list, the one it draws and the one of the frame before, and takes the
+## difference for movement. When anything changes they trade places, even if one of them has never been filled: then rubbish
+## is drawn, or taken for movement, and there are black patches for a moment. A list that is written to is copied out whole.
+## So one number is written, the engine is made to look at it, and the same once more: that fills both.
+static func both(many: MultiMesh) -> void:
+    if many.visible_instance_count == 0:
+        return
+    var same := many.get_instance_custom_data(0)
+    many.set_instance_custom_data(0, same)
+    RenderingServer.multimesh_get_aabb(many.get_rid())
+    many.set_instance_custom_data(0, same)

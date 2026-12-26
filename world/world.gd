@@ -225,6 +225,7 @@ func _thin(node: MultiMeshInstance3D) -> void:
     var n := goes.bsearch(-smoothstep(240., 620., off))
     if node.multimesh.visible_instance_count != n:
         node.multimesh.visible_instance_count = n
+        growth.both(node.multimesh)
 
 func _leave(node: Node3D) -> void:
     growth.uproot(node)

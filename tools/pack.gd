@@ -19,8 +19,9 @@ const LAND_FAR := 10
 const WATER := 12
 const LAND := [92., 215.]
 ## Trees one cannot see through, and how far out the dark heart of the crown reaches at each level: the share of the leaves
-## that is nearer to the stem. It hides whatever stands behind it, which else would all be drawn.
-const HEARTS := {"fir_a": [.07, .24, .42], "fir_b": [.07, .24, .42], "linden": [.12, .22, .36], "oak": [.12, .22, .36], "willow": [.12, .22, .36], "hedge": [.5, .5, .5], "fir_old": [.07, .22, .42], "thicket": [.16, .22, .34]}
+## that is nearer to the stem. It hides whatever stands behind it, which else would all be drawn. Close by one sees between
+## the branches of a fir, and it would look like another tree inside the tree: none there.
+const HEARTS := {"fir_a": [0., .12, .34], "fir_b": [0., .12, .34], "linden": [.12, .22, .36], "oak": [.12, .22, .36], "willow": [.12, .22, .36], "hedge": [.5, .5, .5], "fir_old": [0., .11, .34], "thicket": [0., 0., .20]}
 ## Where the trees of a thicket stand (tools/trees.py): each has a heart of its own.
 const STANDS := {"thicket": [Vector2(0, 0), Vector2(1.45, .75), Vector2(-1.25, 1.), Vector2(.15, -1.5)]}
 const ROCK := 5
@@ -167,7 +168,7 @@ func kits() -> void:
                     solid = parts[1]
                 mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES if leaf else 0)
                 mesh.surface_set_material(mesh.get_surface_count() - 1, material(kit, set_name, level, whole.end.y, half))
-                if leaf and HEARTS.has(kit):
+                if leaf and HEARTS.has(kit) and HEARTS[kit][level] > 0.:
                     for one: Array in stand(a, STANDS.get(kit, [])):
                         solid = both(solid, heart(one, HEARTS[kit][level], kit == "hedge", kit.begins_with("fir") or kit == "thicket", kit == "thicket"))
                 if solid:
@@ -333,18 +334,20 @@ func heart(leaves: Array, share: float, square: bool, skirts := false, plain := 
             for k in SIDES * 2:
                 var turn := phase + k * PI / SIDES
                 var tip := k % 2 == 0
-                var r := reach * (luck.randf_range(1.15, 1.45) if tip else luck.randf_range(.62, .80)) * (.80 if i == 0 else 1.)
+                var r := reach * (luck.randf_range(1.0, 1.2) if tip else luck.randf_range(.70, .86)) * (.80 if i == 0 else 1.)
                 points.append(Vector3(middle.x + cos(turn) * r, y - step * (luck.randf_range(.16, .34) if tip else -.10), middle.y + sin(turn) * r))
+            # The last one comes to a point.
+            var above := reach * (.05 if i == RINGS - 2 else .40)
             for k in SIDES * 2:
                 var turn := phase + k * PI / SIDES
-                points.append(Vector3(middle.x + cos(turn) * reach * .40, y + step * 1.12, middle.y + sin(turn) * reach * .40))
+                points.append(Vector3(middle.x + cos(turn) * above, y + step * 1.12, middle.y + sin(turn) * above))
             continue
         for k in SIDES:
             var turn := (k + i * .5) * TAU / SIDES
             var r := reach * luck.randf_range(.70, 1.22) * (.3 if i == 0 else (.55 if i == RINGS - 1 else 1.))
             points.append(Vector3(middle.x + cos(turn) * r, y, middle.y + sin(turn) * r))
     if skirts:
-        return tiers(points, SIDES * 2, card, .45 if plain else 1.)
+        return tiers(points, SIDES * 2, card, .34 if plain else .55)
     return closed(points, RINGS, SIDES, card)
 
 ## Pairs of rings, a hem and what it hangs from. The hems get more light.
