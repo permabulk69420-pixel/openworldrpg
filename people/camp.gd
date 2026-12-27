@@ -1,8 +1,10 @@
 extends Node3D
-## The camp across the lake: three men, their fire, and what lies about. Sees who comes, passes on the alarm, and lets them
+## The camp across the lake: three men, one of them with a bow, their fire, and what lies about. Sees who comes, passes on the alarm, and lets them
 ## come at one in turn.
 
 const Bandit := preload("bandit.gd")
+const Archer := preload("archer.gd")
+const BOWS := ["bandit_c"] # who has one
 const Fire := preload("res://world/fire.gd")
 const LEASH := 48. # how far from the fire they go after somebody
 const PURSE := Vector2i(4, 9)
@@ -55,7 +57,7 @@ func _ready() -> void:
     add_child(fire)
     fire.position.y = .10
     for m: Array in MEN:
-        var b := Bandit.new()
+        var b: Bandit = (Archer if m[0] in BOWS else Bandit).new()
         b.camp = self
         add_child(b)
         b.place = spot(m[1])
@@ -198,7 +200,9 @@ func gone(who: Node3D) -> void:
 # ------------------------------------------------------------------ in turn
 
 func _next(up: Array) -> void:
-    var others := up.filter(func(m: Node3D) -> bool: return m != turn and m.mood == m.FIGHT)
+    var others := up.filter(func(m: Node3D) -> bool: return m != turn and m.mood == m.FIGHT and not m.far_off())
+    if others.is_empty():
+        others = up.filter(func(m: Node3D) -> bool: return not m.far_off())
     if others.is_empty():
         others = up
     turn = others.pick_random()

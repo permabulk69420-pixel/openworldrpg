@@ -416,7 +416,7 @@ func hold(i: int, what: String, handle: Transform3D) -> void:
 
 func _steps(delta: float, foes: Array[Person], beasts: Array[Node3D]) -> void:
     var mine := state == HELD
-    var close := foes.filter(func(f: Person) -> bool: return not mine or sword.at.distance_to(f.sword.at) < 2.6)
+    var close := foes.filter(func(f: Person) -> bool: return not mine or sword.at.distance_to(f.sword.at if f.bare else f.global_position + Vector3.UP * 1.2) < 2.6)
     var fast := 0.
     if mine:
         fast = maxf(sword.spin.length() * Blade.TIP + sword.speed.length(), (sword.goal.origin - sword.was.origin).length() / delta)
@@ -442,9 +442,12 @@ func _steps(delta: float, foes: Array[Person], beasts: Array[Node3D]) -> void:
         for k in close.size():
             var foe: Person = close[k]
             if mine:
-                _blades(foe)
+                if foe.bare:
+                    _blades(foe)
                 for limb: Array in his[k]:
                     _land(sword, limb, foe)
+            if not foe.bare:
+                continue
             if board:
                 shield.meet(foe)
             for limb: Array in yours:

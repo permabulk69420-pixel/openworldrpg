@@ -90,6 +90,10 @@ func armed() -> bool:
 func busy_with_it() -> bool:
     return mood == FIGHT and state in [RAISE, STRIKE] or chain > 1
 
+## He fights from far off, and takes nobody's turn.
+func far_off() -> bool:
+    return false
+
 func alive() -> bool:
     return mood != DEAD and mood != AWAY
 
@@ -140,31 +144,16 @@ func act(delta: float) -> void:
         CALM:
             _live(delta)
         WARN:
-            # On his feet with the iron in his hand, and he does not take his eyes off you.
-            play("guard")
-            if does == "sit" and mood_for < 1.5:
-                # Off the log first.
-                var off := place + Vector3(sin(place_way), 0, cos(place_way)) * .62 - global_position
-                off.y = 0.
-                global_position += off * (1. - exp(-delta * 5.))
-            _turn(atan2(to.x, to.z), delta, 5.)
-            settle()
+            _wary(delta, to)
         CHASE:
-            play("run")
-            _go_to(player.global_position, RUNS, delta)
-            clips.speed_scale = clampf(speed_now / RUNS, .6, 1.15)
-            if far < NEAR_ENOUGH:
-                clips.speed_scale = 1.
-                feel(FIGHT)
+            _chase(delta, far)
         FIGHT:
             ring = camp.global_position
             ring_wide = 60.
             fighter.influence = move_toward(fighter.influence, 1., delta * 2.6)
             if state == LEAVE or state == DRILL:
                 state = READY
-            _fight(delta, true)
-            if far > 5.6 and state == READY:
-                feel(CHASE)
+            _at_it(delta, far)
         HOME:
             play("walk")
             _go_to(place, WALKS, delta)
@@ -195,6 +184,30 @@ func act(delta: float) -> void:
             _lie(delta)
         AWAY:
             visible = false
+
+## On his feet with the iron in his hand, and he does not take his eyes off you.
+func _wary(delta: float, to: Vector3) -> void:
+    play("guard")
+    if does == "sit" and mood_for < 1.5:
+        # Off the log first.
+        var off := place + Vector3(sin(place_way), 0, cos(place_way)) * .62 - global_position
+        off.y = 0.
+        global_position += off * (1. - exp(-delta * 5.))
+    _turn(atan2(to.x, to.z), delta, 5.)
+    settle()
+
+func _chase(delta: float, far: float) -> void:
+    play("run")
+    _go_to(player.global_position, RUNS, delta)
+    clips.speed_scale = clampf(speed_now / RUNS, .6, 1.15)
+    if far < NEAR_ENOUGH:
+        clips.speed_scale = 1.
+        feel(FIGHT)
+
+func _at_it(delta: float, far: float) -> void:
+    _fight(delta, true)
+    if far > 5.6 and state == READY:
+        feel(CHASE)
 
 func _live(delta: float) -> void:
     if does == "sit":

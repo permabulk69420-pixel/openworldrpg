@@ -53,6 +53,7 @@ var ring_wide := 3.6 # how far from it he may go
 var foe: RefCounted # the player's sword, while it is in a hand
 var fighter: Fighter
 var sword := Blade.new()
+var bare := true # and it is in his hand. Without it he can still be hit
 var state := DRILL
 var since := 0.
 var rest := 1.2
@@ -93,7 +94,7 @@ signal swung
 func setup(name_: String, world_: Node3D, player_: Node3D) -> void:
     super(name_, world_, player_)
     add_to_group(&"fighters")
-    fighter = Fighter.new()
+    fighter = _limbs()
     fighter.ground = world.height_at
     fighter.influence = 0.
     fighter.active = false
@@ -107,6 +108,10 @@ func setup(name_: String, world_: Node3D, player_: Node3D) -> void:
     sword.hand = Feel.HIS_HAND
     sword.lead = 1.
     grip_now = _held(GUARD.grip, GUARD.way, Vector3(1, .1, -.1))
+
+## What moves his arms and legs in a fight.
+func _limbs() -> Fighter:
+    return Fighter.new()
 
 func fighting() -> bool:
     return state != DRILL

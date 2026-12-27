@@ -25,6 +25,8 @@ class Arrow:
     var from := Vector3.ZERO
     var shiver := 0.
     var rests := Transform3D.IDENTITY
+    var by: Node3D # who shot it, if it was not the player
+    var heard := false # and it has gone past his ear
 
 @export var world: Node3D
 @export var hands: Node3D
@@ -63,7 +65,12 @@ var bends := PackedFloat32Array() # how much the limbs bend at each length of dr
 var near: Array[bool] = [false, false]
 var targets: Array = []
 var still := false # the book is open
+var theirs := false # the arrow that is flying just now teaches the player nothing
 signal hit(what: String, far: float)
+
+## Whoever else has a bow looks for this, some of them before it is ready.
+func _init() -> void:
+    add_to_group(&"archery")
 
 func _ready() -> void:
     process_priority = 11
@@ -335,12 +342,15 @@ func _in(i: int) -> Arrow:
             return a
     return null
 
-func _give(i: int) -> void:
+func _room_for_one() -> void:
     if arrows.size() >= MOST:
         for a in arrows:
             if a.state == STUCK or a.state == FALLING:
                 _forget(a)
                 break
+
+func _give(i: int) -> void:
+    _room_for_one()
     var a := Arrow.new()
     a.node = arrow_scene.instantiate()
     add_child(a.node)
@@ -458,6 +468,7 @@ func _unhook() -> void:
         nocked.hand = -1
 
 func _loose() -> void:
+    theirs = false
     var a := nocked
     var i := a.hand
     a.hand = -1
@@ -480,7 +491,25 @@ func _loose() -> void:
     aimed = Vector3.ZERO
     creaked = 0.
 
+## Somebody else lets one go.
+func shoot(by: Node3D, from: Vector3, way: Vector3, fast: float) -> void:
+    _room_for_one()
+    var a := Arrow.new()
+    a.node = arrow_scene.instantiate()
+    add_child(a.node)
+    _dress(a.node, wood)
+    a.by = by
+    a.state = FLYING
+    a.from = from
+    a.speed = way * fast
+    a.node.global_transform = Transform3D(Basis.looking_at(way), from)
+    arrows.append(a)
+    noise.play("loose", from, .95, .92)
+    noise.play("fly", from + way * 1.5, .6)
+
 func _learn(much: float) -> void:
+    if theirs:
+        return
     skill += (1. - skill) * much
 
 # ------------------------------------------------------------------ in the air, and in what it hits
@@ -526,6 +555,9 @@ func _fly(a: Arrow, h: float) -> void:
     x.origin += a.speed * h
     x.basis = Basis.looking_at(way) if absf(way.y) < .995 else x.basis
     var to := x * Vector3(0, 0, -Feel.ARROW)
+    theirs = a.by != null
+    if theirs and _at_you(a, tip, to, way):
+        return
     # Straw first: the butts are discs, and what holds them up is mostly air.
     var best := 2.
     var straw := false
@@ -545,6 +577,8 @@ func _fly(a: Arrow, h: float) -> void:
     var beast: Node3D
     var him: Node3D
     for who: Node3D in get_tree().get_nodes_in_group(&"fighters"):
+        if who == a.by:
+            continue
         if who.global_position.distance_squared_to(tip) > 9. and who.global_position.distance_squared_to(to) > 9.:
             continue
         for part: Array in who.body():
@@ -619,12 +653,63 @@ func _fly(a: Arrow, h: float) -> void:
                 _learn(Feel.LEARN_HIT + Feel.LEARN_FAR * far)
             hit.emit("dummy" if dummy else ("land" if land else "wood"), far)
 
+## Does it meet the player between these two points, or the shield he holds up?
+func _at_you(a: Arrow, tip: Vector3, to: Vector3, way: Vector3) -> bool:
+    var eyes := head.global_position
+    if eyes.distance_squared_to(to) > 16.:
+        return false
+    var board: Node3D = combat.shield
+    var stops := 2.
+    if board.held():
+        var inside: Transform3D = board.pose.affine_inverse()
+        var p := inside * tip
+        var q := inside * to
+        if p.z < -.03 and q.z >= -.03:
+            var k := (-.03 - p.z) / (q.z - p.z)
+            var at := p.lerp(q, k)
+            if Vector2(at.x, at.y).length() < board.WIDE:
+                stops = k
+    var feet: float = board.player.global_position.y
+    var best := 2.
+    var much := 0.
+    var back := eyes + head.global_basis.z * .05
+    for part: Array in [[eyes, eyes + Vector3.DOWN * .12, .11, .42], [back + Vector3.DOWN * .30, back + Vector3.DOWN * .80, .18, .27], [back + Vector3.DOWN * .80, Vector3(back.x, feet + .1, back.z), .13, .16]]:
+        var c := Geometry3D.get_closest_points_between_segments(tip, to, part[0], part[1])
+        var k := (c[0] - tip).length() / maxf((to - tip).length(), .001)
+        if c[0].distance_to(c[1]) < part[2] and k < best:
+            best = k
+            much = part[3]
+    if stops < 1. and stops <= best:
+        var where := tip.lerp(to, stops)
+        board.gives += board.pose.basis.z * 2.4
+        board.rang = 0.
+        _stick(a, where, way, .07, board.body)
+        a.shiver = .35
+        a.time = LIFE - 90.
+        noise.play("wood", where, 1., .85)
+        noise.play("clack", where, .7, .62)
+        carry.buzz(board.hand, .9, .10)
+        combat.met.emit("arrow on shield", a.speed.length())
+        return true
+    if best <= 1.:
+        get_tree().call_group(&"life", &"hit", much, a.from)
+        _forget(a)
+        return true
+    if not a.heard:
+        var near := Geometry3D.get_closest_point_to_segment(eyes, tip, to)
+        if near.distance_to(eyes) < 1.3 and (to - eyes).dot(way) > 0.:
+            a.heard = true
+            noise.play("fly", near, 1., 1.15)
+    return false
+
 ## The first solid thing between two points. The box round a butt is not one: only its straw is.
 func _solid(from: Vector3, to: Vector3) -> Dictionary:
     var space := get_world_3d().direct_space_state
     var way := (to - from).normalized()
     var start := from
     var bodies: Array[RID] = combat.bodies()
+    if theirs:
+        bodies.append(combat.shield.player.get_rid()) # he has been asked already, limb by limb
     for n in 6:
         var ray := PhysicsRayQueryParameters3D.create(start, to, 1)
         ray.exclude = bodies
