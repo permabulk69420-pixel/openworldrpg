@@ -1,6 +1,7 @@
 """Who is down in the cellar under the rough tavern: a man who fights there with his fists, bare to the waist, and the shapes of
 those who stand round and shout (tools/crowd.py makes meshes of them)."""
 import numpy as np
+from mathutils import Vector
 
 import people_anim as A
 import people_bake as B
@@ -35,6 +36,17 @@ def bare_part(p, shader, ntri, bottom):
     return p.add("bare", Vl, Fl, high, shader, p.weights(Vl, Fl, 0), density=1.0, uv_angle=70)
 
 
+def outside(p, V, least):
+    """Cloth lies on him, and nowhere in him."""
+    V = V.copy()
+    for i, q in enumerate(V):
+        at, n, _, _ = p.tree.find_nearest(Vector(q))
+        d = (Vector(q) - at).dot(n)
+        if d < least:
+            V[i] = q + np.array(n) * (least - d)
+    return V
+
+
 def breeches(p, top, bottom, shader, ntri):
     """Loose, with folds that hang from the crotch and gather over the boots."""
     V = p.V
@@ -48,6 +60,14 @@ def breeches(p, top, bottom, shader, ntri):
     z = Vl[:, 2]
     loose = 0.004 + 0.028 * sstep(top - 0.03, crotch + 0.06, z) + 0.016 * np.exp(-(((z - bottom - 0.12) / 0.07) ** 2)) - 0.006 * np.exp(-(((z - knee) / 0.08) ** 2))
     Vl = G.smooth(Vl + N * loose[:, None], Fl, 8, 0.55)
+    # Smoothing pulls the edge down where he is hollow: up again, to under the rope.
+    seen = {}
+    for f in Fl:
+        for a, b in zip(f, [*f[1:], f[0]]):
+            seen[min(a, b), max(a, b)] = seen.get((min(a, b), max(a, b)), 0) + 1
+    edge = sorted({i for e, n in seen.items() if n == 1 for i in e if Vl[i, 2] > crotch})
+    Vl[edge, 2] = np.maximum(Vl[edge, 2], top - 0.010)
+    Vl = outside(p, Vl, 0.012)
     Vh, Fh = subdivide(Vl, Fl, 2)
     Nh = G.vnormals(Vh, G.tris_of(Fh))
     x, y, z = np.abs(Vh[:, 0]), Vh[:, 1] - p.cy, Vh[:, 2]
@@ -57,7 +77,7 @@ def breeches(p, top, bottom, shader, ntri):
     bunch = np.sin((z + np.sin(a * 2) * 0.016) * 150 + G.fbm(Vh, 10, 4) * 5) * 0.0062 * np.exp(-(((z - bottom - 0.12) / 0.07) ** 2))
     back = np.sin(z * 170 + G.fbm(Vh, 12, 5) * 5) * 0.0045 * np.exp(-(((z - knee) / 0.07) ** 2)) * (0.4 + 0.6 * (y > 0))
     Vh = Vh + Nh * (pull + hang + bunch + back + G.fbm(Vh, 22, 6) * 0.0022)[:, None]
-    tree = G.bvh(Vh, Fh)
+    Vh = outside(p, Vh, 0.007)
     Vd, Fd = G.decimate(Vh, Fh, ntri)
     return p.add("hose", Vd, Fd, high_of(Vh, Fh), shader, p.weights(Vd, Fd, 1), density=0.85)
 
@@ -122,7 +142,7 @@ def brawler(base):
     head = next(x for x in p.parts if x.name == "head").high
     p.eye_parts((0.19, 0.22, 0.21))
     waist, boots = p.J["pelvis"][2] + 0.060, 0.30
-    bare_part(p, skin, 4700, waist - 0.12)
+    bare_part(p, skin, 4700, waist - 0.05)
 
     wool = p.cloth((0.135, 0.115, 0.095), "poly_wool_herringbone", 0.16, 0.5, 0.9, 0.25, grime=1.0, seed=713)
     breeches(p, waist + 0.045, boots - 0.10, wool, 1550)
@@ -130,6 +150,7 @@ def brawler(base):
     p.boots(boots, p.boot_shader((0.13, 0.085, 0.056), boots, 715), 560)
     rope_belt(p, hose.high, (hose.V, hose.W), waist + 0.016)
     boot_inside(p)
+    waistband(p, waist)
 
     sc = scalp_hair(p, scalp, dark, skin, head, 560, 0.0032)
     bd = beard_shell(p, skin, head, dark, (0.45, 0.42, 0.38), lambda P: 0.12, 500, thick=0.0075, droop=0.001)
@@ -141,6 +162,21 @@ def brawler(base):
     p.hair_atlas = lambda path: H.atlas(path, (0.050, 0.035, 0.025), (0.25, 0.18, 0.125), (0.48, 0.42, 0.35), 0.05)
     p.clips = fists(p)
     return p
+
+
+def waistband(p, waist):
+    """He bends far down when he strikes: there his skin, the breeches and the rope go as one, or the one comes through the other."""
+    b = p.body.bones.index
+    for part in p.parts:
+        if part.name not in ("bare", "hose", "rope"):
+            continue
+        x, z = part.V[:, 0], part.V[:, 2]
+        arms = part.W[:, [i for i, n in enumerate(p.body.bones) if n.startswith(("hand", "lowerarm", "upperarm", "index", "middle", "ring", "pinky", "thumb"))]].sum(1)
+        on = np.ones(len(z)) if part.name == "rope" else sstep(waist - 0.17, waist - 0.07, z) * sstep(waist + 0.15, waist + 0.06, z) * (np.abs(x) < 0.3) * (arms < 0.05)
+        up = sstep(waist - 0.08, waist + 0.10, z) if part.name != "rope" else np.full(len(z), float(sstep(waist - 0.08, waist + 0.10, np.array([waist + 0.0]))[0]))
+        W = np.zeros_like(part.W)
+        W[:, b("spine_01")], W[:, b("pelvis")] = up, 1 - up
+        part.W = (part.W * (1 - on[:, None]) + W * on[:, None]).astype(part.W.dtype)
 
 
 def fists(p):

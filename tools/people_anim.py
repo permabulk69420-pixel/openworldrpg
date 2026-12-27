@@ -74,6 +74,8 @@ class Hand:
 
     def curls(self, rest, tips, radius=None, relax=(14, 26, 18)):
         """Rotation of every finger bone relative to the hand (cumulative down the finger)."""
+        if radius is not None and radius < 0.006:
+            return self.fist(rest, tips)
         s = "_" + self.side
         out = {}
         for fi, name in enumerate(("index", "middle", "ring", "pinky", "thumb")):
@@ -123,6 +125,62 @@ class Hand:
                         acc = best
                 out[names[k]] = acc.copy()
                 pos = pos + acc @ seg
+        return out
+
+
+    def fist(self, rest, tips):
+        """Nothing in it: the fingers folded into the palm, side by side, and the thumb across them."""
+        s = "_" + self.side
+        out, at = {}, {}
+        for fi, name in enumerate(("index", "middle", "ring", "pinky")):
+            names = ["%s_%02d%s" % (name, i, s) for i in (1, 2, 3)]
+            pts = [rest[b] for b in names] + [tips[names[2]]]
+            # First straight, and beside each other.
+            d = n_(pts[3] - pts[0])
+            flat = n_(self.f - self.across * (fi - 1) * 0.035)
+            axis = np.cross(d, flat)
+            acc = rot(n_(axis), np.arcsin(np.clip(np.linalg.norm(axis), 0, 1)))
+            pos = pts[0].copy()
+            # They converge on the root of the thumb.
+            flex = n_(self.flex + self.f * (fi - 1) * 0.05)
+            at[name] = [pos]
+            total = 0.0
+            for k, bend in enumerate((80 + 2 * fi, 180, 236)):
+                seg = pts[k + 1] - pts[k]
+                now = acc @ seg
+                lies = np.degrees(np.arctan2(np.dot(now, self.n), np.dot(now, self.f)))
+                turn = (bend - lies - total + 180) % 360 - 180 if k == 0 else bend - ((lies + 360) % 360)
+                acc = rot(flex, np.radians(turn)) @ acc
+                pos = pos + acc @ seg
+                out[names[k]] = acc.copy()
+                at[name].append(pos)
+        names = ["thumb_%02d%s" % (i, s) for i in (1, 2, 3)]
+        pts = [rest[b] for b in names] + [tips[names[2]]]
+        middle = lambda q, k: at[q][1] * (1 - k) + at[q][2] * k
+        want = middle("index", 0.55) * 0.35 + middle("middle", 0.45) * 0.65 + self.n * 0.0160
+        most = np.radians([48, 40, 55])
+        own = [I3, I3, I3]
+        for _ in range(60):
+            for k in (2, 1, 0):
+                acc, pos, joints, turned = I3, pts[0].copy(), [], []
+                for j in range(3):
+                    acc = acc @ own[j]
+                    joints.append(pos)
+                    turned.append(acc)
+                    pos = pos + acc @ (pts[j + 1] - pts[j])
+                a, b = n_(pos - joints[k]), n_(want - joints[k])
+                c = np.cross(a, b)
+                if np.linalg.norm(c) < 1e-6:
+                    continue
+                step = rot(n_(c), min(np.arcsin(np.clip(np.linalg.norm(c), 0, 1)), 0.12))
+                before = turned[k - 1] if k else I3
+                new = before.T @ step @ turned[k]
+                if np.arccos(np.clip((np.trace(new) - 1) / 2, -1, 1)) < most[k]:
+                    own[k] = new
+        acc = I3
+        for k in range(3):
+            acc = acc @ own[k]
+            out[names[k]] = acc.copy()
         return out
 
 

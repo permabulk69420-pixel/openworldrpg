@@ -397,7 +397,9 @@ def rope_belt(p, high, W_src, z):
         d = v(np.sin(t), -np.cos(t), 0)
         zz = z - 0.014 * np.cos(t)
         hit = high.tree.ray_cast(Vector((0, p.cy, zz)), Vector(d), 0.6)
-        ring.append(v(0, p.cy, zz) + d * ((hit[3] if hit[0] is not None else 0.15) + 0.009))
+        # Where the cloth does not come up that high it lies on him.
+        skin = p.tree.ray_cast(Vector((0, p.cy, zz)), Vector(d), 0.6)
+        ring.append(v(0, p.cy, zz) + d * (max([h[3] for h in (hit, skin) if h[0] is not None] or [0.15]) + 0.009))
     ring = np.array(ring)
     meshes = []
     fine = G.resample(ring, 72)

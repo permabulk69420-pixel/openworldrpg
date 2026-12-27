@@ -31,6 +31,8 @@ var left_holds := 1.
 var going := Vector3.ZERO # how the body moves over the ground
 var ground: Callable # the height of the land at x, z
 var feet: Array[Foot] = [Foot.new(), Foot.new()]
+var turn: Array[float] = [0., 0.] # how far a foot that stands is turned on its toes, and
+var lift: Array[float] = [0., 0.] # how far its heel is up
 var standing := false
 var sunk := 0.
 # Where things are now, for whoever wants to hit them: in the world.
@@ -248,12 +250,17 @@ func _leg(i: int, inside: Transform3D) -> void:
     var yaw := f.yaw - _facing(skeleton.global_transform)
     var lies := (rest[ball].origin - rest[foot].origin).normalized()
     var flat := Basis(Vector3.UP, yaw - atan2(lies.x, lies.z))
+    if turn[i]:
+        ankle += flat * (rest[ball].origin - rest[foot].origin)
+        yaw += deg_to_rad(turn[i])
+        flat = Basis(Vector3.UP, yaw - atan2(lies.x, lies.z))
+        ankle -= flat * (rest[ball].origin - rest[foot].origin)
     now[foot] = flat
     var a := (rest[calf].origin - rest[thigh].origin).length()
     var b := (rest[foot].origin - rest[calf].origin).length()
     # A leg that cannot reach goes up on its toes. So does one that is swinging.
     var over := (ankle - spot[thigh]).length() - (a + b) * .985
-    var heel := clampf(over * 7., 0., .75)
+    var heel := maxf(clampf(over * 7., 0., .75), deg_to_rad(lift[i]))
     if f.step < 1.:
         heel = maxf(heel, sin(PI * f.step) * .28)
     if heel > .01:

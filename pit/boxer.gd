@@ -2,13 +2,14 @@ extends "res://people/person.gd"
 ## A man who fights with his fists. There are four places to hit him, and to be hit by him: the head and the body, each on
 ## the left and on the right. Each of his arms covers its own side, high or low, never both. What you go for again and again
 ## he covers, and then the other is open. While one arm strikes, its side is open too.
+## How he moves is taken from real boxers (blows.gd): here it is only decided what he does, when, and where it lands.
 
 const Arms := preload("res://people/arms.gd")
+const Blows := preload("blows.gd")
 enum {WAIT, READY, WIND, STRIKE, RETURN, REEL, DOWN, RISE}
 
 # --- where he stands
 const STAND_OFF := 1.12 # how far away he likes to be, from head to head
-const HITS_AT := .87 # and from where he lands one
 const TOO_CLOSE := .80
 const LUNGE := .50 # how far he comes in with it. Be further back than that and he misses
 const WALK := 1.15
@@ -16,8 +17,9 @@ const CIRCLE := .38
 # --- his blows
 const WIND_UP := .54 # drawing back the fist: what you read
 const HANG := .07
-const SWING := .20 # from there until it lands
-const BACK := .34 # and until his hand covers him again
+const SWING := .21 # from there until it lands
+const BACK := .38 # and until his hand covers him again
+const BOUNCE := .72 # how fast he does it, against the man it was taken from
 const NEXT := .60 # of the wind-up, for the second and third of a row
 const HEAVY_WIND := 1.05
 const HEAVY_BACK := 1.15
@@ -30,18 +32,12 @@ const SEES := .15 # before he answers a blow he sees coming
 # he can take, `hits` how hard he hits, `lungs` how many blows he has in him.
 const STYLE := {"wind": 1.12, "row": [.50, .36, .14], "heavy": .20, "sees": .30, "rest": [.75, 1.7], "life": 1.5, "hits": 1., "lungs": 9.}
 
-# Seen from himself: left is +x, forward is +z. `from` is where the fist is drawn back to, `by` what it goes past, `body` how
-# hips and chest are turned, then and when it lands. They are for his left hand; for the right all of it is mirrored.
-const BLOWS := {
-    "straight": {"high": true, "from": Vector3(.25, 1.43, .02), "by": Vector3(.20, 1.46, .34), "way": Vector3(-.12, .02, 1), "elbow": Vector3(.7, -.8, -.2),
-        "raise": [Vector3(3, 16, 0), Vector3(3, 22, 3)], "land": [Vector3(5, -20, 0), Vector3(10, -28, 0)]},
-    "hook": {"high": true, "from": Vector3(.46, 1.40, .04), "by": Vector3(.56, 1.50, .42), "way": Vector3(-.92, .02, .40), "elbow": Vector3(1, .05, -.3),
-        "raise": [Vector3(3, 20, 0), Vector3(2, 30, 5)], "land": [Vector3(5, -16, 0), Vector3(8, -30, -4)]},
-    "ribs": {"high": false, "from": Vector3(.38, 1.02, -.04), "by": Vector3(.47, 1.00, .34), "way": Vector3(-.62, .12, .78), "elbow": Vector3(1, -.5, -.3),
-        "raise": [Vector3(8, 14, 3), Vector3(14, 22, 8)], "land": [Vector3(10, -14, 0), Vector3(20, -22, 2)]},
-}
-const HIGH := {"at": Vector3(.108, 1.525, .30), "way": Vector3(-.20, .86, .48), "thumb": Vector3(-.45, .25, -.85), "elbow": Vector3(.45, -1, -.05)}
-const LOW := {"at": Vector3(.150, 1.165, .31), "way": Vector3(-.42, .50, .76), "thumb": Vector3(-.55, .75, -.30), "elbow": Vector3(.75, -.85, -.35)}
+# His arm when it covers his ribs, seen from his chest: left is +x, forward is +z. It is the left one; the other is mirrored.
+const LOW := {"at": Vector3(.115, -.015, .285), "way": Vector3(-.30, .74, .60), "thumb": Vector3(-.60, .45, -.65), "elbow": Vector3(.55, -1, -.25)}
+# When both cover his head they are closer to his chin than the boxer's were.
+const CLOSER: Array[Vector3] = [Vector3(.02, .085, -.08), Vector3(.075, .05, -.10)]
+const FACE := .54 # his face does not come nearer to yours than this
+const NEARER := .80 # and he not nearer than this
 
 var pit: Node3D # pit.gd
 var body_: Arms
@@ -58,14 +54,21 @@ var hurts := [0., 0., 0., 0.] # how much he has had of late: head left, head rig
 var seen: Array[float] = [9., 9.] # your fists: since he made up his mind about this blow of each
 var answer := [] # [arm, high, when]
 var hand := 0 # the one that strikes
-var blow: Dictionary
+var blow: Dictionary # is it high
 var blow_name := ""
+var blows: Blows
+var clip: Blows.Clip
+var played := 0. # how far into it he is
+var jammed := false # it has met something and goes no further
+var bounce := 0.
+var pose := PackedVector3Array() # as he stands now
+var left_over := PackedVector3Array() # what is still to be made up of how he stood before
+var fades := 1.
+var fade_long := .2
 var row := 1
 var opening := true
 var heavy := false
 var done := false # this blow has met something, or gone by
-var from := Vector3.ZERO
-var by := Vector3.ZERO
 var aim := Vector3.ZERO
 var rest := 1.
 var lunge := 0.
@@ -74,11 +77,6 @@ var circle_for := 2.
 var travel := Vector3.ZERO
 var stung := 9.
 var shaken := [Vector3.ZERO, Vector3.ZERO]
-var body_now: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
-var at_now: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO] # his fists, seen from himself
-var way_now: Array[Vector3] = [Vector3.UP, Vector3.UP]
-var thumb_now: Array[Vector3] = [Vector3.BACK, Vector3.BACK]
-var elbow_now: Array[Vector3] = [Vector3(.5, -1, 0), Vector3(-.5, -1, 0)]
 var post := Vector3.ZERO # where he waits, and
 var post_way := 0. # looks
 
@@ -89,10 +87,11 @@ func setup(name_: String, world_: Node3D, player_: Node3D) -> void:
     body_.ground = world.height_at
     body_.influence = 0.
     body_.active = false
-    body_.stance = [Vector3(.03, 0, .21), Vector3(-.06, 0, -.20)]
-    body_.toes = [4., -46.]
+    body_.stance = [Vector3(.05, 0, .23), Vector3(-.07, 0, -.23)]
+    body_.toes = [-14., -46.]
     skeleton.add_child(body_)
     skeleton.move_child(body_, look.get_index())
+    blows = Blows.new(body_)
 
 ## On the floor of the room. The light hangs over the middle, so his shadow points away from there.
 func settle(_floor := 0.) -> bool:
@@ -124,10 +123,8 @@ func begin() -> void:
     body_.active = true
     body_.influence = 0.
     body_.plant(global_transform)
-    for i in 2:
-        at_now[i] = _mirror(HIGH.at, i)
-        way_now[i] = _mirror(HIGH.way, i)
-        thumb_now[i] = _mirror(HIGH.thumb, i)
+    pose = _guarding(0.)
+    fades = 1.
     rest = 1.3
     sharp = true
     _go(READY)
@@ -150,9 +147,6 @@ func _go(to: int) -> void:
 
 static func _mirror(v: Vector3, i: int) -> Vector3:
     return v if i == 0 else Vector3(-v.x, v.y, v.z)
-
-static func _turned(v: Vector3, i: int) -> Vector3:
-    return v if i == 0 else Vector3(v.x, -v.y, -v.z)
 
 func act(delta: float) -> void:
     since += delta
@@ -192,20 +186,9 @@ func _fight(delta: float) -> void:
     wind = minf(1., wind + delta * (.10 if state == READY else .02))
     var tired := smoothstep(.45, .10, wind)
     var walk := Vector3.ZERO
-    var body: Array = [Vector3(3, -12, 0), Vector3(8 + 5. * tired, -4, 0)]
-    var ease := 9.
     _guard(delta)
-    var at: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
-    var points: Array[Vector3] = [Vector3.UP, Vector3.UP]
-    var thumbs: Array[Vector3] = [Vector3.BACK, Vector3.BACK]
-    var elbows: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
-    for i in 2:
-        # The hands sink when he has no breath left, and sway a little all the time.
-        at[i] = _mirror((LOW.at as Vector3).lerp(HIGH.at, level[i]), i) + Vector3(.010 * sin(since * 2.1 + i), .012 * sin(since * 2.9 + i * 2.) - .10 * tired, .014 * sin(since * 1.7 + i * 3.) + (.07 if i == 0 else 0.))
-        points[i] = _mirror((LOW.way as Vector3).lerp(HIGH.way, level[i]), i)
-        thumbs[i] = _mirror((LOW.thumb as Vector3).lerp(HIGH.thumb, level[i]), i)
-        elbows[i] = _mirror((LOW.elbow as Vector3).lerp(HIGH.elbow, level[i]), i)
-    var quick: Array[float] = [15., 15.]
+    bounce += delta * BOUNCE * lerpf(1., .7, maxf(tired, worn))
+    var next := _guarding(tired)
     match state:
         READY:
             walk = _footwork(delta, far, way)
@@ -213,74 +196,73 @@ func _fight(delta: float) -> void:
             rest -= delta * lerpf(1., .55, tired)
             if rest <= 0. and far < STAND_OFF + .40 and body_.influence > .95:
                 _choose()
+                next = _striking()
         WIND:
             var long := _wind_for()
-            var k := smoothstep(0., long, since)
-            at[hand] = _mirror(blow.from, hand)
-            points[hand] = _mirror(blow.way, hand)
-            thumbs[hand] = Vector3.UP
-            elbows[hand] = _mirror(blow.elbow, hand)
-            body = [_turned(blow.raise[0], hand), _turned(blow.raise[1], hand)]
-            quick[hand] = lerpf(7., 15., k) if opening and not heavy else (8. if heavy else 20.)
-            if heavy:
-                at[hand] += Vector3(0, .06, -.14)
-                body = [(body[0] as Vector3) * 1.4 + Vector3(-4, 0, 0), (body[1] as Vector3) * 1.45 + Vector3(-8, 0, 0)]
-            ease = 5. if heavy else (8. if opening else 14.)
+            var k := clampf(since / long, 0., 1.)
+            # He is back there soon, and then hangs for a moment: that is when you see it.
+            var first := 0. if opening else clip.back * .4
+            played = lerpf(first, clip.back, 1. - pow(1. - k, 1.8 if heavy else 1.35))
+            next = _striking()
             walk = way * clampf((far - STAND_OFF + .10) * 2.6, -.6, 1.3)
             if since > long + (HANG * 1.8 if heavy else HANG):
-                from = global_transform * at_now[hand]
                 aim = _target(eyes)
-                lunge = clampf(far - HITS_AT, 0., LUNGE + (.18 if heavy else 0.))
+                var reach: Vector3 = clip.at(clip.lands)[Blows.FIST_L + hand]
+                var trunk := blows.chest(clip.at(clip.lands))
+                var face := (trunk * (body_.rest[&"head"].origin - body_.rest[&"spine_03"].origin)).z
+                lunge = clampf(far - maxf(maxf(reach.z - .02, face + FACE), NEARER), 0., LUNGE + (.18 if heavy else 0.))
                 done = false
+                jammed = false
                 wind = maxf(0., wind - (1.8 if heavy else 1.) / float(style.lungs))
                 _go(STRIKE)
         STRIKE:
             var long := SWING * (1.2 if heavy else 1.)
             if since < long * .45 and not heavy:
                 aim = aim.lerp(_target(eyes), 1. - exp(-delta * 12.))
-            var s := pow(clampf(since / long, 0., 1.35), 1.6)
-            by = global_transform * _mirror(blow.by, hand)
-            var over := aim + (aim - by).normalized() * .16 * maxf(0., s - 1.)
-            var u := minf(s, 1.)
-            var there := from.lerp(by, u).lerp(by.lerp(over, u), u)
-            at[hand] = global_transform.affine_inverse() * there
-            points[hand] = _mirror(blow.way, hand)
-            thumbs[hand] = Vector3.UP
-            elbows[hand] = _mirror(blow.elbow, hand)
-            quick[hand] = 60.
-            body = [_turned(blow.land[0], hand), _turned(blow.land[1], hand)]
-            ease = 17.
-            var on := clampf(since / long, 0., 1.)
+            var on := since / long
+            played = lerpf(clip.back, clip.lands, minf(on, 1.)) + (0. if jammed else maxf(0., since - long))
+            next = _striking()
+            on = minf(on, 1.)
             walk = way * lunge * 6. * on * (1. - on) / long
             travel = walk
-            if not done and s > .72 and body_.influence > .9:
+            if not done and since > long * .74 and body_.influence > .9:
                 pit.fists.meet(self)
-            if since > long * 1.28:
+            if since > long * 1.30:
                 if not done:
                     done = true
                     pit.missed(body_.knuckles[hand])
-                if not _next(far):
+                if _next(far):
+                    next = _striking()
+                else:
                     rest = randf_range(style.rest[0], style.rest[1])
                     _go(RETURN)
         RETURN:
             var long := (HEAVY_BACK if heavy else BACK) * lerpf(1., 1.6, tired)
+            played += delta * (clip.long - clip.lands) / long
+            # One that met something comes straight back, one that did not swings through.
+            var home := smoothstep(.40, 1., since / long)
+            if jammed:
+                played = minf(played, clip.lands + .06)
+                home = smoothstep(.02, .55, since / long) if heavy else smoothstep(0., .75, since / long)
+            next = Blows.mix(_striking(), next, home)
             if heavy:
-                # He has thrown himself after it and has to find his feet.
-                body = [Vector3(12, -10, 0), Vector3(24, 0, 0)] if since < long * .6 else body
-                at[0] += Vector3(.05, -.24, .05) * smoothstep(long, long * .4, since)
-                at[1] += Vector3(-.05, -.24, .05) * smoothstep(long, long * .4, since)
-            quick = [9., 9.]
+                # He has thrown himself after it and has to find his feet: nothing covers him until he has.
+                var lost := smoothstep(1., .55, since / long) * smoothstep(0., .25, since / long)
+                next[Blows.PELVIS] += Vector3(4, 0, 0) * lost
+                next[Blows.SPINE] += Vector3(9, 0, 0) * lost
+                for i in 2:
+                    next[Blows.FIST_L + i] += _mirror(Vector3(.06, -.26, .0), i) * lost
             walk = Vector3.ZERO if heavy else _footwork(delta, far, way) * .6
-            ease = 7.
             if since > long:
                 heavy = false
                 _go(READY)
         REEL:
-            var k := smoothstep(REELS * .35, REELS, since)
-            body = [Vector3(-5, -10, 0).lerp(body[0], k), Vector3(-14, -2, 0).lerp(body[1], k)]
+            var k := 1. - smoothstep(REELS * .35, REELS, since)
+            next[Blows.PELVIS] += Vector3(-7, 0, 0) * k
+            next[Blows.SPINE] += Vector3(-20, 2, 0) * k
+            next[Blows.HIP] += Vector3(0, .02, -.07) * k
             for i in 2:
-                at[i] += _mirror(Vector3(.10, -.16, .02), i) * (1. - k)
-            quick = [10., 10.]
+                next[Blows.FIST_L + i] += _mirror(Vector3(.10, -.16, -.04), i) * k
             walk = -way * .9 * exp(-since * 4.)
             if since > REELS * lerpf(1., 1.5, worn):
                 rest = randf_range(.25, .9)
@@ -289,16 +271,57 @@ func _fight(delta: float) -> void:
                 covers = 0.
                 _go(READY)
     _move(walk, delta)
-    var soft := 1. - exp(-delta * ease)
-    for i in 2:
-        body_now[i] = body_now[i].lerp(body[i], soft)
-        var e := 1. - exp(-delta * quick[i])
-        at_now[i] = at_now[i].lerp(at[i], e)
-        way_now[i] = way_now[i].lerp(points[i], e)
-        thumb_now[i] = thumb_now[i].lerp(thumbs[i], e)
-        elbow_now[i] = elbow_now[i].lerp(elbows[i], e)
+    # Whatever he begins, he begins from how he stands.
+    if left_over.is_empty() and fades < 1.:
+        left_over = pose.duplicate()
+        for i in Blows.ALL:
+            left_over[i] -= next[i]
+    if fades < 1.:
+        fades = minf(1., fades + delta / fade_long)
+        var k := 1. - smoothstep(0., 1., fades)
+        for i in Blows.ALL:
+            next[i] += left_over[i] * k
+    pose = next
     _shake(delta)
     _pose(tired)
+
+## From now on he does something else, and has so long to come over to it.
+func _over(long: float) -> void:
+    fades = 0.
+    fade_long = long
+    left_over = PackedVector3Array()
+
+## On his toes, each arm where it covers what it covers. The hands sink when he has no breath left.
+func _guarding(tired: float) -> PackedVector3Array:
+    var p: PackedVector3Array = blows.clips.guard.round_(bounce)
+    p[Blows.SPINE] += Vector3(5. * tired, 0, 0)
+    for i in 2:
+        p[Blows.FIST_L + i] += CLOSER[i] + Vector3(0, -.10 * tired, 0)
+        _lower(p, i)
+    return p
+
+## That arm goes down to his ribs, as far as it has come.
+func _lower(p: PackedVector3Array, i: int) -> void:
+    var low := 1. - smoothstep(0., 1., level[i])
+    if low <= 0.:
+        return
+    var trunk := blows.chest(p)
+    p[Blows.FIST_L + i] = p[Blows.FIST_L + i].lerp(trunk * _mirror(LOW.at, i), low)
+    p[Blows.POINTS_L + i] = p[Blows.POINTS_L + i].lerp(trunk.basis * _mirror(LOW.way, i), low)
+    p[Blows.THUMB_L + i] = p[Blows.THUMB_L + i].lerp(trunk.basis * _mirror(LOW.thumb, i), low)
+    p[Blows.ELBOW_L + i] = p[Blows.ELBOW_L + i].lerp(trunk.basis * _mirror(LOW.elbow, i), low)
+
+
+## The blow as far as it has come, with the other arm where it covers him. The nearer it is to landing, the more it goes where
+## he aims, and no more than that when it goes back.
+func _striking() -> PackedVector3Array:
+    var p := clip.at(played)
+    _lower(p, 1 - hand)
+    if state in [STRIKE, RETURN]:
+        var near := smoothstep(clip.back, clip.lands, played) * (1. - smoothstep(clip.lands + .05, clip.lands + .30, played))
+        var off: Vector3 = global_transform.affine_inverse() * aim - clip.at(clip.lands)[Blows.FIST_L + hand]
+        p[Blows.FIST_L + hand] += off.limit_length(.45) * near
+    return p
 
 ## Where on you this one is meant to land. His right hand comes at your left.
 func _target(eyes: Vector3) -> Vector3:
@@ -326,8 +349,11 @@ func _choose() -> void:
 ## 0 and 1 are your head, left and right, 2 and 3 your body.
 func _begin(where: int) -> void:
     hand = 1 if where % 2 == 0 else 0 # his right is on your left
-    blow_name = "ribs" if where >= 2 else ("hook" if heavy or randf() < .45 else "straight")
-    blow = BLOWS[blow_name]
+    blow_name = "ribs" if where >= 2 else ("heavy" if heavy else ("hook" if randf() < .45 else "straight"))
+    blow = {"high": where < 2}
+    clip = blows.clips[blow_name + ("_l" if hand == 0 else "_r")]
+    played = 0.
+    _over(.22 if opening else .15)
     _go(WIND)
 
 func _next(far: float) -> bool:
@@ -369,20 +395,22 @@ func _move(walk: Vector3, delta: float) -> void:
 
 func _pose(tired: float) -> void:
     for i in 2:
-        body_.fist[i] = global_transform * at_now[i]
-        body_.points[i] = global_basis * way_now[i]
-        body_.thumb[i] = global_basis * thumb_now[i]
-    body_.elbow = elbow_now
-    var b := body_now[0]
-    var s := body_now[1]
+        body_.fist[i] = global_transform * pose[Blows.FIST_L + i]
+        body_.points[i] = global_basis * pose[Blows.POINTS_L + i]
+        body_.thumb[i] = global_basis * pose[Blows.THUMB_L + i]
+        body_.elbow[i] = pose[Blows.ELBOW_L + i]
+        body_.turn[i] = clampf(pose[Blows.TURN][i], -65., 65.)
+        body_.lift[i] = pose[Blows.LIFT][i]
+        body_.firm[i] = move_toward(body_.firm[i], 1. if i == hand and state == STRIKE else 0., get_process_delta_time() * 12.)
+    var b := pose[Blows.PELVIS]
+    var s := pose[Blows.SPINE]
     var puff := sin(Time.get_ticks_msec() * lerpf(.0022, .0062, maxf(tired, worn * .7))) * lerpf(.9, 3.2, tired)
     body_.pelvis = b + shaken[0] * .30
     body_.spine = s + shaken[0] * .8 + Vector3(puff, 0, 0)
     var chest := body_.pelvis + body_.spine
     # He keeps his chin down and his eyes on you, unless somebody has just moved his head for him.
-    body_.head = Vector3(-(b.x + s.x) * .55, -chest.y, -(b.z + s.z) * .6) + shaken[0] * 1.15
-    var deep := {WIND: -.095, STRIKE: -.12 if blow and blow.high else -.20, REEL: -.05}.get(state, -.075) as float
-    body_.hip = body_.hip.lerp(Vector3(0, deep, {WIND: -.03, STRIKE: .09, REEL: -.08}.get(state, .01) as float), .16)
+    body_.head = Vector3(-(b.x + s.x) * .62, -chest.y, -(b.z + s.z) * .7) + shaken[0] * 1.15
+    body_.hip = pose[Blows.HIP]
 
 func _shake(delta: float) -> void:
     var x: Vector3 = shaken[0]
@@ -473,11 +501,13 @@ func hit(where: int, way: Vector3, hard: float) -> void:
         stung = 0.
         row = 1
         done = true
+        _over(.09)
         _go(REEL)
 
 ## His own fist has met something of yours.
 func landed(stopped: bool) -> void:
     done = true
+    jammed = true
     if stopped and heavy:
         shaken[1] += Vector3(-60, 0, 0)
 
@@ -485,8 +515,6 @@ func landed(stopped: bool) -> void:
 
 func _fall(way: Vector3) -> void:
     _go(DOWN)
-    body_.active = false
-    body_.standing = false
     look.active = false
     # On his back, whichever way he was hit.
     var on := Vector3(way.x, 0, way.z)
@@ -496,8 +524,13 @@ func _fall(way: Vector3) -> void:
     clips.play("fall_back", .10)
     pit.won()
 
-func _lie(_delta: float) -> void:
+func _lie(delta: float) -> void:
     settle()
+    # His legs go, and the rest of him with them.
+    body_.influence = move_toward(body_.influence, 0., delta * 5.)
+    if body_.influence <= 0. and body_.active:
+        body_.active = false
+        body_.standing = false
     if since > .95 and since < 9. and not done:
         done = true
         pit.thud(global_position)

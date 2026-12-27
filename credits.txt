@@ -53,7 +53,7 @@ The insides of the inn and the herb shop: rough_wood, yellow_plaster, rock_surfa
 
 The town's plants use the sources listed in source/green_credits.txt, all CC0. Its people are listed in source/people_credits.txt.
 
-The people walk with steps from the CMU Graphics Lab Motion Capture Database, mocap.cs.cmu.edu, funded by NSF EIA-0196217.
+How the people walk, and how the man in the cellar boxes, comes from the CMU Graphics Lab Motion Capture Database, mocap.cs.cmu.edu, funded by NSF EIA-0196217.
 
 The town's sounds:
 Hammer on anvil, sheep, dog, crows and creaking tree from opengameart.org, CC0: hammer-on-anvil, sheep-baa, dog-barking-mono, crows-singing, tree-creaking, fireplace-sound-loop, 100-cc0-metal-and-wood-sfx (door and latch).
