@@ -9,12 +9,18 @@ const TURN := 1.76
 const RATES := [90., 72.] # of the screen, the best first. With SpaceWarp the game draws every other picture
 const DEADZONE := .16
 const KEPT := "user://settings.cfg"
-# X jumps. With the stick back or to a side it is a quick hop that way, low and out of reach.
+# A jumps. With the stick back or to a side it is a quick hop that way, low and out of reach.
 const JUMP := 3.35 # metres a second, upwards
 const HOP := 5.6
 const HOP_UP := 1.75
 const HOP_LONG := .30 # seconds of it
 const LEGS := .45 # and until the legs are ready for another
+# A click of the right stick crouches, and another stands up again, as running and jumping do.
+const CROUCHED := 1.02 # metres from the ground to the eyes
+const CREEP := .5 # of the usual pace
+# Played from a chair, the eyes are lifted to where they would be standing.
+const STANDING := 1.64
+const SITTING := 1.2 # when it is not known: seated play was turned on by somebody standing
 
 @onready var origin: XROrigin3D = $Origin
 @onready var head: XRCamera3D = $Origin/Head
@@ -30,6 +36,13 @@ var hop := Vector3.ZERO
 var shoved := Vector3.ZERO # what a heavy blow does to him
 var pushed := Vector2.ZERO # where the stick is
 var warp := true # SpaceWarp, as the page of settings in the book has it
+var seated := false # and so is this
+var lift := 0. # how much a chair takes away
+var raised := 0. # and how much of it has been given back so far
+var crouched := false
+var low := 0. # how far down that is from where he stood
+var dip := 0. # and how far he has got
+var sits := 0. # on the edge of a bed, not on a chair at home
 signal leapt
 signal landed
 
@@ -37,6 +50,9 @@ func _ready() -> void:
     var kept := ConfigFile.new()
     if kept.load(KEPT) == OK:
         warp = kept.get_value("headset", "spacewarp", true)
+        seated = kept.get_value("player", "seated", false)
+        lift = kept.get_value("player", "lift", STANDING - SITTING) if seated else 0.
+        raised = lift
     var xr := XRServer.find_interface("OpenXR") as OpenXRInterface
     immersive = xr != null and xr.is_initialized()
     if immersive:
@@ -45,6 +61,7 @@ func _ready() -> void:
         xr.session_focussed.connect(_focussed.bind(xr))
         xr.refresh_rate_changed.connect(_beat)
         left.button_pressed.connect(_left_pressed)
+        right.button_pressed.connect(_right_pressed)
     else:
         head.position.y = 1.64
         if DisplayServer.get_name() != "headless":
@@ -74,23 +91,55 @@ func _beat(hz: float) -> void:
 
 func set_warp(on: bool) -> void:
     warp = on
-    var kept := ConfigFile.new()
-    kept.set_value("headset", "spacewarp", on)
-    kept.save(KEPT)
+    _keep()
     if immersive:
         _pace(XRServer.find_interface("OpenXR") as OpenXRInterface)
+
+## How high the eyes are on this chair is measured now, so he should be sitting on it.
+func set_seated(on: bool) -> void:
+    seated = on
+    var eyes := head.position.y
+    lift = STANDING - (eyes if eyes > .6 and eyes < 1.45 else SITTING) if on and immersive else 0.
+    _keep()
+
+func _keep() -> void:
+    var kept := ConfigFile.new()
+    kept.set_value("headset", "spacewarp", warp)
+    kept.set_value("player", "seated", seated)
+    kept.set_value("player", "lift", lift)
+    kept.save(KEPT)
 
 func _left_pressed(button: StringName) -> void:
     if button == &"primary_click":
         sprinting = true
         sprint_grace = SPRINT_GRACE
-    elif button == &"ax_button":
+        crouched = false
+
+func _right_pressed(button: StringName) -> void:
+    if button == &"ax_button":
         jump()
+    elif button == &"primary_click":
+        crouch()
+
+func crouch() -> void:
+    if get_tree().paused or not is_physics_processing() or leaping:
+        return
+    crouched = not crouched
+    sprinting = false
+    if crouched:
+        low = clampf(head.position.y + lift - CROUCHED, .25, .8)
+
+## At once, while nobody is looking.
+func stand_up() -> void:
+    crouched = false
+    dip = 0.
+    origin.position.y = raised - sits
 
 func jump() -> void:
     if get_tree().paused or not is_physics_processing() or leaping or since_leap < LEGS or not is_on_floor():
         return
     leaping = true
+    crouched = false
     since_leap = 0.
     hop = Vector3.ZERO
     velocity.y = JUMP
@@ -138,7 +187,11 @@ func _physics_process(delta: float) -> void:
     sprint_grace -= delta
     if move.length() < .1 and sprint_grace <= 0.:
         sprinting = false
-    walk(move * (SPRINT if sprinting else 1.), turn, delta)
+    raised = lerpf(raised, lift, 1. - exp(-delta * 8.))
+    dip = lerpf(dip, low if crouched else 0., 1. - exp(-delta * 11.))
+    # Never with the eyes in the ground, for somebody who gets down on his own knees as well.
+    origin.position.y = raised - minf(dip, maxf(0., head.position.y + raised - .35)) - sits
+    walk(move * (SPRINT if sprinting else (CREEP if crouched else 1.)), turn, delta)
 
 func walk(move: Vector2, turn: float, delta: float) -> void:
     # Follow room-scale steps with the capsule. Counter-translate the tracking

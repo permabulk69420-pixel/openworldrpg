@@ -124,7 +124,7 @@ func _fall() -> void:
     await doors.fade(1.)
     await get_tree().create_timer(1.6).timeout
     get_tree().call_group(&"foes", &"forget")
-    origin.position.y = was
+    player.stand_up()
     var bed := preload("res://talk/opening.gd")
     var inn: Array = doors.outside.filter(func(d: Object) -> bool: return d.room == "inn")
     day.skip_to(bed.HOUR)
@@ -158,7 +158,7 @@ func floored(where: Vector3, look: Vector3, then: Callable) -> void:
     await get_tree().create_timer(.18).timeout
     await doors.fade(1.)
     await get_tree().create_timer(2.2).timeout
-    origin.position.y = was
+    player.stand_up()
     then.call()
     wounds = maxf(wounds, .20)
     doors._stand(where, look)

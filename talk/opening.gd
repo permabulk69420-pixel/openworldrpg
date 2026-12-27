@@ -41,8 +41,7 @@ func _begin() -> void:
     her.set_meta("talks", "waking")
     room._light(her)
     doors._stand(room.to_global(BED), room.global_basis * Vector3(-1., 0., -.33).normalized())
-    var origin: Node3D = head.get_parent()
-    origin.position.y = -SITS
+    player.sits = SITS
     await doors.settle()
     await get_tree().create_timer(1.2).timeout
     # They open a little, fall shut, and open again.
@@ -55,7 +54,7 @@ func _begin() -> void:
     await get_tree().create_timer(1.2).timeout
     # And up, behind closed eyes.
     await _to(1., .45)
-    origin.position.y = 0.
+    player.sits = 0.
     await get_tree().create_timer(.3).timeout
     await _to(0., .7)
     doors.busy = false

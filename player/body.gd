@@ -65,7 +65,7 @@ func _process(delta: float) -> void:
     if not visible:
         return
     var up: Node3D = head.get_parent()
-    var eyes := clampf(head.position.y, 1.45, 1.95)
+    var eyes := clampf(head.position.y + player.raised, 1.45, 1.95)
     if tall == 0.:
         tall = eyes
     tall = maxf(tall, lerpf(tall, eyes, 1. - exp(-delta * 1.5)))
