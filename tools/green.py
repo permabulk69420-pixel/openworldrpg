@@ -8,7 +8,8 @@ from PIL import Image
 
 sys.path.insert(0, 'tools')
 import trees
-from trees import Mesh, Tree, UP, unit, grid_tris, draw, side_view, export, make_lods
+from stems import Tree, make_lods
+from trees import Mesh, UP, unit, grid_tris, draw, side_view, export, hull
 from cards import ART, SRC, pad
 
 CARDS = json.load(open(f'{SRC}/green_cards.json'))
@@ -215,7 +216,6 @@ def linden():
     t.stem([(0, -0.4, 0), (0, 0, 0), (0, 0.25, 0), (0.02, 0.7, 0), (0.06, 1.8, 0.02), (0.02, 2.7, 0.04),
             (0.0, 3.6, 0), (0.15, 5.5, -0.1), (0.05, 8.5, 0.1), (0.2, 11.5, 0)],
            [1.05, 0.98, 0.87, 0.78, 0.72, 0.72, 0.62, 0.44, 0.22, 0.04], 14)
-    t.roots(0.64, 8)
     pts = np.concatenate([shell(rng, t.centre, t.radii, 46, 0.68, 0.84, -0.72),
                           shell(rng, t.centre, t.radii, 14, 0.25, 0.5, -0.5)])
     skeleton(t, pts, 7, 0.37, (2.1, 3.5))
@@ -230,7 +230,6 @@ def oak():
     t.stem([(0, -0.4, 0), (0, 0, 0), (0, 0.25, 0), (0.03, 0.8, 0), (0.12, 2.2, 0.05), (0.05, 3.5, 0.1),
             (-0.2, 5.5, 0.0), (0.1, 8.0, -0.15), (0.0, 10.8, 0)],
            [0.78, 0.62, 0.5, 0.44, 0.4, 0.36, 0.27, 0.16, 0.04], 12)
-    t.roots(0.48, 6)
     pts = np.concatenate([shell(rng, t.centre, t.radii, 30, 0.6, 0.92, -0.65),
                           shell(rng, t.centre, t.radii, 9, 0.2, 0.5, -0.4)])
     skeleton(t, pts, 6, 0.21, (2.7, 5.5), 0.06)
@@ -286,7 +285,6 @@ def willow():
     t.stem([(0, -0.4, 0), (0, 0, 0), (0, 0.25, 0), (0.08, 0.8, 0), (0.22, 1.8, 0.05), (0.3, 2.7, 0.08),
             (0.2, 4.2, 0), (0.1, 6.0, 0)],
            [0.72, 0.56, 0.45, 0.4, 0.38, 0.42, 0.18, 0.06], 12)
-    t.roots(0.42, 6)
     tops = shell(rng, t.centre, t.radii, 26, 0.55, 0.85, 0.05)
     skeleton(t, tops, 6, 0.2, (2.3, 3.0), 0.25)
     wood = t.mesh(0, count=0).triangles()
@@ -590,12 +588,14 @@ def far_atlas(lod0s, tex):
         pos = np.concatenate([a['pos'] for a in arrays.values()])
         cover = max(pos[:, 1].max() * 1.015, 4.04 * np.hypot(pos[:, 0], pos[:, 2]).max())
         meta['rows'].append({'kit': kit, 'height_m': round(float(cover), 3), 'width_m': round(float(cover) / 2, 3)})
+        reach = np.zeros(512)
         for k in range(8):
             th = k * np.pi / 4
             az = np.arctan2(np.cos(th), np.sin(th))
             col, nor, mask = draw(arrays, tex, side_view(az, 512, 1024, cover), (512, 1024), 1)
             m = mask.reshape(512, 2, 256, 2).astype(np.float32)
             cov = m.sum((1, 3))
+            reach = np.maximum(reach, np.where(cov > 0, np.abs(np.arange(256) - 127.5) + 1.5, 0).max(1) / 512)
 
             def down(img):
                 return (img.reshape(512, 2, 256, 2, 3) * m[..., None]).sum((1, 3)) / np.maximum(cov[..., None], 1)
@@ -607,6 +607,7 @@ def far_atlas(lod0s, tex):
             albedo[y:y + 512, x:x + 256, :3] = pad(c, cov > 0).astype(np.uint8)
             albedo[y:y + 512, x:x + 256, 3] = np.clip(cov / 4 * 1.25 * 255, 0, 255).astype(np.uint8)
             normal[y:y + 512, x:x + 256] = ((pad(n, cov > 0) * 0.5 + 0.5) * 255 + 0.5).astype(np.uint8)
+        meta['rows'][-1]['outline'] = hull(reach)
     Image.fromarray(albedo).save(f'{ART}/far_broad_albedo.png')
     Image.fromarray(normal).save(f'{ART}/far_broad_normal.png')
     json.dump(meta, open(f'{SRC}/trees_far_broad.json', 'w'), indent=1)

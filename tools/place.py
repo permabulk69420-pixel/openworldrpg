@@ -115,15 +115,18 @@ def everything():
         out[k] = r[~(near & (south.at("road", r[:, 0], r[:, 2]) < 0.4)) | np.isin(k, ("turf", "stones"))]
     hill.plant(out)
     hill.stand(out)
-    thin(out, 0.30)
+    out.pop("roots", None)
+    thin(out, ("fir_a", "fir_b", "pine_a", "pine_b", "snag_a"), 0.30)
+    thin(out, ("sapling_a", "sapling_b"), 0.50)
+    thin(out, ("thicket",), 0.50)
     return {k: v for k, v in out.items() if len(v)}
 
 
-def thin(out, share):
-    """Take that share of the wood's trees away: always the smaller of the two that stand closest together."""
+def thin(out, kits, share):
+    """Take that share of them away: always the smaller of the two that stand closest together."""
     from scipy.spatial import cKDTree
 
-    kits = [k for k in ("fir_a", "fir_b", "pine_a", "pine_b", "snag_a") if k in out]
+    kits = [k for k in kits if k in out]
     rows_ = np.concatenate([out[k] for k in kits])
     # Dead ones go first: three of them side by side are a graveyard, and one is a dead tree.
     size = rows_[:, 4] - 0.5 * np.repeat([k == "snag_a" for k in kits], [len(out[k]) for k in kits])
@@ -379,7 +382,8 @@ def forest():
     s = away(L.scatter(rng, 12, B, lambda x, z: (1 - tame(x, z)) * 0.5 * (banks(x, z) > 2) * (near_path(x, z) > 1.7), tries=int(10000 * SHARE)), np.concatenate([keepout, out["log_a"], out["log_b"]]), 2.0)
     out["stump"] = rows(s, lambda n: u(0.7, 1.25, n), 0.04, 0.6)
     out["branches"] = rows(grid(4.2, lambda x, z: (1 - tame(x, z)) * 0.28 * (1 - 0.8 * clearing(x, z)) * dryfoot(x, z, 1.0, 1.0)), lambda n: u(0.7, 1.3, n), 0.0, 1.0)
-    # Roots show round the feet of the biggest trees.
+    # Loose roots lay here once. Nobody liked them, but all that comes after was thrown with the same dice: they are thrown still,
+    # and `everything` leaves them out.
     feet = np.concatenate([out[k] for k in ("fir_a", "pine_a", "fir_b")])
     feet = feet[(feet[:, 4] > 0.92) & (rng.random(len(feet)) < 0.42)]
     out["roots"] = rows(feet[:, [0, 2]], lambda n: u(0.8, 1.15, n), 0.04, 1.0)

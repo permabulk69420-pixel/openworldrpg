@@ -4,14 +4,7 @@
 // place a leaf had in the frame before. Done here, no leaf would seem to move when the head turns.
 #include "light.gdshaderinc"
 #include "thing.gdshaderinc"
-#ifdef BLADES
-// Grass has no picture. UV.y is how far up a blade it is, UV.x whether the blade is dry.
-const vec3 FOOT = vec3(.092, .114, .040);
-const vec3 TIP = vec3(.190, .226, .072);
-const vec3 DRY = vec3(.310, .262, .135);
-#else
 uniform sampler2D albedo : source_color, filter_linear_mipmap, repeat_enable;
-#endif
 uniform float thin = .55;
 uniform float give = .35; // metres the tips move
 uniform float lie = 0.; // how far low plants shade like the ground they cover
@@ -59,9 +52,6 @@ void vertex() {
     l += by_torch(n, at) * (.45 + .55 * COLOR.r);
 #endif
     glow = l * tone * tint;
-#ifdef BLADES
-    glow *= mix(mix(FOOT, TIP, UV.y), DRY * (.55 + .45 * UV.y), UV.x);
-#endif
     vec4 haze_ = air(at, eye);
     // Drawn by the hundred over each other, so all that can be is done here.
     glow *= 1. - haze_.a;
@@ -71,19 +61,11 @@ void vertex() {
     if (swap.z > .5 && swap.z < 1.5) {
         cut = mix(cut, 1.01, next * next);
     }
-#ifdef BLADES
-    glow = seen(glow + mist);
-#endif
     // The way it has gone as the plant itself sees it: its three axes are square to each other, but not always as long.
     mat3 own = mat3(MODEL_MATRIX);
     VERTEX += (at - rest) * own / vec3(dot(own[0], own[0]), dot(own[1], own[1]), dot(own[2], own[2]));
 }
 
-#ifdef BLADES
-void fragment() {
-    ALBEDO = glow;
-}
-#else
 void fragment() {
 #if LEVEL == 0
     vec4 t = texture(albedo, UV, -.6); // seen from below they are at a slant, and would blur
@@ -96,4 +78,3 @@ void fragment() {
 #endif
     ALBEDO = seen(t.rgb * glow + mist);
 }
-#endif

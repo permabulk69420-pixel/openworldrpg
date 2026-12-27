@@ -58,6 +58,28 @@ def between(grid, rows, cols, r, c):
     return (at(i, j) * (1 - v) + at(i, j + 1) * v) * (1 - u) + (at(i + 1, j) * (1 - v) + at(i + 1, j + 1) * v) * u
 
 
+def outlines():
+    """How wide the leaves on each card are, at 33 places along it: a card need not be there where its picture is empty."""
+    alpha = np.asarray(Image.open(f'{ART}/needles_albedo.png'))[..., 3]
+    out = {}
+    for name, card in CARDS.items():
+        if 'size' not in card:
+            continue
+        u0, v0, u1, v1 = card['uv']
+        a = alpha[int(v0 * alpha.shape[0]):int(v1 * alpha.shape[0]), int(u0 * alpha.shape[1]):int(u1 * alpha.shape[1])] > 90
+        a = a.T if name.startswith('comb') else a[::-1]  # along it first, from the stem
+        lo, hi = [], []
+        for part in np.array_split(a, 33):
+            c = np.flatnonzero(part.any(0)) / a.shape[1]
+            lo.append(c.min() if len(c) else 0.5)
+            hi.append(c.max() if len(c) else 0.5)
+        out[name] = np.array(lo), np.array(hi)
+    return out
+
+
+OUTLINE = outlines()
+
+
 def spine(base, az, elev, length, droop, lift, t):
     """Points and directions along a branch that droops and then lifts at the tip, at fractions t of it."""
     n = 24
@@ -75,16 +97,36 @@ def spine(base, az, elev, length, droop, lift, t):
 class Leaf:
     """A picture of a branch on a surface that bends with it. `last` is the coarsest level that still has it."""
 
-    def __init__(self, tree, name, base, az, el, L, droop=0.0, lift=0.0, roll=0.0, width=1.0, fold=0.2, last=0, res=((2, 3), (2, 1), (2, 1)), turn=(0, 0, 0), hangs=0.0, phase=None, inner=False):
-        self.inner = inner
+    def __init__(self, tree, name, base, az, el, L, droop=0.0, lift=0.0, roll=0.0, width=1.0, fold=0.2, last=0, res=((2, 3), (2, 1), (2, 1)), turn=(0, 0, 0), hangs=0.0, phase=None, inner=False, start=0.0):
+        self.inner, self.start = inner, start  # start: how much of the stem at its foot is left away
         self.tree, self.name, self.base, self.az, self.el, self.L = tree, name, np.asarray(base, float), az, el, L
         self.droop, self.lift, self.roll, self.width, self.fold = droop, lift, roll, width, fold
         self.last, self.res, self.turn, self.hangs = last, res, turn, hangs
         self.phase = tree.rng.random() if phase is None else phase
 
     def grid(self, level):
+        """Rows along it, and in each of them the places across it."""
         across, along = self.res[level]
-        return np.linspace(0, 1, along + 1), np.linspace(0, 1, across + 1)
+        r, c = np.linspace(self.start, 1, along + 1), np.linspace(0, 1, across + 1)
+        if along == 1:
+            return r, np.repeat(c[None], 2, 0)
+        lo, hi = OUTLINE[self.name]
+        at, half = np.linspace(0, 1, len(lo)), 0.5 / along
+        out = []
+        for q in r:
+            near = np.abs(at - q) <= half + 1e-6
+            a, b = (0.0 if self.hangs else max(lo[near].min() - 0.01, 0.0)), min(hi[near].max() + 0.01, 1.0)
+            out.append([a, (a + b) / 2 if self.hangs else 0.5, b] if across == 2 else [a, b])
+        return r, np.array(out)
+
+    def goes(self, level, grow, r, c):
+        """Where the next level has the same spots of the picture."""
+        rows, cols = self.grid(level)
+        pos = self.surface(level, grow, rows, cols)
+        k = np.clip(np.searchsorted(rows, r, 'right') - 1, 0, len(rows) - 2)
+        u = ((r - rows[k]) / (rows[k + 1] - rows[k]))[:, None, None]
+        one = lambda j: np.stack([np.stack([np.interp(c[i], cols[q], pos[q, :, a]) for a in range(3)], -1) for i, q in enumerate(j)])
+        return one(k) * (1 - u) + one(k + 1) * u
 
     def surface(self, level, grow, r, c, whole=False):
         """Its points at r along and c across. With `whole` also what else a corner needs."""
@@ -95,7 +137,7 @@ class Leaf:
             pts, dirs = spine(self.base, self.az, self.el, self.L, self.droop, self.lift, 0.12 + 0.86 * r)
             side = np.cross(heading(self.az), UP)
             down = unit(-UP * 1.0 + side * self.roll)
-            pos = pts[:, None] + down * (c * self.hangs * grow)[None, :, None] - UP * 0.02
+            pos = pts[:, None] + down * (c * self.hangs * grow)[..., None] - UP * 0.02
             face = np.broadcast_to(np.cross(heading(self.az), down), (len(r), 3))
         else:
             L = self.L * grow ** 0.25  # mostly widen: the outline of the crown must not move
@@ -108,7 +150,7 @@ class Leaf:
             s = unit(side * np.cos(roll) + face * np.sin(roll))
             face = unit(np.cross(s, dirs))
             x = c * 2 - 1
-            pos = pts[:, None] + s[:, None] * (x * W / 2)[None, :, None] - face[:, None] * (np.abs(x) * self.fold * W / 2)[None, :, None]
+            pos = pts[:, None] + s[:, None] * (x * W / 2)[..., None] - face[:, None] * (np.abs(x) * self.fold * W / 2)[..., None]
         pos[..., 1] = np.maximum(pos[..., 1], t.floor)
         if not whole:
             return pos
@@ -121,17 +163,17 @@ class Leaf:
         fn = fn * np.where((fn * out).sum(-1).mean() < 0, -1.0, 1.0)
         nrm = unit(out * 0.75 + fn * 0.35)
         if self.hangs:
-            uv = np.stack(np.broadcast_arrays((u0 + (u1 - u0) * r)[:, None], (v0 + (v1 - v0) * c)[None, :]), -1)
+            uv = np.stack(np.broadcast_arrays((u0 + (u1 - u0) * r)[:, None], v0 + (v1 - v0) * c), -1)
         else:
-            uv = np.stack(np.broadcast_arrays((u0 + (u1 - u0) * c)[None, :], (v1 + (v0 - v1) * r)[:, None]), -1)
+            uv = np.stack(np.broadcast_arrays(u0 + (u1 - u0) * c, (v1 + (v0 - v1) * r)[:, None]), -1)
         rc = np.array([t.crown(y) for y in pos[..., 1].ravel()]).reshape(dist.shape)
         ao = 0.34 + 0.66 * np.clip(dist / np.maximum(rc, 0.3), 0, 1) ** 1.4 * (0.75 + 0.25 * (self.phase * 7 % 1))
         if self.hangs:
-            ao = ao * (0.72 + 0.2 * c[None, :])
+            ao = ao * (0.72 + 0.2 * c)
         if self.inner:
             ao = ao * 0 + 0.36
         w0 = t.sway(self.base[1])
-        colour = np.ones((len(r), len(c), 4))
+        colour = np.ones((*c.shape, 4))
         colour[..., 0] = ao
         colour[..., 1] = np.clip(w0 + (1 - w0) * (r[:, None] ** 1.4) * 0.9, 0, 1)
         colour[..., 2] = self.phase
@@ -146,12 +188,11 @@ class Leaf:
         way = None
         if level < 2:
             if self.last > level:
-                r2, c2 = self.grid(level + 1)
-                to = between(self.surface(level + 1, grow[level + 1], r2, c2), r2, c2, r, c)
+                to = self.goes(level + 1, grow[level + 1], r, c)
             else:  # it folds up on to its own stem
                 to = np.broadcast_to(self.stem(0.12 + 0.86 * r if self.hangs else r)[:, None], pos.shape)
             way = to - pos
-        tris = grid_tris(len(r) - 1, len(c) - 1)
+        tris = grid_tris(len(r) - 1, c.shape[1] - 1)
         # wind the triangles so that the front is the side the normals lean to
         a, b, d = (pos.reshape(-1, 3)[tris[:, k]] for k in range(3))
         flip = (np.cross(b - a, d - a) * nrm.reshape(-1, 3)[tris].sum(1)).sum(1) < 0
@@ -257,15 +298,6 @@ class Tree:
     def leaf(self, *a, **k):
         self.leaves.append(Leaf(self, *a, **k))
 
-    def roots(self, r0, n):
-        a0 = self.rng.random() * 6
-        for i in range(n):
-            a = a0 + i * 2 * np.pi / n + self.rng.normal(0, 0.25)
-            f = heading(a)
-            L = r0 * self.rng.uniform(1.4, 2.4)
-            path = [f * r0 * 0.5 + UP * r0 * 0.75, f * (r0 * 0.75 + L * 0.3) + UP * r0 * 0.12, f * (r0 * 0.8 + L * 0.65) - UP * 0.05, f * (r0 * 0.8 + L) - UP * 0.2]
-            self.wood.append(Wood(self, path, r0 * np.array([0.44, 0.34, 0.2, 0.06]), sides=(6, 3, 3), ao=(0.85, 0.55)))
-
     def trunk(self, r0, r1, top=None, flare=0.7, power=0.85, jag=0.0):
         top = top or self.H * 0.985
         ys = np.array([-0.35, 0.0, 0.15, 0.35, 0.7, 1.5, 2.6])
@@ -305,7 +337,7 @@ BOUGHS = ('fir_a', 'fir_b', 'fir_c')
 ROLLS = (0.55, -0.35, -0.6, 0.4)  # nothing may vanish edge on when there is little of it
 
 
-def fir(height, r0, first, rmax, per_tier, spacing, seed, lean, floor=2.5, foot=6):
+def fir(height, r0, first, rmax, per_tier, spacing, seed, lean, floor=2.5, grown=True):
     """A spruce: storeys of boughs that hang a little and lift their tips, with a fringe under each."""
     t = Tree(seed, height, 'bark_fir')
     rng = t.rng
@@ -315,8 +347,6 @@ def fir(height, r0, first, rmax, per_tier, spacing, seed, lean, floor=2.5, foot=
     s_of = lambda y: np.clip((y - first) / (height - first), 0, 1)
     t.crown = lambda y: rmax * (1 - s_of(y)) ** 0.85 + 0.45 * young
     t.trunk(r0, 0.03, flare=0.3)
-    if foot:
-        t.roots(r0, foot)
     y, az, count = first, rng.random() * 6, 0
     while y < height - 1.2 * young:
         s = s_of(y)
@@ -336,23 +366,23 @@ def fir(height, r0, first, rmax, per_tier, spacing, seed, lean, floor=2.5, foot=
             last = 2 if count % 2 == 0 else (1 if count % 4 == 1 or L > 2.0 else 0)
             big = L > 1.5
             low_down = h < HIGH
-            t.leaf(BOUGHS[rng.integers(3)] if big else 'fir_d', base, a, el, L * 1.04, droop, lift, rng.normal(0, 0.16), width=0.84 if big else 1.15, fold=0.55, last=last,
-                   res=((2, 4 if low_down else 2), (2, 2 if L > 2.4 else 1), (2, 1) if foot else (1, 1)), turn=(0, 0, ROLLS[count // 2 % 4]), phase=ph)
-            if L > 0.8:
-                t.leaf(('comb_a', 'comb_b')[count % 2], base, a, el, L * 0.98, droop, lift, rng.uniform(-0.45, 0.45), hangs=np.clip(min(0.40 * L, (h - floor) * 0.45), 0.35, 1.15), last=1 if count % 2 and foot else 0,
+            t.leaf(BOUGHS[rng.integers(3)] if big else 'fir_d', base, a, el, L * 1.04, droop, lift, rng.normal(0, 0.16), width=0.94 if big else 1.15, fold=0.55, last=last,
+                   res=((2, 4 if low_down else 2), (2, 2 if L > 2.4 else 1), (2, 1) if grown else (1, 1)), turn=(0, 0, ROLLS[count // 2 % 4]), phase=ph)
+            # Everything one sees through is painted, layer over layer, and that is what a forest costs: nothing is here twice.
+            if L > 0.8 and count % 3 == 0:
+                t.leaf(('comb_a', 'comb_b')[count % 2], base, a, el, L * 0.98, droop, lift, rng.uniform(-0.45, 0.45), hangs=np.clip(min(0.40 * L, (h - floor) * 0.45), 0.35, 1.15), last=1 if grown else 0,
                        res=((1, 3 if low_down else 2), (1, 1), (1, 1)), phase=ph)
-            if big and h < first + 5.0 and foot:  # what one walks under has shoots of its own, each at its own slant
-                for f, side in ((0.34, 1), (0.48, -1), (0.62, 1), (0.76, -1)):
+            if big and h < first + 2.6 and grown:  # what one walks under has shoots of its own, each at its own slant
+                for f, side in ((0.42, 1), (0.66, -1)):
                     at, _ = spine(base, a, el, L, droop, lift, [f])
                     t.leaf('fir_d', at[0] + UP * 0.03, a + side * rng.uniform(0.55, 0.95), el - droop * 0.5 + rng.uniform(-0.25, 0.1), min(L * rng.uniform(0.36, 0.46), 1.7), droop=rng.uniform(0.2, 0.5), lift=rng.uniform(0.2, 0.5),
-                           roll=side * rng.uniform(0.15, 0.75), width=1.0, fold=0.35, last=0, res=((2, 2), (1, 1), (1, 1)), phase=ph)
+                           roll=side * rng.uniform(0.15, 0.75), width=1.0, fold=0.35, last=0, res=((1, 2), (1, 1), (1, 1)), phase=ph)
         y += spacing * (1.14 - 0.48 * s) * rng.uniform(0.92, 1.08)
     # Close to the stem it is dark and full of small growth.
     y, k = first + 0.3, 0
     while y < height - 2.5 * young:
         L = min(3.5, t.crown(y) * 1.25)
-        for q in range(2):
-            t.leaf(BOUGHS[(k + q) % 3], t.axis(y) - UP * 0.2, k * 1.1 + q * np.pi / 2 + rng.normal(0, 0.2), np.radians(90), L, width=0.62, fold=0, last=2, res=((1, 1),) * 3, phase=rng.random(), inner=True)
+        t.leaf(BOUGHS[k % 3], t.axis(y) - UP * 0.2, k * np.pi / 2 + rng.normal(0, 0.2), np.radians(90), L, width=0.66, fold=0, last=2, res=((1, 2), (1, 2), (1, 1)), phase=rng.random(), inner=True)
         y += L * 0.62
         k += 1
     # the leader: upright sprigs
@@ -381,7 +411,7 @@ class Thicket:
 
 
 def thicket(seed, stand):
-    return Thicket([[fir(h, h * 0.014, h * 0.06, h * 0.33, 5, h * 0.12, seed + i, 0.05 * (-1) ** i, floor=0.10, foot=0), x, z] for i, (x, z, h) in enumerate(stand)])
+    return Thicket([[fir(h, h * 0.014, h * 0.06, h * 0.33, 4, h * 0.14, seed + i, 0.05 * (-1) ** i, floor=0.10, grown=False), x, z] for i, (x, z, h) in enumerate(stand)])
 
 
 def pine(height, r0, first, rmax, n, seed, lean):
@@ -393,7 +423,6 @@ def pine(height, r0, first, rmax, n, seed, lean):
     s_of = lambda y: np.clip((y - first) / (height - first), 0, 1)
     t.crown = lambda y: rmax * np.sin(np.pi * (0.20 + 0.72 * s_of(y))) ** 0.8
     t.trunk(r0, 0.05, top=height - 0.9, flare=0.28, power=0.62)
-    t.roots(r0, 5)
     az = rng.random() * 6
     pads = ('pine_a', 'pine_b', 'pine_c')
     for i in range(n):
@@ -406,7 +435,7 @@ def pine(height, r0, first, rmax, n, seed, lean):
         el = np.radians(-4 + 42 * s + rng.normal(0, 8))
         path = t.limb(base, fwd * np.cos(el) + UP * np.sin(el), L * 0.84, t.r_trunk(y) * 0.34 + 0.012 * L, droop=0.2 * (1 - s), lift=0.55, segs=3, ao=(0.5, 0.75), last=1 if i % 3 == 0 else 0, sides=(5, 3, 3), wander=0.05)
         ph = rng.random()
-        size = np.clip(L * 0.80, 1.9, 3.1)
+        size = np.clip(L * 0.86, 2.0, 3.3)
         last = 2 if i % 2 == 0 else 1
         middle = path[-1] - fwd * size * 0.30
         # the cushion from above, more of it on either side, and what stands up in it
@@ -415,13 +444,12 @@ def pine(height, r0, first, rmax, n, seed, lean):
             at = path[2] * 0.6 + path[1] * 0.4
             t.leaf(pads[(i + k) % 3], at - fwd * 0.3, az + k * rng.uniform(0.7, 1.15), 0.10, size * rng.uniform(0.80, 1.0), lift=0.3, roll=k * rng.uniform(0.0, 0.5), width=1.2, fold=0.45,
                    last=last if k == 1 else 1, res=((2, 2), (2, 1), (2, 1)), turn=(0, 0, ROLLS[(i + 1) % 4]), phase=ph)
-        for k in range(3):
-            t.leaf(pads[(i + k) % 3], middle + fwd * (k - 1.2) * size * 0.25 - UP * size * 0.38, az + (1.57, 0.2, -1.2)[k] + rng.normal(0, 0.3), np.radians(80) + rng.normal(0, 0.12), size * (0.95, 0.80, 0.85)[k], roll=rng.normal(0, 0.3), width=1.45, fold=0.1,
-                   last=(last, 1, 0)[k], res=((1, 1), (1, 1), (1, 1)), phase=ph, inner=k == 1)
+        t.leaf(pads[i % 3], middle - fwd * 0.6 * size * 0.25 - UP * size * 0.38, az + 1.2 + rng.normal(0, 0.5), np.radians(80) + rng.normal(0, 0.12), size * 0.98, roll=rng.normal(0, 0.3), width=1.45, fold=0.1,
+               last=last, res=((1, 1), (1, 1), (1, 1)), phase=ph, start=0.22)
     # rounded top
-    for i in range(12):
+    for i in range(9):
         a = i * 2.4
-        t.leaf(pads[i % 3], t.axis(height - 2.4 + 0.09 * i), a, np.radians(8 + 66 * i / 12), rng.uniform(1.9, 2.5) * (1.1 - 0.3 * i / 12), lift=0.2, roll=rng.normal(0, 0.5), width=1.25, last=2 if i % 2 else 1,
+        t.leaf(pads[i % 3], t.axis(height - 2.4 + 0.12 * i), a, np.radians(8 + 66 * i / 9), rng.uniform(1.9, 2.5) * (1.1 - 0.3 * i / 9), lift=0.2, roll=rng.normal(0, 0.5), width=1.25, last=2 if i % 2 else 1,
                res=((2, 1), (2, 1), (1, 1)), fold=0.3)
     return t
 
@@ -461,7 +489,6 @@ def snag(seed):
     t.first = 30
     t.bend = np.array([0.7, -0.3, 0.2])
     t.trunk(0.38, 0.1, top=10.4, flare=0.3, jag=0.9)
-    t.roots(0.38, 5)
     for y, a, L, r in ((5.9, 3.5, 1.1, 0.1), (6.8, 5.1, 2.6, 0.13), (8.1, 1.9, 1.7, 0.09), (9.2, 4.0, 1.3, 0.07)):
         fwd = heading(a)
         path = t.limb(t.axis(y) + fwd * t.r_trunk(y) * 0.6, fwd + UP * rng.uniform(0.2, 0.7), L, r, droop=rng.uniform(0.2, 0.5), lift=rng.uniform(0.6, 1.2), sides=(5, 4, 3), segs=4, ao=(0.6, 0.95), last=2)
@@ -474,12 +501,12 @@ def snag(seed):
 
 
 KITS = {
-    'fir_a': lambda: fir(24.0, 0.46, 4.7, 4.0, 7, 0.86, 11, 0.35),
-    'fir_b': lambda: fir(17.0, 0.31, 4.0, 3.2, 6, 0.72, 23, -0.2),
-    'fir_old': lambda: fir(31.0, 0.72, 9.2, 5.0, 8, 1.10, 61, 0.25, floor=6.2, foot=8),
+    'fir_a': lambda: fir(24.0, 0.46, 4.7, 4.0, 5, 1.10, 11, 0.35),
+    'fir_b': lambda: fir(17.0, 0.31, 4.0, 3.2, 5, 0.95, 23, -0.2),
+    'fir_old': lambda: fir(31.0, 0.72, 9.2, 5.0, 6, 1.40, 61, 0.25, floor=6.2),
     'thicket': lambda: thicket(71, ((0.0, 0.0, 5.4), (1.45, 0.75, 4.3), (-1.25, 1.0, 4.7), (0.15, -1.5, 3.5))),
-    'pine_a': lambda: pine(26.0, 0.44, 14.5, 4.3, 19, 5, 0.5),
-    'pine_b': lambda: pine(20.0, 0.33, 11.0, 3.6, 16, 17, 2.0),
+    'pine_a': lambda: pine(26.0, 0.44, 14.5, 4.3, 16, 5, 0.5),
+    'pine_b': lambda: pine(20.0, 0.33, 11.0, 3.6, 14, 17, 2.0),
     'sapling_a': lambda: sapling(3.5, 90, 31),
     'sapling_b': lambda: sapling(1.4, 48, 37),
     'snag_a': lambda: snag(43),

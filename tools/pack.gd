@@ -5,7 +5,7 @@ extends SceneTree
 
 const PACK := "res://tools/cache/pack/"
 const PLANTS := ["fern_a", "fern_b", "bush_a", "grass_a", "grass_b", "turf", "clover", "meadow", "flowers_a", "flowers_b", "wheat", "nettles", "reeds", "cabbage", "herbs"]
-const LEAFY := ["needles", "plants", "leaves", "blades"]
+const LEAFY := ["needles", "plants", "leaves"]
 const TOWN := ["lime", "daub", "beam", "boards", "rubble", "ashlar", "thatch", "shingle", "tile", "straw", "plank", "iron", "linen", "painted", "leather", "coal",
     "floor", "smoke", "wool", "pot", "pewter", "food", "wax", "flag"]
 const Growth := preload("res://world/growth.gd")
@@ -41,7 +41,7 @@ func run() -> void:
     info = JSON.parse_string(FileAccess.get_file_as_string(PACK + "far.json"))
     for dir in ["kits", "materials", "near", "mid", "far"]:
         DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://world/" + dir))
-    for n in ["ground", "ground_town", "land", "hills", "solid", "solid_far", "leaf", "leaf_mid", "leaf_far", "blades", "blades_mid", "blades_far", "far_tree", "water", "lake", "smoke", "motes", "birds", "town", "town_flat", "fence", "fence_flat"]:
+    for n in ["ground", "ground_town", "land", "hills", "solid", "solid_far", "leaf", "leaf_mid", "leaf_far", "far_tree", "water", "lake", "smoke", "motes", "birds", "town", "town_flat", "fence", "fence_flat"]:
         shaders[n] = load("res://world/shaders/%s.gdshader" % n)
     region = Vector4(info.cx[0], info.cz[0], info.cx[1] - info.cx[0], info.cz[1] - info.cz[0]) * info.chunk
     fences = JSON.parse_string(FileAccess.get_file_as_string(PACK + "fences.json")).fences
@@ -89,10 +89,9 @@ func material(kit: String, set_name: String, level: int, height: float, half: Ve
         return made[path]
     var m := ShaderMaterial.new()
     var file := "res://art/%s_albedo" % set_name
-    m.shader = shaders[("blades" if set_name == "blades" else "leaf") + ["", "_mid", "_far"][level]] if leaf else (shaders.solid_far if flat else shaders.solid)
+    m.shader = shaders["leaf" + ["", "_mid", "_far"][level]] if leaf else (shaders.solid_far if flat else shaders.solid)
     m.render_priority = level * 2 if leaf else SOLID
-    if set_name != "blades":
-        m.set_shader_parameter("albedo", load(file + (".png" if ResourceLoader.exists(file + ".png") else ".jpg")))
+    m.set_shader_parameter("albedo", load(file + (".png" if ResourceLoader.exists(file + ".png") else ".jpg")))
     if not leaf and not flat:
         m.set_shader_parameter("relief", load("res://art/%s_normal.jpg" % set_name))
     if kit in info.tall:
@@ -103,8 +102,9 @@ func material(kit: String, set_name: String, level: int, height: float, half: Ve
         m.set_shader_parameter("give", {"grass_a": .13, "fern_a": .06, "fern_b": .04, "meadow": .16, "wheat": .15, "flowers_a": .10, "flowers_b": .10, "reeds": .12, "nettles": .06}.get(kit, .02))
         m.set_shader_parameter("thin", .75)
         m.set_shader_parameter("lie", .85 if kit in ["grass_a", "grass_b", "turf", "clover", "meadow", "flowers_a", "flowers_b", "wheat"] else .45)
-        if set_name == "blades":
-            m.set_shader_parameter("give", {"grass_a": .10, "grass_b": .05, "turf": .02, "meadow": .15}[kit])
+        if kit in Growth.SMOOTH:
+            m.set_shader_parameter("tint", Vector3(.62, .62, .50) if kit == "meadow" else Vector3(.56, .63, .33))
+            m.set_shader_parameter("spread", 0.) # a square of them at a time
             var ends: Array = Growth.SPECIAL[kit]
             m.set_shader_parameter("swap", Vector3(ends[level] if level < 2 else 0., 0. if level == 0 else ends[level - 1] + Growth.SQUARE * 1.5 + 2., 0.))
         elif set_name == "plants":

@@ -21,7 +21,7 @@ const LIMITS := {
     "boulder_a": [24., 92.], "boulder_b": [21., 72.], "boulder_c": [30., 128.], "log_a": [21., 70.], "log_b": [21., 70.], "stump": [19., 60.], "snag_a": [28., 68., 124.]}
 const LARGE := [28., 78., 165.]
 const SMALL := [15., 35., 62.]
-const SPECIAL := {"rock_a": [16., 36.], "rock_b": [15., 32.], "stones": [14., 28.], "clover": [16., 40.], "branches": [15., 34.], "roots": [16., 36.], "grass_a": [14., 44., 92.], "meadow": [16., 48., 98.], "grass_b": [11., 34., 62.], "turf": [11., 34., 58.], "wheat": [16., 42., 98.], "reeds": [16., 42., 92.], "cabbage": [13., 32., 72.], "flowers_b": [16., 42., 98.]}
+const SPECIAL := {"rock_a": [16., 36.], "rock_b": [15., 32.], "stones": [14., 28.], "clover": [16., 40.], "branches": [15., 34.], "grass_a": [14., 44., 92.], "meadow": [16., 48., 98.], "grass_b": [11., 34., 62.], "turf": [11., 34., 58.], "wheat": [16., 42., 98.], "reeds": [16., 42., 92.], "cabbage": [13., 32., 72.], "flowers_b": [16., 42., 98.]}
 ## Not all of a kind of plant are drawn to the last: there are so many in a row out there.
 const THINS := ["fern_a", "fern_b", "grass_a", "grass_b", "turf", "clover", "meadow", "flowers_a", "flowers_b", "wheat", "nettles", "reeds", "cabbage", "herbs"]
 ## Grass changes by itself in the shader, from one level to the next and at the end into the ground, and so whole squares of it

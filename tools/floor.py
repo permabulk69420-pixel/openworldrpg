@@ -719,32 +719,6 @@ def tube(points, radii, sides, u0, u1, rect, size, name):
     return new_object(name, me)
 
 
-def root(angle, r0, r1, z0, thick, rings, sides, rect, size, seed, name, origin=None):
-    """A half-buried root running outwards; its inner end closes to a point inside the trunk."""
-    rng = random.Random(seed)
-    ph, amp = rng.uniform(0, 6.3), rng.uniform(0.06, 0.13)
-    fwd = Vector((math.cos(angle), math.sin(angle), 0))
-    side = Vector((-fwd.y, fwd.x, 0))
-    at = Vector((0, 0, 0)) if origin is None else Vector((origin.x, origin.y, 0))
-    pts, radii = [at + fwd * (r0 - thick) + Vector((0, 0, z0))], [0.004]
-    for i in range(rings - 1):
-        t = i / (rings - 2)
-        wig = amp * math.sin(t * 5.5 + ph) * t + 0.035 * math.sin(t * 13 + ph * 2) * t
-        r = thick * (1 - t) ** 0.8 + 0.008
-        # dips in and out of the litter on the way, and ends under it
-        z = z0 * (1 - t) ** 2.5 - r * 0.15 + 0.018 * math.sin(t * 11 + ph) * (1 - t * 0.5) - 0.11 * t ** 2
-        pts.append(at + fwd * (r0 + (r1 - r0) * t) + side * wig + Vector((0, 0, z)))
-        radii.append(r)
-    u0 = rng.uniform(0, 0.15)
-    return tube(pts, radii, sides, u0, u0 + min((r1 - r0) / 1.25, 0.85), rect, size, name)
-
-
-def on_root(o, sides, ring):
-    """Centre of one ring of a root made by tube()."""
-    vs = o.data.vertices
-    return sum((vs[ring * sides + k].co for k in range(sides)), Vector()) / sides
-
-
 def stick(low, rings, sides, name):
     """A far-distance log: a plain tube down the middle of the near one."""
     a = coords(low)
@@ -763,7 +737,7 @@ ROOT_STRIP = (1024, 0, 1024, 256)
 
 
 def bark_strip(atlas, moss):
-    """Pine bark turned on its side for the roots, mossy along the top."""
+    """Pine bark turned on its side for distant logs, mossy along the top."""
     maps = {}
     for key in ("Diffuse", "nor_gl"):
         f = files_of("pine_bark")[key]["1k"]["jpg"]
@@ -822,17 +796,14 @@ def build_wood():
         finish(kit, low, (1400, 400, 100), "deadwood", col_slices=3, ao_reach=0.5,
                far=stick(low, 9, 6, f"{kit}_far") if kit == "log_b" else None)
 
-    # stump: the scan plus four roots running out of its foot
+    # stump
     rect = (0, 0, 1024, 1024)
     low = scan_piece("tree_stump_01", None, settle_stump, rect, 920, -0.23, moss, 0.45, atlas, 44, WOOD_LUM)
     lods = []
-    for level, (budget, rings, sides) in enumerate(((920, 8, 5), (270, 4, 3), (90, 0, 0))):
+    for level, budget in enumerate((920, 270, 90)):
         o = duplicate(low if level == 0 else lods[0][0], f"stump_scan{level}")
         decimate(o, budget)
         parts = [o]
-        if rings:
-            for k, ang in enumerate((0.5, 2.0, 3.6, 5.2)):
-                parts.append(root(ang, 0.36, 1.02, 0.12, 0.095, rings, sides, ROOT_STRIP, 2048, 60 + k, f"r{level}{k}"))
         lods.append(parts)
     out = []
     for level, parts in enumerate(lods):
@@ -851,7 +822,6 @@ def build_wood():
         bpy.data.objects.remove(o)
 
     branches_kit(atlas, moss)
-    roots_kit()
     atlas.save()
 
 
@@ -884,27 +854,6 @@ def branches_kit(atlas, moss):
     export("branches", lods)
     for o in lods + list(bases.values()):
         bpy.data.objects.remove(o)
-
-
-def roots_kit():
-    rng = random.Random(9)
-    main = [(i * math.tau / 6 + rng.uniform(-0.3, 0.3), rng.uniform(1.15, 1.32), rng.uniform(0.058, 0.092))
-            for i in range(6)]
-    lods = []
-    for level, (rings, sides) in enumerate(((11, 6), (6, 4))):
-        parts = [root(a, 0.30, r1, 0.13, th, rings, sides, ROOT_STRIP, 2048, 70 + i, f"m{level}{i}")
-                 for i, (a, r1, th) in enumerate(main)]
-        if level == 0:
-            # side roots that fork off three of the big ones
-            parts += [root(main[i][0] + (0.75 if i % 4 else -0.75), 0.04, 0.46, 0.0, 0.038, 6, 4,
-                           ROOT_STRIP, 2048, 80 + i, f"s{i}", origin=on_root(parts[i], sides, 4))
-                      for i in (0, 2, 4)]
-        for o in parts:
-            o.data.materials.append(kit_material("deadwood"))
-        o = join(parts, f"roots_LOD{level}")
-        paint(o, ao_reach=0.15)
-        lods.append(o)
-    export("roots", lods)
 
 
 # ---------------------------------------------------------------- plants: the atlas

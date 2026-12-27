@@ -47,7 +47,7 @@ BROAD = tuple(v["kit"] for v in json.loads(Path("source/trees_far_broad.json").r
 TALL = BIG + BROAD + OLD + ("thicket", "snag_a", "sapling_a", "sapling_b")
 BULKY = ("boulder_a", "boulder_b", "boulder_c", "log_a", "log_b", "stump")
 SHRUBS = ("hedge", "bush_b")
-SMALL = ("rock_a", "rock_b", "stones", "branches", "roots", "fern_a", "fern_b", "bush_a", "grass_a", "grass_b", "turf", "clover", "meadow", "flowers_a", "flowers_b", "wheat", "nettles", "reeds", "cabbage", "herbs")
+SMALL = ("rock_a", "rock_b", "stones", "branches", "fern_a", "fern_b", "bush_a", "grass_a", "grass_b", "turf", "clover", "meadow", "flowers_a", "flowers_b", "wheat", "nettles", "reeds", "cabbage", "herbs")
 SHADELESS = ("grass_a", "grass_b", "turf", "clover", "bush_a", "stones", "meadow", "flowers_a", "flowers_b", "nettles", "reeds", "cabbage", "herbs")
 # Town things that repeat so often that they are drawn as instances. The rest are joined together.
 FENCES = ("fence_rail", "fence_rail_b", "fence_wattle", "fence_pale", "fence_post", "gate_field", "gate_open", "wall_dry", "bed_a", "bed_b")
@@ -261,7 +261,7 @@ def instances(name, r):
         return out
     # The sky is measured over the top of it, or a rock would stand in its own shade.
     out[:, 15] = 0.20 + 0.80 * light.sky(np.c_[r[:, 0], r[:, 1] + top + 0.05, r[:, 2]], 32, 0.0, 45)
-    if name in SMALL and name not in ("rock_a", "roots", "branches"):
+    if name in SMALL and name not in ("rock_a", "branches"):
         p = np.c_[r[:, 0], r[:, 1] + 0.3 * r[:, 4], r[:, 2]]
         four = lambda v: np.repeat(v[:, None], 4, 1)
         out[:, 16:] = packed([four(light.sun(p, sun, 8, 0.03, 0.0)) for sun in SUNS], four(lamps_at(p.astype(np.float32))), len(r))
