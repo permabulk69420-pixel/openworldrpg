@@ -11,6 +11,7 @@ const LAND_MID := 92.
 const LAND_FAR := 215.
 const TOWN_MID := 58.
 const TOWN_FAR := 172.
+const OUTDOORS := 2 # the layer of land and houses, so that nobody sees them from a room
 const SPARE := 1100 # microseconds of a frame that may go to putting pieces in or taking them out
 
 @export var player: Node3D
@@ -49,6 +50,7 @@ var night := 0.
 var hour := 12.
 var forge: Node3D # its fire
 var indoors: Node3D # the room the player is in, if he is in one
+var put_by: Array[Node3D] = [] # what is hidden until he comes out
 @onready var brook: AudioStreamPlayer3D = $Brook
 @onready var lap: AudioStreamPlayer3D = $Lap
 @onready var voices: Node3D = $Voices
@@ -56,6 +58,7 @@ var indoors: Node3D # the room the player is in, if he is in one
 func _ready() -> void:
     far = load("res://world/far/far.scn").instantiate()
     _wake(far)
+    _outdoors(far)
     add_child(far)
     size = far.get_meta("chunk")
     growth = preload("growth.gd").new()
@@ -184,6 +187,7 @@ func _process(delta: float) -> void:
 ## On another thread: make the nodes and take them apart again. In the order they were packed, for some look for others.
 func _unpack(scene: PackedScene) -> void:
     var made: Node3D = scene.instantiate()
+    _outdoors(made)
     var all := made.get_children()
     for node in all:
         node.owner = null
@@ -250,6 +254,7 @@ func settled() -> bool:
 func _join(c: Chunk, near: bool, scene: PackedScene) -> void:
     var node: Node3D = scene.instantiate()
     _wake(node)
+    _outdoors(node)
     add_child(node)
     if near:
         c.near = node
@@ -270,19 +275,30 @@ func _wake_one(node: Node) -> void:
     if many and many.instance_count > 0 and many.use_custom_data:
         many.set_instance_custom_data(0, many.get_instance_custom_data(0))
 
-## Show the world again after it was hidden. The engine then forgets which pieces wait for which, and leaves holes in the
-## ground where one of them should have given way: they have to be told once more, when all of them are there.
-func come_back() -> void:
-    visible = true
-    var ups: Array[NodePath] = []
-    var nodes := find_children("*", "GeometryInstance3D", true, false).filter(func(node: GeometryInstance3D): return node.visibility_parent)
-    for node: GeometryInstance3D in nodes:
-        ups.append(node.visibility_parent)
-        node.visibility_parent = NodePath()
-    await RenderingServer.frame_post_draw
-    for i in nodes.size():
-        if is_instance_valid(nodes[i]) and nodes[i].has_node(ups[i]):
-            nodes[i].visibility_parent = ups[i]
+## The player goes into a room. The land and the houses stay where they are, and only his eyes no longer see them: when so
+## many pieces are hidden and shown again the engine forgets which of them waits for which, and whole houses are missing.
+func stay_behind(eyes: Camera3D) -> void:
+    eyes.cull_mask &= ~OUTDOORS
+    var kept: Array = [far, root] + going
+    for c: Chunk in chunks.values():
+        kept.append_array([c.near, c.mid])
+    for node: Node in get_children():
+        if node is Node3D and node.visible and not kept.has(node):
+            node.visible = false
+            put_by.append(node)
+
+func come_back(eyes: Camera3D) -> void:
+    eyes.cull_mask |= OUTDOORS
+    for node in put_by:
+        if is_instance_valid(node):
+            node.visible = true
+    put_by.clear()
+
+func _outdoors(node: Node) -> void:
+    if node is GeometryInstance3D:
+        node.layers = OUTDOORS
+    for g: GeometryInstance3D in node.find_children("*", "GeometryInstance3D", true, false):
+        g.layers = OUTDOORS
 
 ## Four tiles are drawn as one where that will do.
 func _share(c: Chunk) -> void:

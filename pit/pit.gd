@@ -1,10 +1,11 @@
 extends Node3D
-## The circle in the cellar, those who stand round it, and the man in it. Step in with nothing in your hands and put up both
+## The circle in the cellar, those who stand round it, and the man in it. What they shout is not heard yet. Step in with nothing in your hands and put up both
 ## fists: that is all it takes. Leave the circle, and it is over. In the circle a hand takes hold of nothing: no sword comes out.
 
 const Boxer := preload("boxer.gd")
 const Fists := preload("fists.gd")
 const Fire := preload("res://world/fire.gd")
+const Growth := preload("res://world/growth.gd")
 const GAP := 119. # degrees: the way in from the door
 const GAP_WIDE := 15.
 const SOUNDS := {"face": 4, "ribs": 3, "arm": 3, "past": 3}
@@ -31,8 +32,6 @@ var raised := 0.
 var outside := 0.
 var rest := 2.
 var fought := false
-var walla: Array[AudioStreamPlayer3D] = []
-var one := AudioStreamPlayer3D.new()
 var voices: Array[AudioStreamPlayer3D] = []
 var sounds := {}
 var next_light := 0.
@@ -110,6 +109,7 @@ func _crowd() -> void:
             b.append_array([turn.x.x, turn.y.x, turn.z.x, at.x, turn.x.y, turn.y.y, turn.z.y, 0., turn.x.z, turn.y.z, turn.z.z, at.y])
             b.append_array([1., 1., 1., 1., luck.randf(), luck.randf_range(3.6, 6.4), luck.randf(), at.length()])
         many.buffer = b
+        Growth.both(many) # or with SpaceWarp there is nobody there, or something worse
         var node := MultiMeshInstance3D.new()
         node.multimesh = many
         node.material_override = paint
@@ -151,23 +151,6 @@ func _blood() -> void:
 func _noise() -> void:
     for kind: String in SOUNDS:
         sounds[kind] = range(SOUNDS[kind]).map(func(i: int): return load("res://pit/sound/%s_%d.wav" % [kind, i]))
-    for i in 2:
-        var v := AudioStreamPlayer3D.new()
-        v.stream = load("res://pit/sound/crowd_%d.ogg" % i)
-        v.stream.loop = true
-        v.unit_size = 5.
-        v.max_distance = 40.
-        v.panning_strength = .7
-        room.add_child(v)
-        v.position = Vector3(2.6 if i else -2.6, 1.7, -2.2 if i else 2.0)
-        v.play(randf() * 9.)
-        walla.append(v)
-    one.unit_size = 5.
-    one.max_distance = 40.
-    one.max_polyphony = 3
-    one.panning_strength = .4
-    room.add_child(one)
-    one.position = Vector3(0, 2., 0)
     for i in 6:
         var v := AudioStreamPlayer3D.new()
         v.unit_size = 3.
@@ -189,15 +172,6 @@ func sound(kind: String, where: Vector3, loud := 1.) -> void:
     best.pitch_scale = randf_range(.92, 1.07)
     best.play()
 
-## They all do the same thing at once: "roar", "win" or "ooh". Nothing is a small roar.
-func cheer(what: String) -> void:
-    var small := what == ""
-    if small:
-        what = "roar"
-    one.stream = load("res://pit/sound/%s.ogg" % (what if what == "win" else "%s_%d" % [what, randi() % 2]))
-    one.volume_db = -5. if small else (3. if what == "win" else 0.)
-    one.play()
-
 func stir(much: float) -> void:
     bump = minf(1., bump + much)
 
@@ -215,8 +189,6 @@ func _process(delta: float) -> void:
     wild = lerpf(wild, clampf((.62 if on() else .22) + bump * .6, 0., 1.), 1. - exp(-delta * 3.))
     paint.set_shader_parameter("wild", wild)
     paint.set_shader_parameter("clock", clock)
-    for v in walla:
-        v.volume_db = lerpf(-13., 1., wild)
     next_light -= delta
     if next_light < 0.:
         next_light = .2
@@ -235,7 +207,6 @@ func _process(delta: float) -> void:
         outside = outside + delta if here > wide + .35 else 0.
         if outside > 1.2:
             # Walked out on it.
-            cheer("ooh")
             boxer.leave()
             _ends(false)
 
@@ -245,7 +216,6 @@ func _begin() -> void:
     fists.daze = 0.
     fists.breath = maxf(fists.breath, .8)
     boxer.begin()
-    cheer("roar")
     stir(.5)
 
 func _ends(won_: bool) -> void:
@@ -265,17 +235,14 @@ func hurt(face: bool, heavy: bool) -> void:
     for i in 2:
         carry.buzz(i, 1., .20 if heavy else .13)
     stir(.3)
-    cheer("ooh" if heavy or randf() < .35 else "")
     if fists.daze >= 1.:
         _lost()
 
 func won() -> void:
-    cheer("win")
     stir(1.)
     _ends(true)
 
 func _lost() -> void:
-    cheer("win")
     stir(1.)
     _ends(false)
     await life.floored(room.to_global(FLOOR), room.global_basis * Vector3(.55, 0, -1).normalized(), func() -> void:

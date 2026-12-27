@@ -262,7 +262,7 @@ func _go_in(through: Door) -> void:
         o.iron = _iron(room)
         further.append(o)
     # The world waits outside.
-    world.visible = false
+    world.stay_behind(head)
     world.set_process(false)
     world.process_mode = Node.PROCESS_MODE_DISABLED
     people.visible = false
@@ -298,7 +298,7 @@ func _come_out() -> void:
     further.clear()
     room.leave()
     world.indoors = null
-    world.come_back()
+    world.come_back(head)
     world.process_mode = Node.PROCESS_MODE_INHERIT
     world.set_process(true)
     people.visible = true

@@ -129,8 +129,6 @@ func _lands(i: int, what: String, p: Vector3, c: Vector3) -> void:
     carry.buzz(i, clampf(.45 + hard * .6, 0., 1.), .07 + .06 * hard)
     pit.boxer.hit(where, way, hard)
     pit.stir(.25 * hard)
-    if hard > .75 or pit.boxer.life <= 0.:
-        pit.cheer("roar" if hard > .95 else "")
     struck_him.emit(where, hard)
 
 func tire(much: float) -> void:

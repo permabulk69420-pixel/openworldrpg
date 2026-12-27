@@ -81,7 +81,6 @@ var thumb_now: Array[Vector3] = [Vector3.BACK, Vector3.BACK]
 var elbow_now: Array[Vector3] = [Vector3(.5, -1, 0), Vector3(-.5, -1, 0)]
 var post := Vector3.ZERO # where he waits, and
 var post_way := 0. # looks
-var throat := AudioStreamPlayer3D.new()
 
 func setup(name_: String, world_: Node3D, player_: Node3D) -> void:
     super(name_, world_, player_)
@@ -94,10 +93,6 @@ func setup(name_: String, world_: Node3D, player_: Node3D) -> void:
     body_.toes = [4., -46.]
     skeleton.add_child(body_)
     skeleton.move_child(body_, look.get_index())
-    throat.unit_size = 4.
-    throat.max_distance = 30.
-    throat.position.y = 1.6
-    add_child(throat)
 
 ## On the floor of the room. The light hangs over the middle, so his shadow points away from there.
 func settle(_floor := 0.) -> bool:
@@ -238,7 +233,6 @@ func _fight(delta: float) -> void:
                 lunge = clampf(far - HITS_AT, 0., LUNGE + (.18 if heavy else 0.))
                 done = false
                 wind = maxf(0., wind - (1.8 if heavy else 1.) / float(style.lungs))
-                _cry("heave", 3, -4.)
                 _go(STRIKE)
         STRIKE:
             var long := SWING * (1.2 if heavy else 1.)
@@ -335,8 +329,6 @@ func _begin(where: int) -> void:
     blow_name = "ribs" if where >= 2 else ("hook" if heavy or randf() < .45 else "straight")
     blow = BLOWS[blow_name]
     _go(WIND)
-    if heavy:
-        _cry("roar", 2, 1.)
 
 func _next(far: float) -> bool:
     if row <= 1 or far > STAND_OFF + .5:
@@ -476,8 +468,6 @@ func hit(where: int, way: Vector3, hard: float) -> void:
     if life <= 0.:
         _fall(way)
         return
-    if hard > .35:
-        _cry("hurt", 4, -2.)
     # What stops him once does not stop him again at once.
     if hard > .55 and stung > 1.1 and not (state == WIND and heavy and hard < 1.):
         stung = 0.
@@ -491,17 +481,10 @@ func landed(stopped: bool) -> void:
     if stopped and heavy:
         shaken[1] += Vector3(-60, 0, 0)
 
-func _cry(what: String, many: int, loud := 0.) -> void:
-    throat.stream = load("res://people/sound/%s_%d.wav" % [what, randi() % many])
-    throat.pitch_scale = randf_range(.86, .96)
-    throat.volume_db = loud
-    throat.play()
-
 # ------------------------------------------------------------------ down
 
 func _fall(way: Vector3) -> void:
     _go(DOWN)
-    _cry("dies", 3)
     body_.active = false
     body_.standing = false
     look.active = false

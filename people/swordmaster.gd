@@ -420,16 +420,6 @@ func begin(name_: String) -> void:
     # The light runs along the blade when the last one is coming: that is the one to knock aside.
     if chain == 1 and not heavy and not feints:
         gleams = -.10 if opening else 0.
-    if heavy:
-        _cry("roar", 2, 3.)
-    elif opening or chain == 1:
-        _cry("heave", 3, -3. if chain == 1 else -8.)
-
-func _cry(what: String, many: int, loud := 0.) -> void:
-    throat.stream = load("res://people/sound/%s_%d.wav" % [what, randi() % many])
-    throat.pitch_scale = randf_range(.93, 1.07) * {"bandit_a": .92, "bandit_c": 1.08}.get(kind, 1.)
-    throat.volume_db = loud
-    throat.play()
 
 ## A glint on his sword.
 func _gleam(delta: float) -> void:

@@ -301,7 +301,6 @@ func _loses(much: float, way: Vector3, bleeds: bool) -> void:
         _dies(way)
         return
     worn = clampf(1. - life / style.get("life", 1.), 0., 1.) * .9
-    _cry("hurt", 4)
     if mood == RUN:
         return
     camp.alarm(self)
@@ -320,7 +319,6 @@ func _dies(way: Vector3) -> void:
     in_hand.visible = false
     at_hip.visible = false
     camp.dropped(at, travel + Vector3.UP * .5 if had else Vector3.ZERO)
-    _cry("dies", 3, 2.)
     fell = 0.
     died = camp.day.days
     clips.speed_scale = 1.
