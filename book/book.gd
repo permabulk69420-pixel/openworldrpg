@@ -9,9 +9,9 @@ extends Node3D
 const Leaf := preload("leaf.gd")
 const PAGE := Vector2(.54, .72) # one page. tools/book_model.py has the same numbers
 const TILT := deg_to_rad(5.)
-const RIBBONS := ["Inventory", "Map", "Settings"]
-const TRADE := 3 # these tabs have no ribbon: one gets there by asking
-const CHEST := 4 # or by lifting a lid
+const RIBBONS := ["Inventory", "Map", "Quests", "Settings"]
+const TRADE := 4 # these tabs have no ribbon: one gets there by asking
+const CHEST := 5 # or by lifting a lid
 const FIRST := .235
 const APART := .128
 const LONG := .228
@@ -48,6 +48,7 @@ var dots: Array[MeshInstance3D] = []
 var tabs := []
 var tab := 0
 var chart: RefCounted
+var quests: RefCounted # quests.gd. Whoever has something to be done puts it in there
 var opened := false # or being opened
 var much := 0. # how far it is open
 var home := Transform3D.IDENTITY
@@ -106,9 +107,10 @@ func _ready() -> void:
         whole.add_child(dot)
         dots.append(dot)
     chart = preload("chart.gd").new(self)
+    quests = preload("quests.gd").new(self)
     trade = preload("trade.gd").new(self)
     stow = preload("stow.gd").new(self)
-    tabs = [preload("inventory.gd").new(self), chart, preload("settings.gd").new(self), trade, stow]
+    tabs = [preload("inventory.gd").new(self), chart, quests, preload("settings.gd").new(self), trade, stow]
     if XRServer.find_interface("OpenXR") and XRServer.find_interface("OpenXR").is_initialized():
         for side in 2:
             var layer := OpenXRCompositionLayerQuad.new()
@@ -278,7 +280,7 @@ func _turn_to(n: int) -> void:
     over = [null, null]
     tabs[tab].open(leaves[0], leaves[1])
     for side in 2:
-        var page: String = [["inventory_left", "inventory_right"], ["valley", "town"], ["settings", "settings_right"], ["wares", "yours"], ["chest", "yours"]][tab][side]
+        var page: String = [["inventory_left", "inventory_right"], ["valley", "town"], ["quests", "quests_right"], ["settings", "settings_right"], ["wares", "yours"], ["chest", "yours"]][tab][side]
         (glints[side].material_override as ShaderMaterial).set_shader_parameter("gold", load("res://book/%s_gold.webp" % page))
 
 func redraw() -> void:

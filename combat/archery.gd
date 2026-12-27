@@ -618,7 +618,8 @@ func _fly(a: Arrow, h: float) -> void:
     var where := tip.lerp(to, best)
     var fast := a.speed.length()
     var far := where.distance_to(a.from)
-    get_tree().call_group(&"wild", &"startle", where, 9.)
+    if not limb or beast:
+        get_tree().call_group(&"wild", &"startle", where, 9.)
     if straw:
         _stick(a, where, way, .15, self)
         noise.play("stick", where, clampf(fast / 45., .3, 1.))
@@ -632,6 +633,7 @@ func _fly(a: Arrow, h: float) -> void:
         _stick(a, where, way, minf(limb[3] * 1.5, .24), _on(beast.skeleton, limb[4]))
     elif limb:
         _into_him(a, him, limb, where, way, fast, far)
+        get_tree().call_group(&"wild", &"startle", where, 3.)
     elif found.collider is AnimatableBody3D:
         noise.play("thump", where, .7)
         _bounce(a, where, way, found.normal)

@@ -37,6 +37,7 @@ var died := 0
 var robbed := false
 var speed_now := 0.
 var turned := false # he has had his blow of this turn
+var quietly := false # he fell without a word
 
 func setup(name_: String, world_: Node3D, player_: Node3D) -> void:
     super(name_, world_, player_)
@@ -86,6 +87,13 @@ func fighting() -> bool:
 func armed() -> bool:
     return mood == FIGHT and fighter.influence > .95
 
+func reachable() -> bool:
+    return alive()
+
+## He has not noticed anybody.
+func unaware() -> bool:
+    return mood == CALM or mood == HOME
+
 ## In the middle of an attack, which may be three cuts long.
 func busy_with_it() -> bool:
     return mood == FIGHT and state in [RAISE, STRIKE] or chain > 1
@@ -131,6 +139,9 @@ func feel(what: int) -> void:
 func act(delta: float) -> void:
     since += delta
     mood_for += delta
+    bare = armed()
+    if unaware():
+        look.near = 0. # his head does not turn after somebody he has not noticed
     var light: Vector3 = world.light_at(global_position + Vector3.UP)
     for m in irons:
         m.set_shader_parameter("shade", light if light.y > 0. else Vector3(1., 1., 0.))
@@ -278,6 +289,10 @@ func _move(walk: Vector3, delta: float) -> void:
 func hurt(where: String, way: Vector3, fast: float, edge := 0.) -> void:
     if not alive():
         return
+    if unaware() and edge > .5 and where in ["head", "chest", "shoulder"]:
+        quietly = true
+        _loses(life + 1., way, true)
+        return
     # Thrown open, he has nothing to take the worst of it off.
     var hard := clampf(fast / 9., .35, 1.3) * (1.7 if state == REEL and fighter.active else 1.)
     _loses(lerpf(.10, .29, edge) * hard * {"head": 1.6, "leg": .6, "arm": .6}.get(where, 1.), way, edge > .5)
@@ -289,6 +304,10 @@ func shot(where: String, way: Vector3, fast: float) -> void:
     if not alive():
         return
     var hard := clampf((fast - 8.) / 28., .12, 1.15)
+    if unaware() and hard > .4 and where in ["head", "chest"]:
+        quietly = true
+        _loses(life + 1., way, true)
+        return
     _loses({"head": 1.3, "chest": .92, "shoulder": .45, "leg": .30, "arm": .24}.get(where, .4) * hard, way, true)
     if mood != DEAD and fighter.active:
         super.hurt(where, way, 5. + 4. * hard)
@@ -355,6 +374,7 @@ func _lie(delta: float) -> void:
 func again() -> void:
     life = style.get("life", 1.)
     worn = 0.
+    quietly = false
     remove_meta("stays")
     robbed = false
     visible = true

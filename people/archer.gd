@@ -102,7 +102,6 @@ func _arms() -> void:
     in_hand.visible = not with_bow and (up or mood == RUN)
     at_hip.visible = alive() and not in_hand.visible
     (fighter as Bowman).shooting = with_bow
-    bare = not with_bow
     if not on_bow.visible or mood == CHASE:
         arrow.visible = false
         step = TAKE
@@ -131,6 +130,7 @@ func feel(what: int) -> void:
 
 func act(delta: float) -> void:
     super(delta)
+    bare = not with_bow and armed()
     if not on_bow:
         return
     var light: Vector3 = world.light_at(global_position + Vector3.UP)

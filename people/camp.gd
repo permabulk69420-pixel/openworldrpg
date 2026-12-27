@@ -9,6 +9,9 @@ const Fire := preload("res://world/fire.gd")
 const LEASH := 48. # how far from the fire they go after somebody
 const PURSE := Vector2i(4, 9)
 const DAYS := 3 # until others have taken their place
+const HEARS := Vector2(2.4, 11.) # how far off, somebody who stands still and somebody who runs
+const HEARS_LOW := .35 # of that, if he keeps low
+const CRIES := 5.5 # who falls without a word is still heard falling this near
 # East and south of the fire: who, where, which way he looks, and what he does.
 const MEN := [["bandit_a", Vector2(-.15, 2.28), PI, "sit"], ["bandit_b", Vector2(-2.42, -.62), 1.45, "sit"], ["bandit_c", Vector2(-8.5, 3.5), -1.4, "walk"]]
 const BEAT := [Vector2(-8.5, 3.5), Vector2(-9., -5.), Vector2(-3., -10.5)]
@@ -29,6 +32,7 @@ var turn: Node3D # whose it is to strike
 var turn_for := 0.
 var warned := 0. # seconds since they first said something
 var calm := 0.
+var doubts := {} # how sure each of them is that there is somebody
 var laid := false
 var clock := 0.
 var dark := 0. # 1 at night
@@ -124,16 +128,20 @@ func _process(delta: float) -> void:
             calm = 0.
         return
     for m in up:
-        if m.mood != m.RUN and m.settled and _sees(m):
+        if m.mood != m.RUN and m.settled and _notices(m, delta):
             _warn(up, m)
             return
 
+## He sees what is in front of him, less of it at night, unless it carries a torch, and less if it keeps low. Behind his back
+## he only has his ears: somebody who runs is heard from far, and somebody who creeps from hardly any distance at all.
 func _sees(m: Node3D) -> bool:
     if m.away > 30. or life.down:
         return false
+    var low: bool = life.player.is_low()
+    if m.away < lerpf(HEARS.x, HEARS.y, wild.rush) * (HEARS_LOW if low else 1.):
+        return true
     var to: Vector3 = head.global_position - (m.global_position + Vector3.UP * 1.5)
-    var ahead := to.normalized().dot(m.global_basis.z)
-    var far := lerpf(5.5, 18., smoothstep(-.2, .6, ahead)) * lerpf(.78, 1.2, wild.rush)
+    var far := 18. * smoothstep(.05, .6, to.normalized().dot(m.global_basis.z)) * lerpf(.78, 1.2, wild.rush) * (.6 if low else 1.)
     if world.hour < 5.5 or world.hour > 20.5:
         far *= 1.5 if things.held(0, &"torch") or things.held(1, &"torch") else .55
     if m.away > far:
@@ -142,6 +150,13 @@ func _sees(m: Node3D) -> bool:
     ray.exclude = combat.bodies()
     var hit := get_world_3d().direct_space_state.intersect_ray(ray)
     return hit.is_empty() or hit.collider is CharacterBody3D
+
+## It takes him a moment to be sure, and less the nearer it is.
+func _notices(m: Node3D, delta: float) -> bool:
+    var sure: float = doubts.get(m, 0.)
+    sure = sure + delta * lerpf(5., 1.1, clampf(m.away / 16., 0., 1.)) if _sees(m) else maxf(0., sure - delta * .5)
+    doubts[m] = 0. if sure >= 1. else sure
+    return sure >= 1.
 
 func _warn(up: Array, who: Node3D) -> void:
     warned = 0.
@@ -178,7 +193,7 @@ func alarm(_who: Node3D) -> void:
 
 ## Something came down here with a noise.
 func startle(where: Vector3, reach: float) -> void:
-    if men and where.distance_to(global_position) < reach + 9. and living().all(func(m: Node3D) -> bool: return m.mood in [m.CALM, m.HOME]):
+    if living().any(func(m: Node3D) -> bool: return m.global_position.distance_to(where) < reach) and living().all(func(m: Node3D) -> bool: return m.mood in [m.CALM, m.HOME]):
         _warn(living(), living().pick_random())
 
 ## The player is down, and they go back to their fire.
@@ -195,7 +210,14 @@ func forget() -> void:
 func gone(who: Node3D) -> void:
     if turn == who:
         turn = null
+    if who.quietly and not living().any(func(m: Node3D) -> bool: return m.global_position.distance_to(who.global_position) < CRIES or _looks_at(m, who)):
+        return
     alarm(who)
+
+## Does he have somebody else in front of his eyes?
+func _looks_at(m: Node3D, who: Node3D) -> bool:
+    var to: Vector3 = who.global_position - m.global_position
+    return to.length() < (16. if world.hour > 5.5 and world.hour < 20.5 else 9.) and to.normalized().dot(m.global_basis.z) > .35
 
 # ------------------------------------------------------------------ in turn
 

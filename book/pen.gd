@@ -30,17 +30,19 @@ static func write(c: CanvasItem, at: Vector2, words: String, kind: String, size:
         c.draw_string_outline(face(kind), at, words, HORIZONTAL_ALIGNMENT_LEFT, -1, size, halo / 2, Color(SKIN, .55))
     c.draw_string(face(kind), at, words, HORIZONTAL_ALIGNMENT_LEFT, -1, size, colour)
 
-## Broken into lines no longer than `most`, each under the one before, all about the same middle.
-static func tell(c: CanvasItem, at: Vector2, words: String, kind: String, size: int, most: float, apart: float) -> void:
+## Broken into lines no longer than `most`, each under the one before, all about the same middle, or from the left with a `run`
+## of 0. Says where the next line would stand.
+static func tell(c: CanvasItem, at: Vector2, words: String, kind: String, size: int, most: float, apart: float, colour := INK, run := .5) -> float:
     var line := ""
     for word in words.split(" "):
         if line and wide(line + " " + word, kind, size) > most:
-            write(c, at, line, kind, size, INK, .5)
+            write(c, at, line, kind, size, colour, run)
             at.y += apart
             line = word
         else:
             line = word if line.is_empty() else line + " " + word
-    write(c, at, line, kind, size, INK, .5)
+    write(c, at, line, kind, size, colour, run)
+    return at.y + apart
 
 static func drawing(c: CanvasItem, what: String, at: Vector2, size: float) -> void:
     c.draw_texture_rect(keep("res://book/drawn/%s.webp" % what), Rect2(at - Vector2.ONE * size / 2., Vector2.ONE * size), false)

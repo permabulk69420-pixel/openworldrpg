@@ -148,12 +148,12 @@ func _process(delta: float) -> void:
     if flash.visible:
         (flash.material_override as ShaderMaterial).set_shader_parameter("much", hurt)
 
-## Those with a sword in their hands who are near enough to matter, the nearest first.
+## Those who can be fought and are near enough to matter, the nearest first.
 func in_arms() -> Array[Person]:
     var out: Array[Person] = []
     var here := head.global_position
     for who: Person in get_tree().get_nodes_in_group(&"fighters"):
-        if who.armed() and who.global_position.distance_squared_to(here) < 64.:
+        if who.reachable() and who.global_position.distance_squared_to(here) < 64.:
             out.append(who)
     out.sort_custom(func(a: Person, b: Person) -> bool: return a.global_position.distance_squared_to(here) < b.global_position.distance_squared_to(here))
     return out.slice(0, MANY)

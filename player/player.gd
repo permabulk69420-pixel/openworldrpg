@@ -18,6 +18,7 @@ const LEGS := .45 # and until the legs are ready for another
 # A click of the right stick crouches, and another stands up again, as running and jumping do.
 const CROUCHED := 1.02 # metres from the ground to the eyes
 const CREEP := .5 # of the usual pace
+const LOW := 1.25 # with the eyes under this one is harder to see and to hear
 # Played from a chair, the eyes are lifted to where they would be standing.
 const STANDING := 1.64
 const SITTING := 1.2 # when it is not known: seated play was turned on by somebody standing
@@ -128,6 +129,10 @@ func crouch() -> void:
     sprinting = false
     if crouched:
         low = clampf(head.position.y + lift - CROUCHED, .25, .8)
+
+## Down low, whether by the stick or on his own knees.
+func is_low() -> bool:
+    return head.global_position.y - global_position.y < LOW
 
 ## At once, while nobody is looking.
 func stand_up() -> void:

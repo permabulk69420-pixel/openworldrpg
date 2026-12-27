@@ -119,6 +119,10 @@ func fighting() -> bool:
 func busy() -> bool:
     return fighting()
 
+## Can a blade do anything to him now? He does not cut or get cut while he drills.
+func reachable() -> bool:
+    return armed()
+
 ## The sword is in his hands and can hit and be hit.
 func armed() -> bool:
     return state != DRILL and fighter.influence > .95

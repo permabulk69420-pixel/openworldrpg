@@ -58,6 +58,9 @@ func _ready() -> void:
     mouth.max_distance = 30.
     add_child(mouth)
     brew.filled.connect(_brewed)
+    if not book.is_node_ready():
+        await book.ready
+    book.quests.add(_errand)
     page.size = DOTS
     page.disable_3d = true
     page.transparent_bg = true
@@ -216,6 +219,23 @@ func _has_all() -> bool:
         if book.things.bag.get(kind, 0) + held.size() < folk.needs[kind]:
             return false
     return true
+
+## For the book: what Marta asked for, and how far it is.
+func _errand() -> Dictionary:
+    if herbs == OPEN:
+        return {}
+    var needs: Dictionary = Folk.FOLK.herbalist.needs
+    var steps := []
+    for kind: StringName in needs:
+        var held: Array = book.things.out.filter(func(t: Object) -> bool: return t.kind == kind and t.hand >= 0)
+        var has: int = needs[kind] if herbs > ASKED else mini(needs[kind], book.things.bag.get(kind, 0) + held.size())
+        steps.append(["Pick %s (%d of %d)" % [kind, has, needs[kind]], has >= needs[kind]])
+    if herbs > ASKED or steps.all(func(s: Array) -> bool: return s[1]):
+        steps.append(["Bring them to Marta", herbs > ASKED])
+    if herbs > ASKED:
+        steps.append(["Brew the draught at her bench", herbs > BROUGHT])
+    return {"name": "Something for the pain", "who": "Marta, at the potion shop", "done": herbs >= MADE, "steps": steps,
+        "about": "Marta can help with your head, but she is out of herbs. Poppies grow down the south road, by the lake. Chamomile grows all over town."}
 
 func _brewed() -> void:
     if herbs != ASKED and herbs != BROUGHT:

@@ -316,8 +316,9 @@ func _mind(delta: float) -> void:
             return
     # How far off he puts up with somebody goes by how fast they move.
     var rush: float = herd.rush
-    var wary := lerpf(13., 30., rush)
-    var bolt := lerpf(5., 15., rush)
+    var low := .72 if herd.life.player.is_low() else 1.
+    var wary := lerpf(13., 30., rush) * low
+    var bolt := lerpf(5., 15., rush) * low
     if state == RUN:
         if left < 0. and away > 26. or left < -8.:
             home = home.lerp(_at(), .6) if herd.open_at(_at()) else home
