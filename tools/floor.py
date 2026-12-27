@@ -1226,8 +1226,8 @@ def build_plants():
     reset()
     build_plant_atlas()
     kits = {"fern_a": lambda level: fern(0.74, level, 1), "fern_b": lambda level: fern(0.49, level, 2),
-            "bush_a": lambda level: bush(level, 3), "grass_a": lambda level: grass(True, level, 4),
-            "grass_b": lambda level: grass(False, level, 5), "clover": lambda level: clover(level, 6)}
+            "bush_a": lambda level: bush(level, 3),  # and tools/grass.py makes the grass
+            "clover": lambda level: clover(level, 6)}
     for kit, make in kits.items():
         lods = [make(level).build(f"{kit}_LOD{level}") for level in range(3)]
         export(kit, lods)

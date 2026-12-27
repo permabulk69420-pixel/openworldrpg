@@ -9,6 +9,9 @@ uniform sampler2D albedo : source_color, filter_linear_mipmap, repeat_disable;
 uniform float rows = 4.;
 uniform vec2 outline[20]; // five heights for each kind, and how far it reaches there to either side
 uniform vec3 mean = vec3(.05, .07, .03); // what colour the picture is on the whole
+uniform vec2 comes = vec2(0.); // from where to where the picture takes the place of the model (world/growth.gd)
+uniform float bright = 1.;
+varying float cut;
 varying vec3 much;
 varying vec3 more;
 
@@ -17,6 +20,11 @@ void vertex() {
     float tall = COLOR.g * 32.;
     vec3 at = MODEL_MATRIX[3].xyz;
     vec3 eye = MAIN_CAM_INV_VIEW_MATRIX[3].xyz;
+    cut = .32;
+    if (comes.y > 0.) {
+        float luck = 1. + .24 * (.5 - fract(at.x * .37 + at.z * .73));
+        cut = mix(1.01, .32, smoothstep(comes.x * luck, mix(comes.x, comes.y, .6) * luck, distance(at.xz, eye.xz)));
+    }
     // Deep in the wood, and far off, most of them are hidden by the rest. Fewer do.
     float deep = valley.z > 0. ? 1. : smoothstep(.62, .40, COLOR.a);
     float keep = 1. - .72 * deep * smoothstep(240., 620., distance(at, eye));
@@ -38,7 +46,7 @@ void vertex() {
     float h = clamp(card.x, .06, .92);
     float s = h < .34 ? mix(sun.x, sun.y, (h - .06) / .28) : (h < .62 ? mix(sun.y, sun.z, (h - .34) / .28) : mix(sun.z, sun.w, (h - .62) / .30));
     s *= .78; // its own branches shade each other
-    vec3 c = mean * lit(n, s, mix(COLOR.a, 1., h), .4) * (.82 + .36 * fract(COLOR.b * 7.31));
+    vec3 c = mean * bright * lit(n, s, mix(COLOR.a, 1., h), .4) * (.82 + .36 * fract(COLOR.b * 7.31));
     vec4 mist = air(p, eye);
     more = seen(mist.rgb * mist.a);
     much = (seen(mix(c, mist.rgb, mist.a)) - more) / mean;
@@ -48,6 +56,6 @@ void vertex() {
 void fragment() {
     vec4 t = texture(albedo, UV);
     ALPHA = t.a;
-    ALPHA_SCISSOR_THRESHOLD = .32;
+    ALPHA_SCISSOR_THRESHOLD = cut;
     ALBEDO = t.rgb * much + more;
 }

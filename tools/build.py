@@ -77,27 +77,6 @@ say = lambda *a: print("%5.0f s" % (time.time() - t0), *a, flush=True)
 kits = K.everything()
 
 
-def turf():
-    """A piece of short grass more than a metre wide, made of the small tufts."""
-    rng = np.random.default_rng(8)
-    spots = [(0.0, 0.0)] + [(r * np.cos(a), r * np.sin(a)) for r, a in ((0.24 + 0.46 * ((i * 0.618) % 1), i * 2.39996) for i in range(9))]
-    turns = [(rng.uniform(0, 6.28), rng.uniform(0.75, 1.15), rng.random()) for _ in spots]
-    out = {}
-    for level, of in (("LOD0", "LOD1"), ("LOD1", "LOD2")):
-        p = kits["grass_b"][of][0]
-        got = []
-        for (x, z), (a, s, phase) in zip(spots, turns):
-            c, d = np.cos(a), np.sin(a)
-            m = np.float32([[c, 0, d], [0, 1, 0], [-d, 0, c]])
-            colour = p["color"].copy()
-            colour[:, 2] = (colour[:, 2] + phase) % 1
-            got.append((p["pos"] @ m.T * np.float32((s * 1.5, s * 0.9, s * 1.5)) + np.float32((x, 0, z)), p["normal"] @ m.T, p["uv"], colour, p["index"]))
-        n = len(p["pos"])
-        out[level] = [dict(material="plants", pos=np.concatenate([g[0] for g in got]), normal=np.concatenate([g[1] for g in got]), uv=np.concatenate([g[2] for g in got]), color=np.concatenate([g[3] for g in got]), index=np.concatenate([g[4] + i * n for i, g in enumerate(got)]))]
-    return out
-
-
-kits["turf"] = turf()
 everything = place.remembered()
 where = {k: v for k, v in everything.items() if k in kits}
 JOINED = tuple(k for k in where if k not in FENCES and all(p["material"] in M.LAYERS for p in kits[k]["LOD0"]))
@@ -352,10 +331,6 @@ for name, r in where.items():
         r = r[todo[((r[:, 2] - L.Z0) // C).astype(int), ((r[:, 0] - L.X0) // C).astype(int)]]
     if len(r):
         buffers[name] = instances(name, r)
-for k, wide in (("grass_a", 1.45), ("grass_b", 1.5)):
-    # Tufts spread, so that fewer cover the ground.
-    if k in buffers:
-        buffers[k][:, [0, 2, 4, 6, 8, 10]] *= wide
 say("light on the instances")
 
 # --- writing -------------------------------------------------------------------------------
@@ -650,11 +625,6 @@ for name in FENCES:
             for key, arr in (("pos", pos), ("normal", normal), ("uv", uv), ("color", color), ("tangent", M.tangents(pos, normal, uv, index))):
                 f.add(f"{name}|{level}|{key}", arr.astype(np.float32))
             f.add(f"{name}|{level}|index", index[:, ::-1].astype(np.int32).ravel())
-for level in ("LOD0", "LOD1"):
-    p = kits["turf"][level][0]
-    for key in ("pos", "normal", "uv", "color"):
-        f.add(f"turf|{level}|{key}", p[key].astype(np.float32))
-    f.add(f"turf|{level}|index", p["index"][:, ::-1].astype(np.int32).ravel())
 # The mill's wheel turns, so it is lit by what reaches it on the whole.
 for level in ("LOD0", "LOD1"):
     pos, normal, uv, color, index = M.whole(kits["wheel"][level])

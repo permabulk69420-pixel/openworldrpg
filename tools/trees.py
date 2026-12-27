@@ -12,8 +12,7 @@ from cards import ART, ROOT, SRC, pad, raster
 
 CARDS = json.load(open(f'{SRC}/trees_cards.json'))
 UP = np.array([0.0, 1.0, 0.0])
-HIGH = 10.0  # nobody ever comes nearer than this to what grows above it, so it has less detail
-LIMITS = {'thicket': (3000, 900, 260), 'fir': (7000, 1500, 350), 'pine': (6500, 1500, 350), 'sapling': (1400, 420, 120), 'snag': (2500, 700, 200)}
+HIGH = 11.0  # what grows above that nobody sees from near by
 
 
 def unit(v):
@@ -28,17 +27,15 @@ class Mesh:
     def __init__(self):
         self.parts = {}
 
-    def add(self, mat, pos, nrm, uv, colour, tris):
-        p = self.parts.setdefault(mat, {'pos': [], 'nrm': [], 'uv': [], 'col': [], 'tri': [], 'n': 0})
-        p['pos'].append(pos)
-        p['nrm'].append(nrm)
-        p['uv'].append(uv)
-        p['col'].append(colour)
-        p['tri'].append(tris + p['n'])
+    def add(self, mat, pos, nrm, uv, colour, tris, way=None):
+        """way: how far each corner has gone when the next level takes over."""
+        p = self.parts.setdefault(mat, {'pos': [], 'nrm': [], 'uv': [], 'col': [], 'tri': [], 'way': [], 'n': 0})
+        for k, v in (('pos', pos), ('nrm', nrm), ('uv', uv), ('col', colour), ('tri', tris + p['n']), ('way', np.zeros_like(pos) if way is None else way)):
+            p[k].append(v)
         p['n'] += len(pos)
 
     def arrays(self):
-        return {m: {k: np.concatenate(p[k]) for k in ('pos', 'nrm', 'uv', 'col', 'tri')} for m, p in self.parts.items()}
+        return {m: {k: np.concatenate(p[k]) for k in ('pos', 'nrm', 'uv', 'col', 'tri', 'way')} for m, p in self.parts.items()}
 
     def triangles(self):
         return sum(len(t) for p in self.parts.values() for t in p['tri'])
@@ -51,46 +48,214 @@ def grid_tris(rows, cols):
     return np.concatenate([np.stack([a, c, b], -1).reshape(-1, 3), np.stack([b, c, d], -1).reshape(-1, 3)])
 
 
-def spine(base, az, elev, length, droop, lift, n):
-    """Points and directions along a branch that droops and then lifts at the tip."""
+def between(grid, rows, cols, r, c):
+    """The points at rows r and columns c of a surface that is flat between its own rows and columns."""
+    i = np.clip(np.searchsorted(rows, r, 'right') - 1, 0, len(rows) - 2)
+    j = np.clip(np.searchsorted(cols, c, 'right') - 1, 0, len(cols) - 2)
+    u = ((r - rows[i]) / (rows[i + 1] - rows[i]))[:, None, None]
+    v = ((c - cols[j]) / (cols[j + 1] - cols[j]))[None, :, None]
+    at = lambda a, b: grid[np.ix_(a, b)]
+    return (at(i, j) * (1 - v) + at(i, j + 1) * v) * (1 - u) + (at(i + 1, j) * (1 - v) + at(i + 1, j + 1) * v) * u
+
+
+def spine(base, az, elev, length, droop, lift, t):
+    """Points and directions along a branch that droops and then lifts at the tip, at fractions t of it."""
+    n = 24
     fwd = heading(az)
-    bend = lambda t: elev - droop * min(t * 1.6, 1) + lift * t * t
-    pts, dirs = [np.asarray(base, float)], []
-    for i in range(n + 1):
-        e = bend(i / n)
-        dirs.append(fwd * np.cos(e) + UP * np.sin(e))
-        e = bend((i + 0.5) / n)
-        pts.append(pts[-1] + (fwd * np.cos(e) + UP * np.sin(e)) * length / n)
-    return np.array(pts[:n + 1]), np.array(dirs)
+    k = (np.arange(n) + 0.5) / n
+    e = elev - droop * np.minimum(k * 1.6, 1) + lift * k * k
+    steps = (fwd[None] * np.cos(e)[:, None] + UP[None] * np.sin(e)[:, None]) * length / n
+    pts = np.concatenate([[np.zeros(3)], np.cumsum(steps, 0)]) + base
+    t = np.asarray(t, float)
+    at = np.stack([np.interp(t, np.linspace(0, 1, n + 1), pts[:, i]) for i in range(3)], -1)
+    e = elev - droop * np.minimum(t * 1.6, 1) + lift * t * t
+    return at, fwd[None] * np.cos(e)[:, None] + UP[None] * np.sin(e)[:, None]
+
+
+class Leaf:
+    """A picture of a branch on a surface that bends with it. `last` is the coarsest level that still has it."""
+
+    def __init__(self, tree, name, base, az, el, L, droop=0.0, lift=0.0, roll=0.0, width=1.0, fold=0.2, last=0, res=((2, 3), (2, 1), (2, 1)), turn=(0, 0, 0), hangs=0.0, phase=None, inner=False):
+        self.inner = inner
+        self.tree, self.name, self.base, self.az, self.el, self.L = tree, name, np.asarray(base, float), az, el, L
+        self.droop, self.lift, self.roll, self.width, self.fold = droop, lift, roll, width, fold
+        self.last, self.res, self.turn, self.hangs = last, res, turn, hangs
+        self.phase = tree.rng.random() if phase is None else phase
+
+    def grid(self, level):
+        across, along = self.res[level]
+        return np.linspace(0, 1, along + 1), np.linspace(0, 1, across + 1)
+
+    def surface(self, level, grow, r, c, whole=False):
+        """Its points at r along and c across. With `whole` also what else a corner needs."""
+        t = self.tree
+        u0, v0, u1, v1 = CARDS[self.name]['uv']
+        sw, sl = CARDS[self.name]['size']
+        if self.hangs:  # under the branch, its picture lies along it
+            pts, dirs = spine(self.base, self.az, self.el, self.L, self.droop, self.lift, 0.12 + 0.86 * r)
+            side = np.cross(heading(self.az), UP)
+            down = unit(-UP * 1.0 + side * self.roll)
+            pos = pts[:, None] + down * (c * self.hangs * grow)[None, :, None] - UP * 0.02
+            face = np.broadcast_to(np.cross(heading(self.az), down), (len(r), 3))
+        else:
+            L = self.L * grow ** 0.25  # mostly widen: the outline of the crown must not move
+            W = self.L * sw / sl * self.width * grow
+            fwd = heading(self.az)
+            pts, dirs = spine(self.base, self.az, self.el, L, self.droop, self.lift, r)
+            side = np.cross(fwd, UP)
+            face = unit(np.cross(side, dirs))
+            roll = self.roll + self.turn[level]
+            s = unit(side * np.cos(roll) + face * np.sin(roll))
+            face = unit(np.cross(s, dirs))
+            x = c * 2 - 1
+            pos = pts[:, None] + s[:, None] * (x * W / 2)[None, :, None] - face[:, None] * (np.abs(x) * self.fold * W / 2)[None, :, None]
+        pos[..., 1] = np.maximum(pos[..., 1], t.floor)
+        if not whole:
+            return pos
+        ax = t.axis(pos[..., 1])
+        rel = pos - ax
+        rel[..., 1] = 0
+        dist = np.linalg.norm(rel, axis=-1)
+        out = unit(unit(rel) * np.clip(dist, 0.05, 1)[..., None] + UP * 0.55)
+        fn = np.broadcast_to(face[:, None], pos.shape)
+        fn = fn * np.where((fn * out).sum(-1).mean() < 0, -1.0, 1.0)
+        nrm = unit(out * 0.75 + fn * 0.35)
+        if self.hangs:
+            uv = np.stack(np.broadcast_arrays((u0 + (u1 - u0) * r)[:, None], (v0 + (v1 - v0) * c)[None, :]), -1)
+        else:
+            uv = np.stack(np.broadcast_arrays((u0 + (u1 - u0) * c)[None, :], (v1 + (v0 - v1) * r)[:, None]), -1)
+        rc = np.array([t.crown(y) for y in pos[..., 1].ravel()]).reshape(dist.shape)
+        ao = 0.34 + 0.66 * np.clip(dist / np.maximum(rc, 0.3), 0, 1) ** 1.4 * (0.75 + 0.25 * (self.phase * 7 % 1))
+        if self.hangs:
+            ao = ao * (0.72 + 0.2 * c[None, :])
+        if self.inner:
+            ao = ao * 0 + 0.36
+        w0 = t.sway(self.base[1])
+        colour = np.ones((len(r), len(c), 4))
+        colour[..., 0] = ao
+        colour[..., 1] = np.clip(w0 + (1 - w0) * (r[:, None] ** 1.4) * 0.9, 0, 1)
+        colour[..., 2] = self.phase
+        return pos, nrm, uv, colour
+
+    def stem(self, r):
+        return spine(self.base, self.az, self.el, self.L, self.droop, self.lift, r)[0]
+
+    def put(self, mesh, level, grow):
+        r, c = self.grid(level)
+        pos, nrm, uv, colour = self.surface(level, grow[level], r, c, True)
+        way = None
+        if level < 2:
+            if self.last > level:
+                r2, c2 = self.grid(level + 1)
+                to = between(self.surface(level + 1, grow[level + 1], r2, c2), r2, c2, r, c)
+            else:  # it folds up on to its own stem
+                to = np.broadcast_to(self.stem(0.12 + 0.86 * r if self.hangs else r)[:, None], pos.shape)
+            way = to - pos
+        tris = grid_tris(len(r) - 1, len(c) - 1)
+        # wind the triangles so that the front is the side the normals lean to
+        a, b, d = (pos.reshape(-1, 3)[tris[:, k]] for k in range(3))
+        flip = (np.cross(b - a, d - a) * nrm.reshape(-1, 3)[tris].sum(1)).sum(1) < 0
+        tris[flip] = tris[flip][:, ::-1]
+        mesh.add('needles', pos.reshape(-1, 3), nrm.reshape(-1, 3), uv.reshape(-1, 2), colour.reshape(-1, 4), tris, None if way is None else way.reshape(-1, 3))
+
+
+class Wood:
+    """A trunk or a limb: rings round a path. sides and every: how many corners and which rings each level has."""
+
+    def __init__(self, tree, path, radii, sides=(5, 3, 3), every=(1, 2, 99), last=0, wind=(0, 0), ao=(1, 1), trunk=False, jag=0.0):
+        self.tree, self.path, self.r = tree, np.asarray(path, float), np.asarray(radii, float)
+        self.sides, self.every, self.last, self.wind, self.ao, self.trunk, self.jag = sides, every, last, wind, ao, trunk, jag
+        self.phase = 0.0 if trunk else tree.rng.random()
+        n = len(self.path)
+        length = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(self.path, axis=0), axis=1))])
+        self.long = length[-1]
+        self.at = length / length[-1]
+        self.splinters = tree.rng.uniform(-0.2, 1.0, 24) * jag
+
+    def rings(self, level):
+        n = len(self.path)
+        keep = np.arange(0, n, self.every[level])
+        if self.trunk and level:
+            keep = np.union1d(keep, [1])  # the foot
+        return np.union1d(keep, [n - 1])
+
+    def surface(self, level):
+        k = self.rings(level)
+        path, r, m = self.path[k], self.r[k], self.sides[level]
+        d = unit(np.gradient(path, axis=0))
+        ref = np.array([1.0, 0, 0]) if abs(d[:, 1]).mean() > 0.7 else UP
+        s = unit(np.cross(d, ref))
+        q = np.cross(s, d)
+        a = np.linspace(0, 2 * np.pi, m + 1)
+        ring = s[:, None] * np.cos(a)[None, :, None] + q[:, None] * np.sin(a)[None, :, None]
+        rad = np.repeat(r[:, None], m + 1, 1) / (np.cos(np.pi / m) * 0.5 + 0.5)  # a ring with few corners is as thick on the whole
+        if self.trunk:  # root lobes at the foot
+            lobes = 1 + 0.2 * np.sin(a * 5 + 1.3) * np.sin(a * 2 + 0.4) + 0.14 * np.sin(a * 3)
+            lobes[-1] = lobes[0]
+            f = np.exp(-np.maximum(path[:, 1], 0) / 0.45)[:, None]
+            rad = rad * (1 - f + f * lobes[None, :])
+        pos = path[:, None] + ring * rad[..., None]
+        if self.jag:
+            pos[-1, :, 1] += np.append(self.splinters[:m], self.splinters[0])
+        return pos, ring, self.at[k], a / (2 * np.pi)
+
+    def put(self, mesh, level):
+        pos, ring, r, c = self.surface(level)
+        t = self.tree
+        way = np.zeros_like(pos)
+        if level < 2:
+            if self.last > level:
+                to, _, r2, c2 = self.surface(level + 1)
+                way = between(to, r2, c2, r, c) - pos
+            else:
+                way = self.path[self.rings(level)][:, None] - pos
+        path = self.path[self.rings(level)]
+        n, m = pos.shape[:2]
+        around = max(1, round(2 * np.pi * float(np.median(self.r)) / 1.1))
+        uv = np.stack([np.broadcast_to(c * around, (n, m)), np.broadcast_to(-r[:, None] * self.long / (1.4 if self.trunk else 0.8), (n, m))], -1)
+        y = path[:, 1][:, None]
+        if self.trunk:
+            ao = np.interp(y[:, 0], [-0.3, 0.0, 0.6, t.first, t.first + 3, t.H], [0.45, 0.6, 1, 1, 0.55, 0.7])[:, None]
+            wind = t.sway(y)
+        else:
+            ao = self.ao[0] + (self.ao[1] - self.ao[0]) * r[:, None]
+            wind = self.wind[0] + (self.wind[1] - self.wind[0]) * r[:, None]
+        colour = np.ones((n, m, 4))
+        colour[..., 0], colour[..., 1], colour[..., 2] = np.maximum(ao, 0.35), wind, self.phase
+        kind = t.bark
+        if level == 2 and t.leaves:  # so far off the bark is a patch in the picture of the needles, and the tree is drawn in one go
+            kind = 'needles'
+            u0, v0, u1, v1 = CARDS[t.bark + '_patch']['uv']
+            uv = np.stack([np.broadcast_to(u0 + (u1 - u0) * c, (n, m)), np.broadcast_to(v0 + (v1 - v0) * r[:, None], (n, m))], -1)
+        mesh.add(kind, pos.reshape(-1, 3), ring.reshape(-1, 3), uv.reshape(-1, 2), colour.reshape(-1, 4), grid_tris(n - 1, m - 1), way.reshape(-1, 3))
+        if self.jag:  # close the broken top with a jagged cone
+            k = m - 1
+            centre = path[-1] + UP * self.jag * 0.25
+            p = np.concatenate([pos[-1], centre[None]])
+            tri = np.array([[i, m, i + 1] for i in range(k)])
+            mesh.add(t.bark, p, unit(p - (centre - UP * 0.5)), p[:, [0, 2]] / 0.8, np.tile([0.6, t.sway(centre[1]), 0, 1], (len(p), 1)), tri)
 
 
 class Tree:
-    """Description of one tree: tubes (wood) and cards (foliage), meshed per level of detail."""
+    """One tree: what of wood there is and which branches, each with the last level of detail that has it."""
 
     def __init__(self, seed, height, bark):
         self.rng = np.random.default_rng(seed)
         self.H, self.bark = height, bark
-        self.floor = -1.0  # no foliage card reaches below this height
-        self.lod1_res = (2, 2)  # card segments across and along at LOD1
-        self.max_grow = 5.0  # how far cards may be widened to make up for fewer of them
-        self.keep_limbs = False  # one more order of branches at LOD1 and 2
-        self.tubes, self.cards = [], []
+        self.floor = -1.0  # no branch reaches below this height
+        self.wood, self.leaves = [], []
         self.bend = np.zeros(3)
-        self.crown = lambda y: 1.0  # crown radius at height y, for occlusion
+        self.crown = lambda y: 1.0  # its radius at height y
 
     def axis(self, y):
         t = np.clip(np.asarray(y, float) / self.H, 0, 1)
-        return np.stack([self.bend[0] * t * t + self.bend[2] * np.sin(t * 6.0) * 0.25,
-                         np.asarray(y, float), self.bend[1] * t * t], -1)
+        return np.stack([self.bend[0] * t * t + self.bend[2] * np.sin(t * 6.0) * 0.25, np.asarray(y, float), self.bend[1] * t * t], -1)
 
     def sway(self, y):
         return 0.3 * np.clip(y / self.H, 0, 1) ** 2
 
-    # ---- wood ----
-    def tube(self, path, radii, sides, rank, wind=(0, 0), ao=(1, 1), phase=None, jag=0.0):
-        """rank: 0 trunk, 1 thick limb, 2 limb, 3 stick - decides which LODs keep it."""
-        self.tubes.append(dict(path=np.asarray(path), r=np.asarray(radii), sides=sides, rank=rank,
-                               wind=wind, ao=ao, phase=self.rng.random() if phase is None else phase, jag=jag))
+    def leaf(self, *a, **k):
+        self.leaves.append(Leaf(self, *a, **k))
 
     def roots(self, r0, n):
         a0 = self.rng.random() * 6
@@ -98,9 +263,8 @@ class Tree:
             a = a0 + i * 2 * np.pi / n + self.rng.normal(0, 0.25)
             f = heading(a)
             L = r0 * self.rng.uniform(1.4, 2.4)
-            path = [f * r0 * 0.5 + UP * r0 * 0.75, f * (r0 * 0.75 + L * 0.3) + UP * r0 * 0.12,
-                    f * (r0 * 0.8 + L * 0.65) - UP * 0.05, f * (r0 * 0.8 + L) - UP * 0.2]
-            self.tube(path, r0 * np.array([0.44, 0.34, 0.2, 0.06]), 6, 2, ao=(0.85, 0.55), phase=0.0)
+            path = [f * r0 * 0.5 + UP * r0 * 0.75, f * (r0 * 0.75 + L * 0.3) + UP * r0 * 0.12, f * (r0 * 0.8 + L * 0.65) - UP * 0.05, f * (r0 * 0.8 + L) - UP * 0.2]
+            self.wood.append(Wood(self, path, r0 * np.array([0.44, 0.34, 0.2, 0.06]), sides=(6, 3, 3), ao=(0.85, 0.55)))
 
     def trunk(self, r0, r1, top=None, flare=0.7, power=0.85, jag=0.0):
         top = top or self.H * 0.985
@@ -110,239 +274,93 @@ class Tree:
         r = r1 + (r0 - r1) * np.clip(1 - ys / self.H, 0, 1) ** power
         r *= 1 + flare * np.exp(-np.maximum(ys, 0) / 0.4)
         self.r_trunk = lambda y: float(r1 + (r0 - r1) * max(1 - y / self.H, 0) ** power)
-        self.tube(self.axis(ys), r, 12 if r0 > 0.25 else 6, 0, phase=0.0, jag=jag)
+        big = r0 > 0.25
+        self.wood.append(Wood(self, self.axis(ys), r, sides=(12, 8, 5) if big else (6, 4, 3), every=(1, 2, 4) if big else (1, 2, 3), last=2, trunk=True, jag=jag))
 
-    def limb(self, base, direction, length, r, rank, droop=0.0, lift=0.0, sides=4, segs=4, ao=(0.5, 0.9)):
+    def limb(self, base, direction, length, r, droop=0.0, lift=0.0, segs=4, ao=(0.5, 0.9), last=0, sides=(4, 3, 3), wander=0.07):
         pts = [np.asarray(base, float)]
         d = unit(np.asarray(direction, float))
         for i in range(segs):
             t = (i + 0.5) / segs
-            step = unit(d + UP * (lift * t * t - droop * t) + self.rng.normal(0, 0.07, 3))
+            step = unit(d + UP * (lift * t * t - droop * t) + self.rng.normal(0, wander, 3))
             pts.append(pts[-1] + step * length / segs)
         w0 = self.sway(base[1])
-        self.tube(pts, np.linspace(r, max(r * 0.18, 0.006), segs + 1), sides, rank, (w0, w0 + (1 - w0) * 0.35), ao)
+        self.wood.append(Wood(self, pts, np.linspace(r, max(r * 0.18, 0.006), segs + 1), sides=sides, wind=(w0, w0 + (1 - w0) * 0.35), ao=ao, last=last))
         return np.array(pts)
 
-    def patch_uv(self, around, up):
-        """UVs inside this tree's opaque bark patch; around runs 0..1 and is mirrored, so no seam."""
-        u0, v0, u1, v1 = CARDS[f'{self.bark}_patch']['uv']
-        return np.stack([u0 + (u1 - u0) * np.abs(1 - 2 * around), v1 + (v0 - v1) * np.clip(up, 0, 1)], -1)
-
-    def mesh_wood(self, mesh, lod):
-        mat = 'needles' if lod else self.bark  # pack.gd puts the bark patch in with the solid heart of the crown
-        for t in self.tubes:
-            rank, path, r = t['rank'], t['path'], t['r']
-            if lod and rank > (2 - lod + 1 if self.keep_limbs else 2 - lod):
-                continue
-            sides = t['sides']
-            if lod:
-                sides = max(3, [8, 5][lod - 1] if rank == 0 else 3)
-                keep = np.arange(0, len(path), [2, 4][lod - 1] if len(path) > 5 else len(path) - 1)
-                if rank == 0 and lod == 1:
-                    keep = np.union1d(keep, [1])
-                keep = np.union1d(keep, [len(path) - 1])
-                path, r = path[keep], r[keep]
-            n = len(path)
-            d = unit(np.gradient(path, axis=0))
-            ref = np.array([1.0, 0, 0]) if abs(d[:, 1]).mean() > 0.7 else UP
-            s = unit(np.cross(d, ref))
-            q = np.cross(s, d)
-            a = np.linspace(0, 2 * np.pi, sides + 1)
-            ring = s[:, None] * np.cos(a)[None, :, None] + q[:, None] * np.sin(a)[None, :, None]
-            rad = np.repeat(r[:, None], sides + 1, 1)
-            if rank == 0:  # root lobes at the foot
-                lobes = 1 + 0.2 * np.sin(a * 5 + 1.3) * np.sin(a * 2 + 0.4) + 0.14 * np.sin(a * 3)
-                lobes[-1] = lobes[0]
-                f = np.exp(-np.maximum(path[:, 1], 0) / 0.45)[:, None]
-                rad = rad * (1 - f + f * lobes[None, :])
-            pos = path[:, None] + ring * rad[..., None]
-            if t['jag']:  # splintered break
-                j = self.rng.uniform(-0.2, 1.0, sides) * t['jag']
-                pos[-1, :, 1] += np.append(j, j[0])
-            length = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))])
-            around = max(1, round(2 * np.pi * float(np.median(t['r'])) / 1.1))
-            uv = np.stack([np.broadcast_to(a / (2 * np.pi) * around, (n, sides + 1)),
-                           np.broadcast_to(-length[:, None] / (1.4 if rank < 2 else 0.8), (n, sides + 1))], -1)
-            k = np.linspace(0, 1, n)[:, None]
-            y = path[:, 1][:, None]
-            if rank == 0:
-                ao = np.interp(y[:, 0], [-0.3, 0.0, 0.6, self.first, self.first + 3, self.H], [0.45, 0.6, 1, 1, 0.55, 0.7])[:, None]
-                wind = self.sway(y)
-            else:
-                ao = t['ao'][0] + (t['ao'][1] - t['ao'][0]) * k
-                wind = t['wind'][0] + (t['wind'][1] - t['wind'][0]) * k
-            colour = np.ones((n, sides + 1, 4))
-            colour[..., 0], colour[..., 1], colour[..., 2] = np.maximum(ao, 0.35), wind, t['phase']
-            if lod:
-                uv = self.patch_uv(np.broadcast_to(a / (2 * np.pi), (n, sides + 1)),
-                                   np.broadcast_to(y / self.H, (n, sides + 1)))
-            mesh.add(mat, pos.reshape(-1, 3), ring.reshape(-1, 3), uv.reshape(-1, 2), colour.reshape(-1, 4),
-                     grid_tris(n - 1, sides))
-            if rank == 0 and t['jag']:  # close the broken top with a jagged cone
-                top = pos[-1]
-                centre = path[-1] + UP * t['jag'] * 0.25
-                p = np.concatenate([top, centre[None]])
-                tri = np.array([[i, sides + 1, i + 1] for i in range(sides)])
-                c = np.tile([0.6, self.sway(centre[1]), 0, 1], (len(p), 1))
-                cap = self.patch_uv(p[:, 0] % 1, p[:, 2] % 1) if lod else p[:, [0, 2]] / 0.8
-                mesh.add(mat, p, unit(p - (centre - UP * 0.5)), cap, c, tri)
-
-    # ---- foliage ----
-    def card(self, name, base, azimuth, elev, length, droop=0.0, lift=0.0, roll=0.0, width=1.0,
-             fold=0.22, prio=0, phase=None, res=(2, 2), root=None, limb_until=0):
-        """root: where the card's limb leaves the trunk, for levels of detail above limb_until,
-        which have no limb and must reach the trunk with the card itself."""
-        self.cards.append(dict(root=root, limb_until=limb_until, name=name, base=np.asarray(base, float), az=azimuth, el=elev, L=length,
-                               droop=droop, lift=lift, roll=roll, width=width, fold=fold, prio=prio,
-                               phase=self.rng.random() if phase is None else phase, res=res))
-
-    def mesh_card(self, mesh, c, nu, nv, grow):
-        info = CARDS[c['name']]
-        u0, v0, u1, v1 = info['uv']
-        sw, sl = info['size']
-        L = c['L'] * max(grow, 1.0) ** 0.2  # mostly widen: the outline of the crown must not move
-        W = c['L'] * sw / sl * c['width'] * grow
-        fwd = heading(c['az'])
-        side = np.cross(fwd, UP)
-        start = c['base'] - fwd * np.cos(c['el']) * (L - c['L']) * 0.35
-        pts, dirs = spine(start, c['az'], c['el'], L, c['droop'], c['lift'], nv)
-        face = unit(np.cross(side, dirs))  # the upper side of the spray
-        s = unit(side * np.cos(c['roll']) + face * np.sin(c['roll']))
-        face = unit(np.cross(s, dirs))
-        x = np.linspace(-1, 1, nu + 1)
-        pos = (pts[:, None] + s[:, None] * (x * W / 2)[None, :, None]
-               - face[:, None] * (np.abs(x) * c['fold'] * W / 2)[None, :, None]
-               * (1 if nu > 1 else 0))
-        pos[..., 1] = np.maximum(pos[..., 1], self.floor)
-        ax = self.axis(pos[..., 1])
-        rel = pos - ax
-        rel[..., 1] = 0
-        dist = np.linalg.norm(rel, axis=-1)
-        out = unit(unit(rel) * np.clip(dist, 0.05, 1)[..., None] + UP * 0.55)
-        fn = np.broadcast_to(face[:, None], pos.shape)
-        fn = fn * np.where((fn * out).sum(-1).mean() < 0, -1.0, 1.0)
-        nrm = unit(out * 0.75 + fn * 0.35)
-        uv = np.stack(np.broadcast_arrays((u0 + (u1 - u0) * (x + 1) / 2)[None, :],
-                                          (v1 + (v0 - v1) * np.linspace(0, 1, nv + 1))[:, None]), -1)
-        rc = np.array([self.crown(y) for y in pos[..., 1].ravel()]).reshape(dist.shape)
-        ao = 0.35 + 0.65 * np.clip(dist / np.maximum(rc, 0.3), 0, 1) ** 1.4 * (0.75 + 0.25 * (c['phase'] * 7 % 1))
-        t = np.linspace(0, 1, nv + 1)[:, None]
-        w0 = self.sway(c['base'][1])
-        colour = np.ones((nv + 1, nu + 1, 4))
-        colour[..., 0] = ao
-        colour[..., 1] = np.clip(w0 + (1 - w0) * (t ** 1.4) * 0.9 + 0.1 * np.abs(x)[None, :], 0, 1)
-        colour[..., 2] = c['phase']
-        tris = grid_tris(nv, nu)
-        # wind the triangles so that the front is the side the normals lean to
-        a, b, d = (pos.reshape(-1, 3)[tris[:, k]] for k in range(3))
-        flip = (np.cross(b - a, d - a) * nrm.reshape(-1, 3)[tris].sum(1)).sum(1) < 0
-        tris[flip] = tris[flip][:, ::-1]
-        mesh.add('needles', pos.reshape(-1, 3), nrm.reshape(-1, 3), uv.reshape(-1, 2), colour.reshape(-1, 4), tris)
-
-    def mesh(self, lod, grow=1.0, count=None):
+    def mesh(self, level, grow):
         m = Mesh()
-        self.mesh_wood(m, lod)
-        if lod == 0:
-            for c in self.cards:
-                if c['base'][1] < HIGH:
-                    self.mesh_card(m, c, *c['res'], 1.0)
-                elif c['prio'] < 2:
-                    self.mesh_card(m, c, 1, 2, 1.0)
-            return m
-        # fewer cards: keep the most important ones, spread evenly over the height
-        pool = [c for c in self.cards if c['name'] != 'dead']
-        pool.sort(key=lambda c: (c['prio'], c['base'][1], c['az']))
-        chosen = []
-        for p in sorted({c['prio'] for c in pool}):
-            group = [c for c in pool if c['prio'] == p]
-            want = min(len(group), count - len(chosen))
-            if want <= 0:
-                break
-            chosen += [group[int(i)] for i in (np.arange(want) + 0.5) * len(group) / want]
-        for i, c in enumerate(chosen):
-            if lod == 2 and c['name'] != 'fir_tip':  # nothing may vanish edge on
-                c = dict(c, roll=c['roll'] + (1.1, -0.45, -1.1, 0.45)[i % 4])
-            if c['root'] is not None and lod > c['limb_until']:
-                reach = c['base'] - c['root']
-                c = dict(c, base=c['root'], L=c['L'] + 0.8 * np.linalg.norm(reach[[0, 2]]))
-            self.mesh_card(m, c, *(self.lod1_res if lod == 1 else (1, 1)), grow)
+        for w in self.wood:
+            if w.last >= level:
+                w.put(m, level)
+        for c in self.leaves:
+            if c.last >= level:
+                c.put(m, level, grow)
         return m
 
 
 # ---------------------------------------------------------------- species
 
-def fir(height, r0, first, rmax, per_tier, spacing, seed, lean, floor=2.7, dead=None, foot=6):
-    """dead: from where to where bare limbs stand on the trunk, how many, and how long."""
+BOUGHS = ('fir_a', 'fir_b', 'fir_c')
+ROLLS = (0.55, -0.35, -0.6, 0.4)  # nothing may vanish edge on when there is little of it
+
+
+def fir(height, r0, first, rmax, per_tier, spacing, seed, lean, floor=2.5, foot=6):
+    """A spruce: storeys of boughs that hang a little and lift their tips, with a fringe under each."""
     t = Tree(seed, height, 'bark_fir')
     rng = t.rng
     t.first, t.floor = first, floor
     young = min(1.0, height / 15)
     t.bend = np.array([lean, lean * 0.6, 0.12])
     s_of = lambda y: np.clip((y - first) / (height - first), 0, 1)
-    t.crown = lambda y: rmax * (1 - s_of(y)) ** 0.8 + 0.55 * young
+    t.crown = lambda y: rmax * (1 - s_of(y)) ** 0.85 + 0.45 * young
     t.trunk(r0, 0.03, flare=0.3)
     if foot:
         t.roots(r0, foot)
-    sprays = ['fir_a', 'fir_b', 'fir_c', 'fir_d']
-    y, az = first, rng.random() * 6
-    while y < height - 1.5 * young:
+    y, az, count = first, rng.random() * 6, 0
+    while y < height - 1.2 * young:
         s = s_of(y)
-        n = per_tier if s < 0.8 else per_tier - 1
+        n = per_tier if s < 0.5 else per_tier - 1
         az += np.pi / n + rng.normal(0, 0.2)
         for k in range(n):
             a = az + k * 2 * np.pi / n + rng.normal(0, 0.16)
-            h = y + rng.normal(0, spacing * 0.09)
-            L = t.crown(h) * rng.uniform(0.78, 1.15) * (0.8 if s < 0.06 else 1.0)
-            fwd = heading(a)
-            base = t.axis(h) + fwd * t.r_trunk(h) * 0.6
+            h = max(y + rng.uniform(-0.5, 0.5) * spacing, first)
+            L = t.crown(h) * rng.uniform(0.74, 1.16) * (0.86 if s < 0.05 else 1.0)
             low = 1 - s
-            el = np.radians(26 - 36 * low ** 0.7 + rng.normal(0, 4))
-            droop = np.radians(10 + 20 * low + rng.normal(0, 4))
-            lift = np.radians(20 + 30 * low)
+            el = np.radians(32 - 40 * low ** 0.7 + rng.normal(0, 7) + 8 * max(0, 1 - s / 0.12))
+            droop, lift = np.radians(14 + 20 * low + rng.normal(0, 6)), np.radians(18 + 30 * low + rng.normal(0, 5))
+            base = t.axis(h) + heading(a) * t.r_trunk(h) * 0.4
             ph = rng.random()
-            spray = sprays[rng.integers(4)]
-            start, out = base, L
-            if L > 2.5:  # long branches: a limb, then the spray at its end
-                t.limb(base, fwd * np.cos(el) + UP * np.sin(el), L * 0.72, 0.02 + 0.014 * L * (r0 / 0.55), 2,
-                       droop=droop * 0.8, lift=lift * 0.5, sides=3, segs=3, ao=(0.4, 0.7))
-                start = spine(base, a, el, L, droop, lift, 10)[0][int(round(10 * (1 - 2.4 / L)))]
-                out = 2.4
-                t.card(sprays[rng.integers(4)], base + fwd * 0.2, a + rng.normal(0, 0.25), el - droop * 0.5,
-                       L * 0.5, lift=lift * 0.4, roll=rng.normal(0, 0.3), width=1.1, prio=1, phase=ph, res=(1, 2))
-            elif L > 1.2:
-                t.limb(base, fwd * np.cos(el) + UP * np.sin(el), L * 0.45, 0.014 + 0.008 * L, 2,
-                       droop=droop * 0.6, sides=3, segs=2, ao=(0.4, 0.6))
-            t.card(spray, start, a, el - droop * 0.2, out * 1.06, droop=droop * 0.8, lift=lift,
-                   roll=rng.normal(0, 0.13), width=1.28, fold=0.3, prio=0, phase=ph, res=(2, 3), root=base)
-            if L > 1.0:  # side shoots spread the branch into a fan
-                for side in (-1, 1):
-                    f = rng.uniform(0.2, 0.45)
-                    p = spine(base, a, el, L, droop, lift, 10)[0][int(f * 10)]
-                    t.card(sprays[rng.integers(4)], p, a + side * rng.uniform(0.5, 0.8), el - droop * 0.5,
-                           min(L * rng.uniform(0.42, 0.55), 1.7), droop=droop * 0.3, lift=lift * 0.7,
-                           roll=side * rng.uniform(0.1, 0.4), width=1.05, prio=1, phase=ph, res=(1, 2))
-            if (k + int(y * 3)) % 2:  # a hanging shoot, for body seen from the side
-                p = spine(base, a, el, L, droop, lift, 10)[0][5]
-                t.card(sprays[rng.integers(4)], p - UP * 0.05, a + rng.normal(0, 0.3), el - droop - 0.45,
-                       min(L * 0.4, 1.2), lift=lift, roll=rng.choice([-1, 1]) * rng.uniform(1.1, 1.5),
-                       prio=2, phase=ph, res=(1, 2))
-        for k in range(2):  # short dark growth against the trunk
-            a = az + k * np.pi + 0.5
-            t.card(sprays[rng.integers(4)], t.axis(y - 0.1) + heading(a) * t.r_trunk(y) * 0.7, a,
-                   rng.uniform(0.0, 0.7), min(t.crown(y) * 0.45, 1.3), roll=rng.uniform(-1.0, 1.0), width=1.3,
-                   prio=2, res=(1, 2))
-        y += spacing * (1.12 - 0.45 * s) * rng.uniform(0.9, 1.1)
-    # leader: upright sprigs
-    for h, L in ((height - 1.9 * young, 1.3 * young), (height - 1.3 * young, 1.05 * young), (height - 0.8 * young, 0.8 * young)):
+            count += 1
+            # Of each storey about half the boughs are there to the last, evenly round the tree.
+            last = 2 if count % 2 == 0 else (1 if count % 4 == 1 or L > 2.0 else 0)
+            big = L > 1.5
+            low_down = h < HIGH
+            t.leaf(BOUGHS[rng.integers(3)] if big else 'fir_d', base, a, el, L * 1.04, droop, lift, rng.normal(0, 0.16), width=0.84 if big else 1.15, fold=0.55, last=last,
+                   res=((2, 4 if low_down else 2), (2, 2 if L > 2.4 else 1), (2, 1) if foot else (1, 1)), turn=(0, 0, ROLLS[count // 2 % 4]), phase=ph)
+            if L > 0.8:
+                t.leaf(('comb_a', 'comb_b')[count % 2], base, a, el, L * 0.98, droop, lift, rng.uniform(-0.45, 0.45), hangs=np.clip(min(0.40 * L, (h - floor) * 0.45), 0.35, 1.15), last=1 if count % 2 and foot else 0,
+                       res=((1, 3 if low_down else 2), (1, 1), (1, 1)), phase=ph)
+            if big and h < first + 5.0 and foot:  # what one walks under has shoots of its own, each at its own slant
+                for f, side in ((0.34, 1), (0.48, -1), (0.62, 1), (0.76, -1)):
+                    at, _ = spine(base, a, el, L, droop, lift, [f])
+                    t.leaf('fir_d', at[0] + UP * 0.03, a + side * rng.uniform(0.55, 0.95), el - droop * 0.5 + rng.uniform(-0.25, 0.1), min(L * rng.uniform(0.36, 0.46), 1.7), droop=rng.uniform(0.2, 0.5), lift=rng.uniform(0.2, 0.5),
+                           roll=side * rng.uniform(0.15, 0.75), width=1.0, fold=0.35, last=0, res=((2, 2), (1, 1), (1, 1)), phase=ph)
+        y += spacing * (1.14 - 0.48 * s) * rng.uniform(0.92, 1.08)
+    # Close to the stem it is dark and full of small growth.
+    y, k = first + 0.3, 0
+    while y < height - 2.5 * young:
+        L = min(3.5, t.crown(y) * 1.25)
+        for q in range(2):
+            t.leaf(BOUGHS[(k + q) % 3], t.axis(y) - UP * 0.2, k * 1.1 + q * np.pi / 2 + rng.normal(0, 0.2), np.radians(90), L, width=0.62, fold=0, last=2, res=((1, 1),) * 3, phase=rng.random(), inner=True)
+        y += L * 0.62
+        k += 1
+    # the leader: upright sprigs
+    for h, L in ((height - 1.8 * young, 1.35 * young), (height - 1.15 * young, 1.0 * young)):
         for k in range(3):
-            t.card('fir_tip', t.axis(h), k * 2.1 + h, np.radians(55), L * 0.85, lift=0.25, width=1.1, prio=0,
-                   res=(1, 2))
+            t.leaf('fir_d', t.axis(h), k * 2.1 + h, np.radians(48), L, lift=0.25, last=2 if k < 2 else 1, res=((1, 2), (1, 1), (1, 1)))
     for k in range(2):
-        t.card('fir_tip', t.axis(height - 0.9 * young), k * np.pi / 2, np.radians(90), young, width=0.9, prio=0, res=(1, 1))
-    if dead is None:
-        dead_branches(t, 1.6, first + 1.0, int(first * 4.5), rmax * 0.45)
-    elif dead:
-        dead_branches(t, *dead)
+        t.leaf('fir_tip', t.axis(height - 0.95 * young), k * np.pi / 2, np.radians(90), young, last=2, res=((1, 1),) * 3, fold=0)
     return t
 
 
@@ -352,164 +370,118 @@ class Thicket:
     def __init__(self, trees):
         self.trees = trees  # [tree, x, z]
         self.H = max(t.H for t, _, _ in trees)
-        self.lod1_res, self.max_grow = (1, 2), 3.0
+        self.bark = trees[0][0].bark
 
-    def mesh(self, lod, grow=1.0, count=None):
+    def mesh(self, level, grow):
         m = Mesh()
-        whole = sum(t.H for t, _, _ in self.trees)
         for t, x, z in self.trees:
-            one = t.mesh(lod, grow, None if count is None else int(count * t.H / whole))
-            for mat, a in one.arrays().items():
-                m.add(mat, a['pos'] + (x, 0, z), a['nrm'], a['uv'], a['col'], a['tri'])
+            for mat, a in t.mesh(level, grow).arrays().items():
+                m.add(mat, a['pos'] + (x, 0, z), a['nrm'], a['uv'], a['col'], a['tri'], a['way'])
         return m
 
 
 def thicket(seed, stand):
-    out = []
-    for i, (x, z, height) in enumerate(stand):
-        t = fir(height, height * 0.014, height * 0.07, height * 0.31, 4, height * 0.135, seed + i, 0.05 * (-1) ** i, floor=0.12, dead=(), foot=0)
-        t.lod1_res = (1, 2)
-        out.append([t, x, z])
-    return Thicket(out)
-
-
-def dead_branches(t, y0, y1, n, reach):
-    """Bare broken limbs on the lower trunk."""
-    rng = t.rng
-    az = rng.random() * 6
-    for i in range(n):
-        y = y0 + (y1 - y0) * (i + rng.random()) / n
-        az += 2.4 + rng.normal(0, 0.5)
-        L = reach * rng.uniform(0.4, 1.15) * (0.55 + 0.45 * (y - y0) / (y1 - y0 + 1e-6))
-        fwd = heading(az)
-        base = t.axis(y) + fwd * t.r_trunk(y) * 0.85
-        path = t.limb(base, fwd + UP * rng.uniform(-0.35, 0.2), L, 0.018 + 0.022 * min(L, 1.5),
-                      1 if i % 5 == 0 and L > 1 else 2, droop=rng.uniform(0.1, 0.5), lift=rng.uniform(0, 0.7),
-                      sides=4, segs=3, ao=(0.55, 0.85))
-        if L > 0.6:
-            for k in range(rng.integers(1, 3)):
-                p = path[1 + k]
-                t.limb(p, fwd * 0.5 + np.cross(fwd, UP) * rng.choice([-1, 1]) + UP * rng.uniform(-0.6, 0.4),
-                       L * rng.uniform(0.2, 0.4), 0.011, 3, sides=3, segs=2)
-        if i % 2 == 1 and L > 0.5 and y > 3.0:
-            t.card('dead', path[1], az + rng.normal(0, 0.4), rng.uniform(-0.4, 0.0), L * 1.2,
-                   droop=0.2, lift=0.3, roll=rng.uniform(-0.5, 0.5), width=1.1, prio=3, fold=0, res=(1, 2))
+    return Thicket([[fir(h, h * 0.014, h * 0.06, h * 0.33, 5, h * 0.12, seed + i, 0.05 * (-1) ** i, floor=0.10, foot=0), x, z] for i, (x, z, h) in enumerate(stand)])
 
 
 def pine(height, r0, first, rmax, n, seed, lean):
+    """A Scots pine: a tall bare stem, and up there limbs that each carry a cushion of needles."""
     t = Tree(seed, height, 'bark_pine')
     rng = t.rng
     t.first, t.floor = first, 2.7
     t.bend = np.array([lean, lean * 0.3, 0.3])
     s_of = lambda y: np.clip((y - first) / (height - first), 0, 1)
-    t.crown = lambda y: rmax * np.sin(np.pi * (0.22 + 0.72 * s_of(y))) ** 0.8
+    t.crown = lambda y: rmax * np.sin(np.pi * (0.20 + 0.72 * s_of(y))) ** 0.8
     t.trunk(r0, 0.05, top=height - 0.9, flare=0.28, power=0.62)
     t.roots(r0, 5)
     az = rng.random() * 6
-    sprays = ['pine_a', 'pine_b', 'pine_c']
+    pads = ('pine_a', 'pine_b', 'pine_c')
     for i in range(n):
         s = (i + rng.random() * 0.7) / n
-        y = first + (height - first - 1.4) * s
-        az += 2.39996 + rng.normal(0, 0.4)
-        L = t.crown(y) * rng.uniform(0.7, 1.2)
+        y = first + (height - first - 1.2) * s
+        az += 2.39996 + rng.normal(0, 0.35)
+        L = t.crown(y) * rng.uniform(0.72, 1.15)
         fwd = heading(az)
-        side = np.cross(fwd, UP)
-        base = t.axis(y) + fwd * t.r_trunk(y) * 0.6
-        el = np.radians(-8 + 45 * s + rng.normal(0, 9))
-        path = t.limb(base, fwd * np.cos(el) + UP * np.sin(el), L * 0.82, t.r_trunk(y) * 0.38 + 0.015 * L,
-                      1, droop=0.25 * (1 - s), lift=0.65, sides=5, segs=4, ao=(0.5, 0.75))
+        base = t.axis(y) + fwd * t.r_trunk(y) * 0.5
+        el = np.radians(-4 + 42 * s + rng.normal(0, 8))
+        path = t.limb(base, fwd * np.cos(el) + UP * np.sin(el), L * 0.84, t.r_trunk(y) * 0.34 + 0.012 * L, droop=0.2 * (1 - s), lift=0.55, segs=3, ao=(0.5, 0.75), last=1 if i % 3 == 0 else 0, sides=(5, 3, 3), wander=0.05)
         ph = rng.random()
-        # foliage pads: sprays fanned along the outer half of the limb
-        for k, f in enumerate((1.0, 0.86, 0.86, 0.7, 0.7, 0.54, 0.54, 0.4)):
-            j = f * 4
-            p = path[int(j)] + (path[min(int(j) + 1, 4)] - path[int(j)]) * (j - int(j)) if f < 1 else path[-1]
-            turn = 0.0 if k == 0 else (1 if k % 2 else -1) * rng.uniform(0.55, 1.25)
-            size = min(L, 3.2) * rng.uniform(0.38, 0.52) * (1.0 if k < 3 else 0.85)
-            t.card(sprays[rng.integers(3)], p - fwd * size * 0.18, az + turn, rng.uniform(0.0, 0.35), size,
-                   lift=0.25, roll=rng.normal(0, 0.45), width=1.1, fold=0.3, prio=0 if k < 3 else 1, phase=ph,
-                   root=base if k < 2 else None, limb_until=1)
-        for k in range(5):  # upright sprays give the pad its body from the side
-            p = path[2 + k % 3] + side * rng.uniform(-0.35, 0.35) * min(L, 2.5)
-            t.card(sprays[rng.integers(3)], p - UP * 0.15, az + rng.uniform(-2, 2), rng.uniform(0.6, 1.2),
-                   min(L, 3.0) * rng.uniform(0.3, 0.42), roll=rng.uniform(-1.5, 1.5), width=1.2, prio=2, phase=ph,
-                   res=(1, 2))
+        size = np.clip(L * 0.80, 1.9, 3.1)
+        last = 2 if i % 2 == 0 else 1
+        middle = path[-1] - fwd * size * 0.30
+        # the cushion from above, more of it on either side, and what stands up in it
+        t.leaf(pads[i % 3], middle - fwd * size * 0.45, az, 0.10, size * 1.1, lift=0.3, roll=rng.normal(0, 0.25), width=1.25, fold=0.45, last=2, res=((2, 2), (2, 1), (2, 1)), turn=(0, 0, ROLLS[i % 4]), phase=ph)
+        for k in (-1, 1):
+            at = path[2] * 0.6 + path[1] * 0.4
+            t.leaf(pads[(i + k) % 3], at - fwd * 0.3, az + k * rng.uniform(0.7, 1.15), 0.10, size * rng.uniform(0.80, 1.0), lift=0.3, roll=k * rng.uniform(0.0, 0.5), width=1.2, fold=0.45,
+                   last=last if k == 1 else 1, res=((2, 2), (2, 1), (2, 1)), turn=(0, 0, ROLLS[(i + 1) % 4]), phase=ph)
+        for k in range(3):
+            t.leaf(pads[(i + k) % 3], middle + fwd * (k - 1.2) * size * 0.25 - UP * size * 0.38, az + (1.57, 0.2, -1.2)[k] + rng.normal(0, 0.3), np.radians(80) + rng.normal(0, 0.12), size * (0.95, 0.80, 0.85)[k], roll=rng.normal(0, 0.3), width=1.45, fold=0.1,
+                   last=(last, 1, 0)[k], res=((1, 1), (1, 1), (1, 1)), phase=ph, inner=k == 1)
     # rounded top
-    for i in range(34):
+    for i in range(12):
         a = i * 2.4
-        y = height - 2.2 + 1.3 * (i / 34) + rng.uniform(-0.2, 0.2)
-        L = rng.uniform(1.0, 1.7) * (1.15 - 0.5 * i / 34)
-        t.card(sprays[rng.integers(3)], t.axis(y), a, np.radians(15 + 55 * i / 34), L, lift=0.2,
-               roll=rng.normal(0, 0.6), width=1.15, prio=0 if i % 2 else 1)
-    dead_branches(t, first * 0.45, first + 1.0, 16, rmax * 0.55)
+        t.leaf(pads[i % 3], t.axis(height - 2.4 + 0.09 * i), a, np.radians(8 + 66 * i / 12), rng.uniform(1.9, 2.5) * (1.1 - 0.3 * i / 12), lift=0.2, roll=rng.normal(0, 0.5), width=1.25, last=2 if i % 2 else 1,
+               res=((2, 1), (2, 1), (1, 1)), fold=0.3)
     return t
 
 
 def sapling(height, n, seed):
     t = Tree(seed, height, 'bark_fir')
     rng = t.rng
-    t.lod1_res = (1, 1)  # small and sparse: many flat cards keep the shape better than a few bent ones
-    t.max_grow = 2.2
     t.first = height * 0.1
     t.bend = np.array([0.06 * height / 3, 0.03, 0.04])
     t.crown = lambda y: height * 0.27 * (1 - np.clip(y / height, 0, 1)) ** 0.8 + 0.1
     t.trunk(height * 0.018, 0.006, top=height * 0.93, flare=0.3)
     az = rng.random() * 6
+    one = dict(res=((1, 2), (1, 1), (1, 1)))
     for i in range(n):
         s = ((i + rng.random() * 0.8) / n) ** 1.1
         y = height * (0.08 + 0.83 * s)
         az += 2.39996 + rng.normal(0, 0.25)
         L = t.crown(y) * rng.uniform(0.8, 1.2)
         el = np.radians(-4 + 45 * s + rng.normal(0, 7))
-        fwd = heading(az)
-        t.card('fir_tip', t.axis(y), az, el, L * 1.1, droop=0.15, lift=0.45, roll=rng.normal(0, 0.35),
-               width=1.2, prio=0, fold=0.25, res=(1, 2))
-        if L > 0.4:  # side and under shoots along the same branch
-            for k in (-1, 1):
-                t.card('fir_tip', t.axis(y) + fwd * L * 0.25, az + k * rng.uniform(0.6, 1.0), el - 0.15,
-                       L * 0.62, lift=0.35, roll=k * rng.uniform(0.2, 1.2), width=1.15, prio=1, fold=0.2, res=(1, 2))
+        big = height > 2
+        last = 2 if i % 3 == 0 else (1 if i % 3 == 1 else 0)
+        t.leaf('fir_d' if big else 'fir_tip', t.axis(y), az, el, L * 1.1, droop=0.15, lift=0.45, roll=rng.normal(0, 0.35), width=1.15, fold=0.25, last=last, turn=(0, 0, ROLLS[i // 3 % 4]), res=((2 if big else 1, 2), (1, 1), (1, 1)))
+        if L > 0.4 and i % 2:  # a shoot to the side
+            k = rng.choice([-1, 1])
+            t.leaf('fir_tip', t.axis(y) + heading(az) * L * 0.25, az + k * rng.uniform(0.6, 1.0), el - 0.15, L * 0.62, lift=0.35, roll=k * rng.uniform(0.2, 1.2), width=1.15, last=1 if i % 4 == 1 else 0, fold=0.2, **one)
     for k in range(4):
-        t.card('fir_tip', t.axis(height * 0.74), k * 1.6, np.radians(68), height * 0.2, prio=0, res=(1, 2))
+        t.leaf('fir_tip', t.axis(height * 0.74), k * 1.6, np.radians(68), height * 0.2, last=2 if k < 2 else 1, **one)
     for k in range(2):
-        t.card('fir_tip', t.axis(height * 0.76), k * np.pi / 2, np.radians(90), height * 0.24, width=0.85, prio=0, res=(1, 1))
+        t.leaf('fir_tip', t.axis(height * 0.76), k * np.pi / 2, np.radians(90), height * 0.24, width=0.85, last=2, fold=0, res=((1, 1),) * 3)
     return t
 
 
 def snag(seed):
+    """A dead tree, broken off: the stem and the few stout limbs that are left."""
     t = Tree(seed, 16.0, 'bark_fir')
-    t.keep_limbs = True  # they are its whole silhouette
     rng = t.rng
     t.first = 30
     t.bend = np.array([0.7, -0.3, 0.2])
     t.trunk(0.38, 0.1, top=10.4, flare=0.3, jag=0.9)
     t.roots(0.38, 5)
-    for y, a, L, r in ((4.2, 0.4, 2.3, 0.11), (5.9, 3.5, 1.1, 0.1), (6.8, 5.1, 2.9, 0.13), (8.1, 1.9, 1.7, 0.09),
-                       (9.2, 4.0, 1.3, 0.07), (9.8, 0.9, 0.8, 0.05)):
+    for y, a, L, r in ((5.9, 3.5, 1.1, 0.1), (6.8, 5.1, 2.6, 0.13), (8.1, 1.9, 1.7, 0.09), (9.2, 4.0, 1.3, 0.07)):
         fwd = heading(a)
-        path = t.limb(t.axis(y) + fwd * t.r_trunk(y) * 0.6, fwd + UP * rng.uniform(0.0, 0.6), L, r, 1,
-                      droop=rng.uniform(0.2, 0.6), lift=rng.uniform(0.5, 1.2), sides=5, segs=4, ao=(0.6, 0.95))
-        for k in range(rng.integers(2, 4)):
-            twig = t.limb(path[1 + k], fwd * 0.4 + np.cross(fwd, UP) * rng.choice([-1, 1]) + UP * rng.uniform(-0.3, 0.8),
-                          L * rng.uniform(0.25, 0.5), r * 0.33, 2, droop=rng.uniform(0, 0.6), lift=0.7, sides=4, segs=4)
-            t.limb(twig[2], fwd + UP * rng.uniform(-0.8, 0.8), L * 0.18, r * 0.14, 3, lift=0.6, sides=3, segs=3)
-        t.card('dead', path[2], a + rng.uniform(-0.8, 0.8), rng.uniform(-0.3, 0.5), L * 0.7,
-               lift=0.3, roll=rng.uniform(-1.4, 1.4), width=1.1, fold=0, res=(1, 2))
-    for i in range(5):  # splinters standing up from the break
-        a = i * 1.3 + 0.2
+        path = t.limb(t.axis(y) + fwd * t.r_trunk(y) * 0.6, fwd + UP * rng.uniform(0.2, 0.7), L, r, droop=rng.uniform(0.2, 0.5), lift=rng.uniform(0.6, 1.2), sides=(5, 4, 3), segs=4, ao=(0.6, 0.95), last=2)
+        t.limb(path[2], fwd * 0.5 + np.cross(fwd, UP) * rng.choice([-1, 1]) + UP * rng.uniform(0.1, 0.8), L * 0.45, r * 0.4, lift=0.6, sides=(4, 3, 3), segs=3, last=1)
+    for i in range(4):  # splinters standing up from the break
+        a = i * 1.6 + 0.2
         p = t.axis(10.1) + heading(a) * t.r_trunk(10.1) * 0.6
-        t.limb(p, UP + heading(a) * 0.12, rng.uniform(0.5, 1.3), 0.06, 1, sides=3, segs=2, ao=(0.7, 1.0))
-    dead_branches(t, 1.2, 8.5, 20, 0.9)
+        t.limb(p, UP + heading(a) * 0.12, rng.uniform(0.5, 1.2), 0.06, sides=(3, 3, 3), segs=2, ao=(0.7, 1.0), last=1)
     return t
 
 
 KITS = {
-    'fir_a': lambda: fir(24.0, 0.52, 5.0, 4.1, 7, 1.05, 11, 0.35),
-    'fir_b': lambda: fir(17.0, 0.34, 3.9, 3.1, 7, 0.82, 23, -0.2),
-    'fir_old': lambda: fir(31.0, 0.80, 9.6, 5.3, 8, 1.42, 61, 0.25, floor=7.0, dead=(4.6, 9.4, 13, 1.7), foot=8),
+    'fir_a': lambda: fir(24.0, 0.46, 4.7, 4.0, 7, 0.86, 11, 0.35),
+    'fir_b': lambda: fir(17.0, 0.31, 4.0, 3.2, 6, 0.72, 23, -0.2),
+    'fir_old': lambda: fir(31.0, 0.72, 9.2, 5.0, 8, 1.10, 61, 0.25, floor=6.2, foot=8),
     'thicket': lambda: thicket(71, ((0.0, 0.0, 5.4), (1.45, 0.75, 4.3), (-1.25, 1.0, 4.7), (0.15, -1.5, 3.5))),
-    'pine_a': lambda: pine(26.0, 0.50, 14.0, 5.0, 31, 5, 0.5),
-    'pine_b': lambda: pine(20.0, 0.36, 11.0, 4.0, 30, 17, 2.3),
-    'sapling_a': lambda: sapling(3.5, 112, 31),
-    'sapling_b': lambda: sapling(1.4, 80, 37),
+    'pine_a': lambda: pine(26.0, 0.44, 14.5, 4.3, 19, 5, 0.5),
+    'pine_b': lambda: pine(20.0, 0.33, 11.0, 3.6, 16, 17, 2.0),
+    'sapling_a': lambda: sapling(3.5, 90, 31),
+    'sapling_b': lambda: sapling(1.4, 48, 37),
     'snag_a': lambda: snag(43),
 }
 
@@ -568,25 +540,20 @@ def coverage(arrays, tex, H, px, level):
     return total
 
 
-def make_lods(tree, limits, tex):
-    lods = [tree.mesh(0).arrays()]
-    for lod in (1, 2):
-        wood = tree.mesh(lod, count=0).triangles()
-        near_tris = sum(len(a['tri']) for a in lods[0].values())
-        budget = min(limits[lod], max(int(near_tris * (0.4 if lod == 1 else 0.12)), [200, 90][lod - 1]))
-        per = 2 * tree.lod1_res[0] * tree.lod1_res[1] if lod == 1 else 2
-        count = int((budget - wood) // per)
-        px, level = (320, 2) if lod == 1 else (128, 3)
-        want = coverage(lods[0], tex, tree.H, px, level)
-        lo, hi = 0.4, tree.max_grow
+def make_lods(tree, tex):
+    """Three levels. Each is wide enough to cover as much as the first, and ends as the next one begins."""
+    grow = [1.0, 1.0, 1.0]
+    want = {}
+    for level in (1, 2):
+        px, mip = (320, 2) if level == 1 else (160, 3)
+        want = coverage(tree.mesh(0, grow).arrays(), tex, tree.H, px, mip)
+        lo, hi = 0.8, 3.0
         for _ in range(7):
-            mid = (lo + hi) / 2
-            got = coverage(tree.mesh(lod, mid, count).arrays(), tex, tree.H, px, level)
-            lo, hi = (mid, hi) if got < want else (lo, mid)
-        arrays = tree.mesh(lod, mid, count).arrays()
-        print(f'  LOD{lod}: grow {mid:.2f} coverage {coverage(arrays, tex, tree.H, px, level) / want:.2f} of LOD0')
-        lods.append(arrays)
-    return lods
+            grow[level] = (lo + hi) / 2
+            got = coverage(tree.mesh(level, grow).arrays(), tex, tree.H, px, mip)
+            lo, hi = (grow[level], hi) if got < want else (lo, grow[level])
+    print('  grow', np.round(grow, 2))
+    return [tree.mesh(level, grow).arrays() for level in range(3)]
 
 
 def collision(tree):
@@ -637,6 +604,9 @@ def make_object(name, arrays):
     loops = tri.ravel()
     layer = me.uv_layers.new()
     layer.data.foreach_set('uv', np.stack([uv[loops, 0], 1 - uv[loops, 1]], 1).astype(np.float32).ravel())
+    way = np.concatenate([arrays[m]['way'] for m in mats])
+    for k, pair in enumerate((way[:, :2], np.stack([way[:, 2], np.zeros(len(way))], 1))):
+        me.uv_layers.new(name=f'way{k}').data.foreach_set('uv', np.stack([pair[loops, 0], 1 - pair[loops, 1]], 1).astype(np.float32).ravel())
     attr = me.color_attributes.new('Color', 'FLOAT_COLOR', 'POINT')
     attr.data.foreach_set('color', col.astype(np.float32).ravel())
     me.color_attributes.active_color = attr
@@ -658,6 +628,25 @@ def export(kit, objects):
                               export_lights=False, export_animations=False)
 
 
+def hull(reach):
+    """Five heights and how far the tree goes to the side there, so that lines between them hold all of it and little else."""
+    from itertools import combinations
+    from scipy.optimize import linprog
+    y = 1 - (np.arange(512) + 0.5) / 512
+    has = reach > 0
+    top = min(1.0, y[has].max() + 0.004)
+    y, reach = y[has][::3], reach[has][::3]
+    best = None
+    for mid in combinations(np.linspace(0, top, 22)[1:-1], 3):
+        at = np.array([0, *mid, top])
+        A = np.stack([np.interp(y, at, np.eye(5)[i]) for i in range(5)], 1)
+        area = np.array([np.trapezoid(np.eye(5)[i], at) for i in range(5)])
+        got = linprog(area, A_ub=-A, b_ub=-reach, bounds=[(0.004, 0.25)] * 5)
+        if got.status == 0 and (best is None or got.fun < best[0]):
+            best = (got.fun, at, got.x)
+    return [[round(float(a), 4), round(float(b), 4)] for a, b in zip(best[1], best[2])]
+
+
 def far_atlas(lod0s, tex):
     """8 views of the four big trees, 256x512 each, rendered at 2x and filtered down."""
     albedo = np.zeros((2048, 2048, 4), np.uint8)
@@ -671,6 +660,7 @@ def far_atlas(lod0s, tex):
         pos = np.concatenate([a['pos'] for a in arrays.values()])
         cover = max(pos[:, 1].max() * 1.015, 4.04 * np.hypot(pos[:, 0], pos[:, 2]).max())
         meta['rows'].append({'kit': kit, 'height_m': round(float(cover), 3), 'width_m': round(float(cover) / 2, 3)})
+        reach = np.zeros(512)
         for k in range(8):
             th = k * np.pi / 4
             az = np.arctan2(np.cos(th), np.sin(th))  # heading() angle of the direction to the viewer
@@ -685,9 +675,12 @@ def far_atlas(lod0s, tex):
             n /= np.maximum(np.linalg.norm(n, axis=2, keepdims=True), 1e-6)
             solid = cov > 0
             y, x = row * 512, k * 256
+            out = np.where(solid, np.abs(np.arange(256) - 127.5) + 1.5, 0).max(1)  # how far it goes to either side, row by row
+            reach = np.maximum(reach, out / 512)
             albedo[y:y + 512, x:x + 256, :3] = pad(c, solid).astype(np.uint8)
             albedo[y:y + 512, x:x + 256, 3] = np.clip(cov / 4 * 1.25 * 255, 0, 255).astype(np.uint8)
             normal[y:y + 512, x:x + 256] = ((pad(n, solid) * 0.5 + 0.5) * 255 + 0.5).astype(np.uint8)
+        meta['rows'][-1]['outline'] = hull(reach)
     Image.fromarray(albedo).save(f'{ART}/far_albedo.png')
     Image.fromarray(normal).save(f'{ART}/far_normal.png')
     json.dump(meta, open(f'{SRC}/trees_far.json', 'w'), indent=1)
@@ -700,16 +693,15 @@ def main():
     for kit, make in KITS.items():
         if only and kit not in only:
             continue
-        limits = LIMITS[kit.split('_')[0]]
         tree = make()
-        lods = make_lods(tree, limits, tex)
+        lods = make_lods(tree, tex)
         counts = [sum(len(a['tri']) for a in l.values()) for l in lods]
         objects = [(f'{kit}_LOD{i}', a) for i, a in enumerate(lods)]
         if kit != 'sapling_b' and kit != 'sapling_a':
             objects.append((f'{kit}_COL', collision(tree)))
         export(kit, objects)
         top = max(a['pos'][:, 1].max() for a in lods[0].values())
-        print(kit, 'tris', counts, 'limits', limits, f'height {top:.1f}')
+        print(kit, 'tris', counts, f'height {top:.1f}')
         lod0s[kit] = lods[0]
     if not only:
         far_atlas(lod0s, tex)

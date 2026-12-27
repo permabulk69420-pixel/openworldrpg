@@ -115,7 +115,34 @@ def everything():
         out[k] = r[~(near & (south.at("road", r[:, 0], r[:, 2]) < 0.4)) | np.isin(k, ("turf", "stones"))]
     hill.plant(out)
     hill.stand(out)
+    thin(out, 0.30)
     return {k: v for k, v in out.items() if len(v)}
+
+
+def thin(out, share):
+    """Take that share of the wood's trees away: always the smaller of the two that stand closest together."""
+    from scipy.spatial import cKDTree
+
+    kits = [k for k in ("fir_a", "fir_b", "pine_a", "pine_b", "snag_a") if k in out]
+    rows_ = np.concatenate([out[k] for k in kits])
+    # Dead ones go first: three of them side by side are a graveyard, and one is a dead tree.
+    size = rows_[:, 4] - 0.5 * np.repeat([k == "snag_a" for k in kits], [len(out[k]) for k in kits])
+    tree = cKDTree(rows_[:, [0, 2]])
+    far, who = tree.query(rows_[:, [0, 2]], k=12)
+    there = np.ones(len(rows_), bool)
+    pairs = [(far[i, j], i, who[i, j]) for i in range(len(rows_)) for j in range(1, 12) if i < who[i, j]]
+    left = int(len(rows_) * share)
+    for _, a, b in sorted(pairs):
+        if left == 0:
+            break
+        if there[a] and there[b]:
+            there[a if size[a] < size[b] else b] = False
+            left -= 1
+    first = 0
+    for k in kits:
+        n = len(out[k])
+        out[k] = out[k][there[first : first + n]]
+        first += n
 
 
 def as_far_as_the_lake():

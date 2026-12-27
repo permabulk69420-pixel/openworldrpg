@@ -4,11 +4,11 @@ extends Node3D
 ## always there. What grows and stands about on them is growth.gd's. Files load and are unpacked on other threads, one at a time, and join the world a few pieces a frame, so
 ## that no frame has to wait for them. They leave it in the same way.
 
-const NEAR := [124., 146.] # load within the first distance, drop beyond the second
-const MID := [236., 262.]
+const NEAR := [146., 168.] # load within the first distance, drop beyond the second
+const MID := [222., 246.]
 # Where one version of a chunk hands over to the next. tools/pack.gd sets the rest.
-const LAND_MID := 92.
-const LAND_FAR := 215.
+const LAND_MID := 124.
+const LAND_FAR := 205.
 const TOWN_MID := 58.
 const TOWN_FAR := 172.
 const OUTDOORS := 2 # the layer of land and houses, so that nobody sees them from a room
@@ -64,7 +64,10 @@ func _ready() -> void:
     growth = preload("growth.gd").new()
     growth.name = "Growth"
     growth.pictures = far.get_meta("pictures")
-    growth.paints = {"trees": load("res://world/materials/far_trees.res"), "broad": load("res://world/materials/far_broad.res")}
+    for group: String in ["trees", "broad"]:
+        # Where there is still a model of the tree, its picture comes up slowly.
+        growth.paints[group] = load("res://world/materials/far_%s.res" % group).duplicate()
+        growth.paints[group].set_shader_parameter("comes", Vector2(growth.TREE[2], growth.TREE[3]))
     add_child(growth)
     for node: Node in far.find_children("*", "MultiMeshInstance3D", true, false):
         if node.has_meta("until"):

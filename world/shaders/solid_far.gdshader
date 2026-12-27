@@ -15,6 +15,12 @@ varying float glow;
 varying vec4 mist;
 
 void vertex() {
+    float next = ready(MODEL_MATRIX, MAIN_CAM_INV_VIEW_MATRIX[3].xyz);
+    if (swap.z < .5) {
+        VERTEX += CUSTOM0.xyz * next;
+    } else if (swap.z > 1.5) {
+        VERTEX *= 1. - next;
+    }
     vec3 at = (MODEL_MATRIX * vec4(VERTEX, 1.)).xyz;
     shade = vec3(sun_at(suns_of(INSTANCE_CUSTOM), VERTEX) * min(1., COLOR.r * 2.5), COLOR.r, .84 + .32 * fract(COLOR.b * 7.31));
     if (tall > 0.) {

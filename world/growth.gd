@@ -6,6 +6,8 @@ extends Node3D
 
 const GONE := 9
 const CARDS := 8 # the level at which a tree is only a picture
+const BOTH := 3 # between the last model and the picture both are there: one goes while the other comes
+const SPARE := 5. # metres before a change is due by which it has to be prepared, for the lists take a moment
 const HOLDS := 1.5 # metres one has to come back before anything changes back
 const SPREAD := .24 # how far apart two of a kind may change, as a share of the distance
 const MOVED := .8 # metres before it is all looked at again
@@ -13,24 +15,35 @@ const BANDS := [9., 16., 24., 33., 44., 56., 70., 90., 115., 150., 200.] # what 
 const BAND := 312.5 # that many metres make one step in the order, by the engine's reckoning
 
 ## Where the first level ends, the second and so on. The last is where it ends for good, or a picture takes over.
-const TREE := [36., 82., 112.]
+const TREE := [34., 80., 134., 154.]
 const LIMITS := {
-    "sapling_a": [24., 78.], "sapling_b": [16., 48.], "thicket": [22., 50., 84.], "bush_b": [24., 92.], "hedge": [26., 60., 150.],
-    "boulder_a": [22., 88.], "boulder_b": [20., 66.], "boulder_c": [28., 125.], "log_a": [20., 66.], "log_b": [20., 66.], "stump": [18., 56.], "snag_a": [30., 130.]}
+    "sapling_a": [22., 52., 96.], "sapling_b": [15., 34., 58.], "thicket": [22., 54., 112.], "bush_b": [24., 92.], "hedge": [26., 60., 150.],
+    "boulder_a": [24., 92.], "boulder_b": [21., 72.], "boulder_c": [30., 128.], "log_a": [21., 70.], "log_b": [21., 70.], "stump": [19., 60.], "snag_a": [28., 68., 124.]}
 const LARGE := [28., 78., 165.]
-const SMALL := [15., 34., 60.]
-const SPECIAL := {"rock_a": [16., 36.], "rock_b": [15., 32.], "stones": [14., 28.], "clover": [14., 32.], "branches": [15., 34.], "roots": [16., 36.], "grass_b": [14., 40.], "turf": [16., 40.], "wheat": [16., 42., 98.], "reeds": [16., 42., 92.], "cabbage": [13., 32., 72.], "flowers_b": [16., 42., 98.]}
+const SMALL := [15., 35., 62.]
+const SPECIAL := {"rock_a": [16., 36.], "rock_b": [15., 32.], "stones": [14., 28.], "clover": [16., 40.], "branches": [15., 34.], "roots": [16., 36.], "grass_a": [14., 44., 92.], "meadow": [16., 48., 98.], "grass_b": [11., 34., 62.], "turf": [11., 34., 58.], "wheat": [16., 42., 98.], "reeds": [16., 42., 92.], "cabbage": [13., 32., 72.], "flowers_b": [16., 42., 98.]}
 ## Not all of a kind of plant are drawn to the last: there are so many in a row out there.
 const THINS := ["fern_a", "fern_b", "grass_a", "grass_b", "turf", "clover", "meadow", "flowers_a", "flowers_b", "wheat", "nettles", "reeds", "cabbage", "herbs"]
+## Grass changes by itself in the shader, from one level to the next and at the end into the ground, and so whole squares of it
+## can go over at once. The lists have those first that are drawn the furthest: how many of them there are is all that has to
+## be found out.
+const SMOOTH := ["grass_a", "grass_b", "turf", "meadow"]
+const FINE := 8 # squares of a chunk to a side
+const SQUARE := 8. # metres
+const WIDE_SMOOTH := [2, 4, 8]
+const STEPS := 8. # so many times fewer of them are drawn on the way out
 const BIG := ["fir_old", "fir_a", "fir_b", "pine_a", "pine_b"]
 const BROAD := ["linden", "oak", "birch", "willow"]
 ## How many squares a side go together at each level.
-const WIDE := [1, 2, 4]
+const WIDE := [2, 4, 4]
 const WIDE_SMALL := [1, 2, 4]
 
 class Kind: # one sort of thing in one chunk
     var kit: String
     var small: bool
+    var smooth: bool
+    var side := 4 # squares to a side
+    var many: PackedInt32Array # for what is smooth: how many of each square are drawn
     var data: PackedFloat32Array
     var first: PackedInt32Array # where each square begins, and the end of the last
     var at: PackedVector2Array
@@ -40,7 +53,7 @@ class Kind: # one sort of thing in one chunk
     var whole: PackedInt32Array # the level of a square, -1 if they differ, -2 if nobody has looked yet
     var limits: Array
     var last: int # what it is beyond all of them
-    var patches := {} # level * 16 + square -> MultiMeshInstance3D
+    var patches := {} # level * 64 + square -> MultiMeshInstance3D
     var card: PackedFloat32Array # the same for the pictures of trees
 
 class Plot: # a chunk
@@ -77,6 +90,10 @@ func _wait() -> void:
 static func luck_at(x: float, z: float) -> float:
     return fposmod(x * .37 + z * .73, 1.)
 
+## How far each level of a kit goes, for the materials: at the end of it, it looks like the next one.
+static func reaches(kit: String, small: bool) -> Array:
+    return SPECIAL.get(kit, SMALL) if small else (TREE if kit in BIG or kit in BROAD or kit == "apple" else LIMITS.get(kit, LARGE))
+
 ## The lists of a chunk: {kit: [numbers, how many in each square]}.
 func plant(chunk: Node3D, lists: Dictionary, small: bool, tile: Node3D) -> void:
     var plot := Plot.new()
@@ -86,6 +103,8 @@ func plant(chunk: Node3D, lists: Dictionary, small: bool, tile: Node3D) -> void:
         var k := Kind.new()
         k.kit = kit
         k.small = small
+        k.smooth = small and kit in SMOOTH
+        k.side = FINE if k.smooth else 4
         k.data = lists[kit][0]
         var counts: PackedInt32Array = lists[kit][1]
         k.first.append(0)
@@ -96,17 +115,17 @@ func plant(chunk: Node3D, lists: Dictionary, small: bool, tile: Node3D) -> void:
             top -= 1
         for level in top:
             _mesh(kit, level)
-        var table: Array = SPECIAL.get(kit, SMALL) if small else (TREE if kit in BIG or kit in BROAD or kit == "apple" else LIMITS.get(kit, LARGE))
-        k.limits = table.duplicate()
-        while k.limits.size() > top + 1:
-            k.limits.remove_at(k.limits.size() - 2)
+        k.limits = reaches(kit, small).duplicate()
         k.last = CARDS if pictures.has(kit) else GONE
-        if kit == "apple":
-            k.limits[-1] = LARGE[-1]
+        if k.last == GONE and k.limits.size() > 3:
+            k.limits.resize(3)
+        while k.last == GONE and k.limits.size() > top + 1:
+            k.limits.remove_at(k.limits.size() - 2)
         k.level.resize(k.data.size() / 20)
         k.level.fill(GONE)
-        k.whole.resize(16)
+        k.whole.resize(k.side * k.side)
         k.whole.fill(-2)
+        k.many.resize(k.whole.size())
         plot.kinds.append(k)
     plots[chunk] = plot
     coming.append(plot)
@@ -204,6 +223,9 @@ func _look_at(plot: Plot, from: Vector2) -> Array:
     var out := []
     var cards := {}
     for k in plot.kinds:
+        if k.smooth:
+            _look_at_grass(plot, k, from, out)
+            continue
         if k.at.is_empty():
             _measure(plot, k)
         var dirty := {}
@@ -239,6 +261,10 @@ func _look_at(plot: Plot, from: Vector2) -> Array:
                 k.level[i] = now_
                 dirty[was] = dirty.get(was, 0) | (1 << square)
                 dirty[now_] = dirty.get(now_, 0) | (1 << square)
+        if dirty.has(BOTH):
+            for level: int in [2, CARDS]:
+                dirty[level] = dirty.get(level, 0) | dirty[BOTH]
+            dirty.erase(BOTH)
         for level: int in dirty:
             if level == GONE:
                 continue
@@ -255,7 +281,7 @@ func _look_at(plot: Plot, from: Vector2) -> Array:
                 for j in wide:
                     for i in wide:
                         _gather(k, level, corner + i + j * 4, k.data, numbers)
-                out.append([k, level * 16 + corner, numbers])
+                out.append([k, level * 64 + corner, numbers])
     for group: String in cards:
         var numbers := PackedFloat32Array()
         for k in plot.kinds:
@@ -265,19 +291,75 @@ func _look_at(plot: Plot, from: Vector2) -> Array:
         out.append([group, 0, numbers])
     return out
 
+func _look_at_grass(plot: Plot, k: Kind, from: Vector2, out: Array) -> void:
+    if k.luck.is_empty():
+        k.luck.resize(k.data.size() / 20)
+        for i in k.luck.size():
+            k.luck[i] = luck_at(plot.at.x + k.data[i * 20 + 3], plot.at.y + k.data[i * 20 + 11])
+    var dirty := {}
+    for square in k.whole.size():
+        var a := k.first[square]
+        var b := k.first[square + 1]
+        if a == b:
+            continue
+        var low := plot.at + Vector2(square % FINE, square / FINE) * SQUARE
+        var far := from.distance_to(from.clamp(low, low + Vector2.ONE * SQUARE))
+        var was := k.whole[square]
+        var level := GONE
+        for i in k.limits.size():
+            if far < k.limits[i] - (HOLDS if i < was else 0.):
+                level = i
+                break
+        var n := 0
+        if level != GONE:
+            # Whose end is nearer than that has sunk into the ground.
+            var share := (far - 1.) / float(k.limits[-1])
+            var luck := 1. if share < .30 else .3 + .7 * clampf((.88 - share) / .58, 0., 1.)
+            luck = ceilf(luck * STEPS) / STEPS
+            n = b - a if luck >= 1. else _until(k.luck, a, b, luck) - a
+        if level == was and n == k.many[square]:
+            continue
+        k.whole[square] = level
+        k.many[square] = n
+        for l: int in [was, level]:
+            if l >= 0 and l != GONE:
+                var wide: int = WIDE_SMOOTH[l]
+                dirty[l * 64 + square % FINE / wide * wide + square / FINE / wide * wide * FINE] = true
+    for key: int in dirty:
+        var level := key / 64
+        var corner := key % 64
+        var numbers := PackedFloat32Array()
+        for j: int in WIDE_SMOOTH[level]:
+            for i: int in WIDE_SMOOTH[level]:
+                var square := corner + i + j * FINE
+                if k.whole[square] == level and k.many[square]:
+                    numbers.append_array(k.data.slice(k.first[square] * 20, (k.first[square] + k.many[square]) * 20))
+        out.append([k, key, numbers])
+
+## The first from a to b that is not below `luck`; they go up.
+static func _until(those: PackedFloat32Array, a: int, b: int, luck: float) -> int:
+    while a < b:
+        var m := (a + b) / 2
+        if those[m] < luck:
+            a = m + 1
+        else:
+            b = m
+    return a
+
 static func _gather(k: Kind, level: int, square: int, from: PackedFloat32Array, into: PackedFloat32Array) -> void:
     var a := k.first[square]
     var b := k.first[square + 1]
     if a == b:
         return
-    if k.whole[square] == level:
+    var shared := level == CARDS or level == 2
+    if k.whole[square] == level or shared and k.whole[square] == BOTH:
         into.append_array(from.slice(a * 20, b * 20))
         return
     if k.whole[square] != -1:
         return
     var start := -1
     for i in range(a, b + 1):
-        var is_ := i < b and k.level[i] == level
+        var is_ := i < b and (k.level[i] == level or shared and k.level[i] == BOTH)
         if is_ and start < 0:
             start = i
         elif not is_ and start >= 0:
@@ -358,15 +440,15 @@ func _patch(plot: Plot, k: Kind, key: int, numbers: PackedFloat32Array) -> void:
             node.visible = false
         return
     if not node:
-        var level := key / 16
-        var wide: int = (WIDE_SMALL if k.small else WIDE)[level]
-        var corner := key % 16
+        var level := key / 64
+        var wide: int = (WIDE_SMOOTH if k.smooth else (WIDE_SMALL if k.small else WIDE))[level]
+        var corner := key % 64
         var most := 0
         var box := AABB()
         var size: Array = reach[k.kit + str(level)]
         for j in wide:
             for i in wide:
-                var square := corner + i + j * 4
+                var square := corner + i + j * k.side
                 most += k.first[square + 1] - k.first[square]
                 box = _around(box, k.data, k.first[square], k.first[square + 1], size)
         node = _new(plot, "%s_%d" % [k.kit, level], _mesh(k.kit, level), most, box)

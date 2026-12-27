@@ -1,7 +1,6 @@
-"""Tree textures from Poly Haven (CC0): the `needles` atlas and the tiling bark sets. Each spray
-in the atlas is one flat fan: a main stem with scanned twigs of fir_tree_01 / pine_tree_01 laid
-left and right of it, with sky between them.  Also holds the small numba rasteriser that
-tools/trees.py uses.  Run: python3 tools/cards.py
+"""Tree textures from Poly Haven (CC0): the `needles` atlas and the tiling bark sets. A picture is a whole
+branch: a main stem, on it side shoots of their own, and on those the scanned twigs of fir_tree_01 / pine_tree_01.
+Also holds the small numba rasteriser that tools/trees.py uses.  Run: python3 tools/cards.py
 """
 import json, os, subprocess
 import cv2
@@ -12,9 +11,11 @@ from scipy import ndimage
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CACHE, ART, SRC = (os.path.join(ROOT, p) for p in ('tools/cache/trees', 'art', 'source'))
-ATLAS = 2048
+FINE = 1.5  # the cells below are for a sheet 2048 wide; it is that much larger
+ATLAS = int(2048 * FINE)  # how wide it is, and
+HIGH = int(2560 * FINE)  # how high
 SS = 2  # supersampling while composing
-TINT = {'fir': (0.5, 0.6, 0.74), 'pine': (0.62, 0.86, 1.05)}  # keeps needle albedo in 0.03-0.09
+TINT = {'fir': (0.5, 0.6, 0.74), 'pine': (0.42, 0.66, 0.80)}  # keeps needle albedo in 0.03-0.09
 
 # scanned twigs in the source textures: name: (tree, a point on it, its base, its tip), 2048 px
 TWIGS = {
@@ -29,19 +30,22 @@ TWIGS = {
 
 # name: (kind, seed, cell x, y, w, h, length of the real thing in metres)
 CARDS = {
-    'fir_a': ('fir', 1, 0, 0, 512, 1152, 1.7),
-    'fir_b': ('fir', 2, 512, 0, 512, 1152, 1.7),
-    'fir_c': ('fir', 3, 1024, 0, 512, 1152, 1.6),
-    'fir_d': ('fir', 4, 1536, 0, 512, 1152, 1.6),
-    'pine_a': ('pine', 5, 0, 1152, 448, 896, 1.6),
-    'pine_b': ('pine', 6, 448, 1152, 448, 896, 1.5),
-    'pine_c': ('pine', 7, 896, 1152, 448, 896, 1.5),
-    'fir_tip': ('fir_tip', 8, 1344, 1152, 352, 448, 0.75),
-    'pine_tip': ('pine_tip', 9, 1344, 1600, 352, 448, 0.6),
-    'dead': ('dead', 10, 1696, 1152, 352, 640, 1.6),
+    'fir_a': ('bough', 1, 0, 0, 680, 1040, 3.5),
+    'fir_b': ('bough', 2, 680, 0, 680, 1040, 3.5),
+    'fir_c': ('bough', 3, 1360, 0, 680, 1040, 3.5),
+    'fir_d': ('spray', 4, 1536, 1040, 512, 800, 1.8),
+    'pine_a': ('pad', 5, 0, 1040, 512, 800, 2.6),
+    'pine_b': ('pad', 6, 512, 1040, 512, 800, 2.6),
+    'pine_c': ('pad', 7, 1024, 1040, 512, 800, 2.6),
+    'comb_a': ('comb', 11, 0, 1880, 1024, 320, 0.8),
+    'comb_b': ('comb', 12, 0, 2200, 1024, 320, 0.8),
+    'fir_tip': ('fir_tip', 8, 1024, 1880, 384, 512, 0.75),
+    'dead': ('dead', 10, 1408, 1880, 352, 640, 1.6),
 }
 # opaque bark patches, so that the most distant trunks can share the needles material: x, y, w, h
-PATCHES = {'bark_fir': (1696, 1792, 176, 256), 'bark_pine': (1872, 1792, 176, 256)}
+PATCHES = {'bark_fir': (1760, 1880, 144, 256), 'bark_pine': (1904, 1880, 144, 256)}
+CARDS = {k: (*v[:2], *(int(q * FINE) for q in v[2:6]), v[6]) for k, v in CARDS.items()}
+PATCHES = {k: tuple(int(q * FINE) for q in v) for k, v in PATCHES.items()}
 # fir fans: twigs per side, twig length (x card width), twigs missing
 FIR = {1: (11, 0.60, 0.0), 2: (9, 0.62, 0.0), 3: (8, 0.56, 0.12), 4: (10, 0.58, 0.08)}
 
@@ -266,31 +270,78 @@ def fir_fan(c, rng, twigs, seed):
     c.twig(twigs['shoot'], along(stem, 0.5)[0], along(stem, 0.5)[1], c.h * 0.12, 0.8)
 
 
-def pine_fan(c, rng, twigs, seed):
-    stem = stem_line(rng, c.w, c.h, 0.02)
-    stem[:, 1] = np.linspace(c.h - 4, c.h * 0.27, len(stem))
+def shoots(twigs, rng):
+    """Side shoots of a branch, each put together from the scanned twigs, to be laid down as twigs themselves."""
+    out = []
+    for seed in (1, 2, 4, 1, 2):
+        c = Canvas(760, 760, 420)
+        fir_fan(c, rng, twigs, seed)
+        a = c.alpha[..., None]
+        solid = c.alpha > 0.3
+        out.append((pad(c.colour / np.maximum(a, 1e-3), solid).astype(np.float32), c.alpha.copy(), pad(c.normal / np.maximum(a, 1e-3), solid).astype(np.float32),
+                    np.array([c.w / 2, c.h - 4.0]), np.array([c.w / 2, c.h * 0.05])))
+    return out
 
-    def cluster(at, heading, size, shade, n):
-        for k in range(n):
-            a = heading + (k - (n - 1) / 2) * 0.62 + rng.uniform(-0.15, 0.15)
-            c.twig(twigs[['tuft', 'tuft2'][rng.integers(2)]], at, a, size * rng.uniform(0.85, 1.15),
-                   shade * rng.uniform(0.82, 1.12), squash=1.05)
 
-    branches = [(0.3, -1), (0.45, 1), (0.66, -1), (0.8, 1)]
-    for t, side in branches:
+def bough(c, rng, twigs, seed):
+    """A whole branch of a spruce from above: side shoots to the left and right, longest a third of the way out, shorter to the tip."""
+    own = shoots(twigs, rng)
+    stem = stem_line(rng, c.w, c.h, 0.010)
+    n = 8
+    layers = []
+    for side in (-1, 1):
+        for i in range(n):
+            t = (i + rng.uniform(0.25, 0.75) + (0.5 if side > 0 else 0.0)) / (n + 0.8)
+            reach = np.interp(t, [0, 0.10, 0.30, 0.60, 0.85, 1], [0.40, 0.66, 0.74, 0.62, 0.44, 0.30]) * rng.uniform(0.84, 1.08)
+            angle = side * np.radians(np.interp(t, [0, 1], [70, 36]) + rng.uniform(-7, 7))
+            layers.append((0.35 + 0.65 * rng.random(), 0.02 + t * 0.90, angle, c.width * reach, 0.62))
+        for i in range(5):  # darker, shorter ones under them, near the stem
+            t = rng.uniform(0.04, 0.80)
+            layers.append((rng.uniform(0, 0.3), t, side * np.radians(rng.uniform(30, 80)), c.width * np.interp(t, [0, 0.3, 1], [0.24, 0.36, 0.20]), 0.9))
+    for order, t, angle, length, slim in sorted(layers, key=lambda l: l[0]):
         at, heading = along(stem, t)
-        angle = heading + side * rng.uniform(0.75, 1.1)
-        length = c.width * rng.uniform(0.27, 0.36) * (1.15 - 0.3 * t)
-        end = at + length * np.array([np.sin(angle), -np.cos(angle)])
-        mid = (at + end) / 2 + (0, length * 0.08)
-        c.stick([at, mid, end], c.width * 0.022, c.width * 0.012, WOOD)
-        cluster(mid, angle + side * 0.5, c.h * 0.11, 0.62, 2)
-        cluster(end, angle - side * 0.3, c.h * 0.16, 0.95, 4 if seed != 6 else 3)
-    for t in (0.55, 0.73, 0.9):  # short growth on the stem itself
-        at, heading = along(stem, t)
-        cluster(at, heading + rng.choice([-1, 1]) * 0.6, c.h * 0.085, 0.6, 2)
-    c.stick(stem, c.width * 0.035, c.width * 0.015, WOOD)
-    cluster(stem[-1], along(stem, 1.0)[1], c.h * 0.2, 1.05, 4)
+        c.twig(own[rng.integers(len(own))], at, heading + angle, length, 0.50 + 0.58 * order, squash=slim * rng.uniform(0.9, 1.1))
+    c.stick(stem[:6], c.width * 0.016, c.width * 0.006, WOOD)
+    at, heading = along(stem, 0.90)
+    for k in (-0.55, 0.55, 0.0):
+        c.twig(own[rng.integers(len(own))], at, heading + k, c.h * 0.17, 1.0, squash=0.7)
+
+
+def comb(c, rng, twigs):
+    """What hangs from a branch of a spruce, from the side. The stem runs along the top."""
+    for i in range(46):
+        t = (i * 0.618034) % 1
+        long_ = c.h * np.interp(t, [0, 0.15, 0.5, 1], [0.55, 0.9, 0.86, 0.45]) * rng.uniform(0.6, 1.05)
+        order = i / 46
+        name = ['two', 'three', 'nine'][rng.integers(3)]
+        c.twig(twigs[name], (c.w / 2 + (t - 0.5) * c.width * 0.93, c.h * 0.03), np.pi + rng.normal(0, 0.20) - 0.25 * (t - 0.2), long_, 0.40 + 0.55 * order, squash=0.85)
+
+
+def pad_(c, rng, twigs):
+    """The end of a pine's limb: tufts close together, dark ones behind and light ones in front."""
+    middle = np.array([c.w / 2, c.h * 0.44])
+    half = np.array([c.width * 0.40, c.h * 0.31])
+    stem = np.array([[c.w / 2, c.h - 4], [c.w / 2 + c.width * 0.02, c.h * 0.8], [c.w / 2 - c.width * 0.01, c.h * 0.62], middle])
+    ends = []
+    for i in range(15):
+        a = i * 2.39996 + rng.uniform(-0.3, 0.3)
+        q = np.sqrt((i + 0.5) / 15) * rng.uniform(0.88, 1.05)
+        ends.append(middle + half * q * (np.cos(a), np.sin(a)))
+    c.stick(stem, c.width * 0.040, c.width * 0.020, WOOD)
+    for e in ends:
+        t = np.clip((stem[0, 1] - e[1]) / (stem[0, 1] - middle[1]) * 0.75, 0.25, 0.97)
+        at, _ = along(stem, t)
+        c.stick([at, (at + e) / 2 + (0, c.h * 0.012), e], c.width * 0.016, c.width * 0.008, WOOD)
+    size = c.h * 0.125
+    for layer, (n, shade) in enumerate(((3, 0.46), (4, 0.70), (4, 1.0))):
+        for k in rng.permutation(len(ends)):
+            e = ends[k]
+            out = e - middle
+            heading = np.arctan2(out[0], -out[1]) * 0.75
+            for j in range(n):
+                a = heading + (j - (n - 1) / 2) * 0.70 + rng.uniform(-0.25, 0.25)
+                at = e + rng.normal(0, size * 0.16, 2) + (0, size * (0.22 - 0.12 * layer))
+                c.twig(twigs[['tuft', 'tuft2'][rng.integers(2)]], at, a, size * rng.uniform(0.85, 1.2), shade * rng.uniform(0.85, 1.12) * (1.06 - 0.25 * (e[1] - middle[1]) / half[1]), squash=1.1)
 
 
 def dead_fan(c, rng):
@@ -313,10 +364,14 @@ def make_card(name, twigs, atlas_col, atlas_nor):
     kind, seed, cx, cy, cw, ch, metres = CARDS[name]
     rng = np.random.default_rng(seed)
     c = Canvas(cw * SS * 3 // 2, ch * SS, cw * SS)
-    if kind == 'fir':
+    if kind == 'bough':
+        bough(c, rng, twigs, seed)
+    elif kind == 'spray':
         fir_fan(c, rng, twigs, seed)
-    elif kind == 'pine':
-        pine_fan(c, rng, twigs, seed)
+    elif kind == 'comb':
+        comb(c, rng, twigs)
+    elif kind == 'pad':
+        pad_(c, rng, twigs)
     elif kind == 'dead':
         dead_fan(c, rng)
     elif kind == 'fir_tip':
@@ -342,6 +397,12 @@ def make_card(name, twigs, atlas_col, atlas_nor):
     a = np.clip(cov * 1.3, 0, 1)
     solid = a > 0.15
     colour = np.clip(pad(colour, solid), 0, 0.3)
+    if kind in ('bough', 'comb', 'pad', 'spray'):
+        # The smallest gaps between the needles are closed with something dark: they would only flicker.
+        whole = cv2.morphologyEx(a.astype(np.float32), cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7) if kind != 'pad' else (9, 9)))
+        new = np.clip(whole - a, 0, 1)[..., None]
+        colour = colour * (1 - new) + colour * 0.42 * new
+        a = whole
     atlas_col[cy:cy + ch, cx:cx + cw, :3] = to_srgb(colour)
     atlas_col[cy:cy + ch, cx:cx + cw, 3] = (a * 255 + 0.5).astype(np.uint8)
     atlas_nor[cy:cy + ch, cx:cx + cw] = ((pad(n, solid) * 0.5 + 0.5) * 255 + 0.5).astype(np.uint8)
@@ -354,7 +415,7 @@ def make_card(name, twigs, atlas_col, atlas_nor):
     print(f'{name}: {2 * used * per_px:.2f} x {metres} m, {len(rows) / cv2.contourArea(hull):.0%} of outline covered, '
           f'mean albedo {mean.round(3)}')
     # rect in the atlas (0..1, glTF convention: v down) and its size in metres
-    return {'uv': [(cx + cw / 2 - used) / ATLAS, (cy + top) / ATLAS, (cx + cw / 2 + used) / ATLAS, (cy + ch - 2) / ATLAS],
+    return {'uv': [(cx + cw / 2 - used) / ATLAS, (cy + top) / HIGH, (cx + cw / 2 + used) / ATLAS, (cy + ch - 2) / HIGH],
             'size': [2 * used * per_px, metres], 'colour': mean.tolist()}
 
 
@@ -379,7 +440,7 @@ def bark_patch(name, atlas_col, atlas_nor):
         atlas[y:y + h, x:x + w, :3] = (im * 0.3 + im.mean((0, 1)) * 0.7 + 0.5).astype(np.uint8)
     atlas_col[y:y + h, x:x + w, 3] = 255
     # the rect used is inset so that the mips stay opaque
-    return {'uv': [(x + 32) / ATLAS, (y + 32) / ATLAS, (x + w - 32) / ATLAS, (y + h - 32) / ATLAS]}
+    return {'uv': [(x + 32) / ATLAS, (y + 32) / HIGH, (x + w - 32) / ATLAS, (y + h - 32) / HIGH]}
 
 
 def main():
@@ -388,8 +449,8 @@ def main():
     os.makedirs(SRC, exist_ok=True)
     bark_set('bark_fir', 'bark_brown_02', 0.09)
     bark_set('bark_pine', 'pine_bark', 0.095, 0.8)
-    col = np.zeros((ATLAS, ATLAS, 4), np.uint8)
-    nor = np.full((ATLAS, ATLAS, 3), 128, np.uint8)
+    col = np.zeros((HIGH, ATLAS, 4), np.uint8)
+    nor = np.full((HIGH, ATLAS, 3), 128, np.uint8)
     nor[..., 2] = 255
     twigs = load_twigs()
     meta = {name: make_card(name, twigs, col, nor) for name in CARDS}

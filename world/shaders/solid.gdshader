@@ -11,8 +11,16 @@ varying vec3 across;
 varying vec3 shade; // sun, sky, tone
 varying float glow;
 varying vec4 mist;
+varying float rough; // how much of the relief is left: the next level has none
 
 void vertex() {
+    float next = ready(MODEL_MATRIX, MAIN_CAM_INV_VIEW_MATRIX[3].xyz);
+    if (swap.z < .5) {
+        VERTEX += CUSTOM0.xyz * next;
+    } else if (swap.z > 1.5) {
+        VERTEX *= 1. - next;
+    }
+    rough = 1. - next;
     vec3 at = (MODEL_MATRIX * vec4(VERTEX, 1.)).xyz;
     shade = vec3(sun_at(suns_of(INSTANCE_CUSTOM), VERTEX) * min(1., COLOR.r * 2.5), sky_at(COLOR.a, COLOR.r, VERTEX), .84 + .32 * fract(COLOR.b * 7.31));
     glow = sun_at(lamps_of(INSTANCE_CUSTOM), VERTEX);
@@ -28,7 +36,7 @@ void fragment() {
 #ifdef FLAT
     vec3 n = normalize(up);
 #else
-    vec2 b = texture(relief, UV).xy * 2. - 1.;
+    vec2 b = (texture(relief, UV).xy * 2. - 1.) * rough;
     vec3 n = normalize(normalize(along) * b.x + normalize(across) * b.y + normalize(up) * sqrt(max(.05, 1. - dot(b, b))));
 #endif
     vec3 l = lit(n, shade.x, shade.y, 0.) + by_lamps(n, glow);

@@ -528,9 +528,6 @@ def low_plant(kit, lod):
     if kit == 'flowers_b':
         return clumped(22, ['poppy', 'cornflower'], pick(14, 12, 4), 0.34, pick(0.4, 0.42, 0.65), 0.55, pick(2, 1, 1),
                        (0.05, 0.4), sway=0.8)
-    if kit == 'meadow':
-        return clumped(23, ['meadow'], pick(12, 10, 3), 0.2, pick(0.38, 0.42, 0.7), 0.72, pick(2, 1, 1),
-                       (0.05, 0.4), 0.25, (0.45, 1.0), 1.0)
     if kit == 'nettles':
         return clumped(24, ['nettle'], pick(15, 12, 4), 0.34, pick(0.36, 0.4, 0.66), 0.82, pick(2, 1, 1),
                        (0.0, 0.35), ao=(0.4, 1.0), sway=0.5)
@@ -619,7 +616,7 @@ def far_atlas(lod0s, tex):
 
 TREES = {'linden': (linden, (8000, 2200, 450)), 'oak': (oak, (6500, 1700, 380)), 'birch': (birch, (5000, 1400, 320)),
          'apple': (apple, (4000, 1100, 240)), 'willow': (willow, (5500, 1500, 320)), 'bush_b': (bush, (600, 180, 40))}
-LOW = {'wheat': (96, 40, 12), 'flowers_a': (60, 24, 8), 'flowers_b': (60, 24, 8), 'meadow': (48, 20, 6),
+LOW = {'wheat': (96, 40, 12), 'flowers_a': (60, 24, 8), 'flowers_b': (60, 24, 8),
        'cabbage': (80, 28, 8), 'herbs': (90, 32, 10), 'nettles': (90, 32, 10), 'reeds': (80, 30, 10)}
 LIMITS = dict({k: v[1] for k, v in TREES.items()}, hedge=(700, 200, 40), **LOW)
 
