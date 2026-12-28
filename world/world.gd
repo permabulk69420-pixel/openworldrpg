@@ -11,6 +11,7 @@ const LAND_MID := 124.
 const LAND_FAR := 205.
 const TOWN_MID := 58.
 const TOWN_FAR := 172.
+const HOLDS := 2. # metres beyond that before anything changes back
 const OUTDOORS := 2 # the layer of land and houses, so that nobody sees them from a room
 const SPARE := 1100 # microseconds of a frame that may go to putting pieces in or taking them out
 
@@ -22,6 +23,23 @@ class Chunk:
     var mid: Node3D
     var tile: Node3D
     var block: Node3D # that and three others in one, for when none of the four has more
+    var parts: Array[Part] = []
+
+## Something of a chunk that there are several versions of, of which exactly one is ever shown. The engine has visibility
+## parents for this, but it loses count of them after many pieces have come and gone, and then there is a hole in the land.
+class Part:
+    var tile: Node3D # as it is far off, if there is such a one,
+    var ends := INF # and how near it stays that
+    var at: Vector3
+    var close := false
+    var pairs: Array[Pair] = []
+
+class Pair:
+    var mid: Node3D
+    var near: Node3D
+    var ends := INF # how far out the near one goes
+    var at: Vector3
+    var fine := true
 
 var chunks: Dictionary[Vector2i, Chunk] = {}
 var far: Node3D
@@ -35,6 +53,7 @@ var fine := false
 var growth: Node3D
 var thins: Array[MultiMeshInstance3D] = [] # the far trees, of which fewer are drawn the further off they are
 var going: Array[Node3D] = [] # those on their way out
+var busy: Array[Chunk] = [] # those with more than their tile
 var turn := 0 # counts the frames, for what need not be done in every one
 var here := Vector3(1., 1., 0.)
 var stream: PackedVector3Array
@@ -97,7 +116,7 @@ func _ready() -> void:
         if _away(c) < MID[0]:
             _join(c, false, load(_path(c, false)))
     for c: Chunk in chunks.values():
-        _share(c)
+        _link(c)
     growth.now(player.global_position)
     for node in thins:
         _thin(node)
@@ -123,6 +142,8 @@ func _process(delta: float) -> void:
     if turn % 8 == 0:
         _flow(1. - pow(.9, 8.))
     _thin(thins[turn % thins.size()])
+    for i in mini(12, busy.size()):
+        _pick(busy[(turn * 12 + i) % busy.size()])
     # One of these things a frame at most.
     if growth.tend(player.global_position):
         return
@@ -278,8 +299,7 @@ func _wake_one(node: Node) -> void:
     if many and many.instance_count > 0 and many.use_custom_data:
         many.set_instance_custom_data(0, many.get_instance_custom_data(0))
 
-## The player goes into a room. The land and the houses stay where they are, and only his eyes no longer see them: when so
-## many pieces are hidden and shown again the engine forgets which of them waits for which, and whole houses are missing.
+## The player goes into a room. The land and the houses stay where they are, and only his eyes no longer see them.
 func stay_behind(eyes: Camera3D) -> void:
     eyes.cull_mask &= ~OUTDOORS
     var kept: Array = [far, root] + going
@@ -306,40 +326,73 @@ func _outdoors(node: Node) -> void:
 ## Four tiles are drawn as one where that will do.
 func _share(c: Chunk) -> void:
     var four := chunks.values().filter(func(o: Chunk) -> bool: return o.block == c.block)
-    var whole := four.all(func(o: Chunk) -> bool: return o.mid == null)
+    var whole := four.all(func(o: Chunk) -> bool: return o.mid == null and o.near == null)
     if whole == c.block.visible and c.block.has_meta("told"):
         return
     c.block.set_meta("told", true)
     c.block.visible = whole
     for o: Chunk in four:
         for node: Node3D in o.tile.get_children():
-            if node.name != &"Town":
-                node.visible = not whole and not (o.mid and node is MultiMeshInstance3D and growth.plots.has(o.mid) and not growth.plots[o.mid].fresh)
+            if node is MultiMeshInstance3D:
+                node.visible = not whole and not (o.mid and growth.plots.has(o.mid) and not growth.plots[o.mid].fresh)
+        _pick(o)
 
-## Tell each version of a chunk when to give way, which depends on what is loaded.
+## Find out which versions there are of everything in a chunk, whenever one of them has come or gone.
 func _link(c: Chunk) -> void:
-    _share(c)
-    if c.mid:
-        for node: GeometryInstance3D in c.mid.get_children():
-            var land := node.name == &"Land"
-            var town := node.name.begins_with("Town")
-            node.visibility_range_begin = (LAND_MID if land else TOWN_MID) if c.near else 0.
-            node.visibility_range_begin_margin = 2.
-            var up := c.tile.get_node_or_null("Land" if land else "Town") if land or town else null
-            if up:
-                node.visibility_parent = node.get_path_to(up)
-    for node: GeometryInstance3D in c.tile.get_children():
-        if node is MultiMeshInstance3D:
+    c.parts.clear()
+    var land := Part.new()
+    var town := Part.new()
+    var rest := Part.new() # there is nothing of it on the tile
+    land.tile = c.tile.get_node_or_null("Land")
+    town.tile = c.tile.get_node_or_null("Town")
+    land.ends = LAND_FAR
+    town.ends = TOWN_FAR
+    var those := {}
+    for from: Node3D in [c.mid, c.near]:
+        if not from:
             continue
-        node.visibility_range_begin = (LAND_FAR if node.name == &"Land" else TOWN_FAR) if c.mid else 0.
-        node.visibility_range_begin_margin = 2.
-    if c.near:
-        for node in c.near.get_children():
-            if node is not GeometryInstance3D:
+        for node: Node in from.get_children():
+            if node is not GeometryInstance3D or from == c.near and not (node.name == &"Land" or node.name.begins_with("Town") or those.has(node.name)):
                 continue
-            var up := c.mid.get_node_or_null(NodePath(node.name)) if c.mid else null
-            if up:
-                node.visibility_parent = node.get_path_to(up)
+            var pair: Pair = those.get(node.name)
+            if not pair:
+                pair = Pair.new()
+                pair.at = _middle(node)
+                those[node.name] = pair
+                (land if node.name == &"Land" else (town if node.name.begins_with("Town") else rest)).pairs.append(pair)
+            if from == c.mid:
+                pair.mid = node
+                pair.ends = LAND_MID if node.name == &"Land" else TOWN_MID
+            else:
+                pair.near = node
+    for part: Part in [land, town, rest]:
+        if part.tile or part.pairs:
+            part.at = _middle(part.tile) if part.tile else Vector3.ZERO
+            if not c.mid:
+                part.ends = INF
+            c.parts.append(part)
+    busy.erase(c)
+    if c.mid or c.near:
+        busy.append(c)
+    _share(c)
+    _pick(c)
+
+func _middle(node: GeometryInstance3D) -> Vector3:
+    return (node.global_transform * node.get_aabb()).get_center()
+
+## Show the one version of everything in a chunk that is right for where the player is.
+func _pick(c: Chunk) -> void:
+    var eye := player.global_position + Vector3.UP * 1.6
+    for part in c.parts:
+        part.close = not part.pairs.is_empty() and (part.tile == null or eye.distance_to(part.at) < part.ends + (HOLDS if part.close else 0.))
+        if part.tile:
+            part.tile.visible = not part.close and not (c.block.visible and part.tile.name == &"Land")
+        for pair in part.pairs:
+            pair.fine = pair.near != null and (pair.mid == null or eye.distance_to(pair.at) < pair.ends + (HOLDS if pair.fine else 0.))
+            if pair.mid:
+                pair.mid.visible = part.close and not pair.fine
+            if pair.near:
+                pair.near.visible = part.close and pair.fine
 
 ## What sun, sky and lamplight reaches the player, for the hands.
 func _shade(delta: float) -> void:

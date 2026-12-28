@@ -17,12 +17,6 @@ const GROUND := 6
 const PICTURES := 8
 const LAND_FAR := 10
 const WATER := 12
-## Trees one cannot see through, and how far out the dark heart of the crown reaches at each level: the share of the leaves
-## that is nearer to the stem. It hides whatever stands behind it, which else would all be drawn. Close by one sees between
-## the branches of a fir, and it would look like another tree inside the tree: none there.
-const HEARTS := {"linden": [.12, .22, .36], "oak": [.12, .22, .36], "willow": [.12, .22, .36], "hedge": [.5, .5, .5]}
-## Where the trees of a thicket stand (tools/trees.py): each has a heart of its own.
-const STANDS := {"thicket": [Vector2(0, 0), Vector2(1.45, .75), Vector2(-1.25, 1.), Vector2(.15, -1.5)]}
 const ROCK := 5
 
 var info: Dictionary
@@ -81,10 +75,10 @@ func run() -> void:
 
 # --- models ----------------------------------------------------------------------------------
 
-func material(kit: String, set_name: String, level: int, height: float, half: Vector2, solid := false) -> ShaderMaterial:
+func material(kit: String, set_name: String, level: int, height: float, half: Vector2) -> ShaderMaterial:
     var flat := level > 0
-    var leaf := set_name in LEAFY and not solid
-    var path := "res://world/materials/%s_%s%s.res" % [kit, set_name, "_heart" if solid else ["", "_mid", "_far"][level]]
+    var leaf := set_name in LEAFY
+    var path := "res://world/materials/%s_%s%s.res" % [kit, set_name, ["", "_mid", "_far"][level]]
     if made.has(path):
         return made[path]
     var m := ShaderMaterial.new()
@@ -181,7 +175,6 @@ func kits() -> void:
                     st.create_from_arrays(a)
                     st.generate_tangents()
                     a = st.commit_to_arrays()
-                var solid := []
                 var format := Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES if leaf else 0
                 if way:
                     assert(way.size() == a[Mesh.ARRAY_VERTEX].size() * 8)
@@ -190,12 +183,6 @@ func kits() -> void:
                 mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, format)
                 a[Mesh.ARRAY_CUSTOM0] = null
                 mesh.surface_set_material(mesh.get_surface_count() - 1, material(kit, set_name, level, whole.end.y, half))
-                if leaf and HEARTS.has(kit) and HEARTS[kit][level] > 0.:
-                    for one: Array in stand(a, STANDS.get(kit, [])):
-                        solid = both(solid, heart(one, HEARTS[kit][level], kit == "hedge", kit.begins_with("fir") or kit == "thicket", kit == "thicket"))
-                if solid:
-                    mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, solid)
-                    mesh.surface_set_material(mesh.get_surface_count() - 1, material(kit, set_name, 1, whole.end.y, half, true))
             ResourceSaver.save(mesh, "res://world/kits/%s_LOD%d.res" % [kit, level], ResourceSaver.FLAG_COMPRESS)
         scene.free()
     # A flat card for the far trees, one metre high and half as wide. It has five pairs of corners, from the foot up, and the
@@ -232,185 +219,6 @@ func ways(a: Array) -> PackedByteArray:
         out.encode_half(i * 8 + 2, xy[i].y)
         out.encode_half(i * 8 + 4, z[i * wide])
     return out
-
-## Those triangles alone, without the corners that nobody needs any more.
-func only(a: Array, index: PackedInt32Array) -> Array:
-    var new := {}
-    for k in index:
-        if not new.has(k):
-            new[k] = new.size()
-    var out := a.duplicate()
-    for i in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_COLOR, Mesh.ARRAY_TEX_UV]:
-        if a[i] == null:
-            continue
-        var to: Variant = a[i].duplicate()
-        to.resize(new.size())
-        for k: int in new:
-            to[new[k]] = a[i][k]
-        out[i] = to
-    out[Mesh.ARRAY_INDEX] = PackedInt32Array(Array(index).map(func(k: int) -> int: return new[k]))
-    return out
-
-func both(a: Array, b: Array) -> Array:
-    if a.is_empty() or b.is_empty():
-        return b if a.is_empty() else a
-    var out := []
-    out.resize(Mesh.ARRAY_MAX)
-    for i in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_COLOR, Mesh.ARRAY_TEX_UV]:
-        out[i] = a[i] + b[i]
-    var index: PackedInt32Array = a[Mesh.ARRAY_INDEX].duplicate()
-    for k: int in b[Mesh.ARRAY_INDEX]:
-        index.append(k + a[Mesh.ARRAY_VERTEX].size())
-    out[Mesh.ARRAY_INDEX] = index
-    return out
-
-## The leaves of several trees, by which of them each triangle is nearest to.
-func stand(a: Array, feet: Array) -> Array:
-    if feet.is_empty():
-        return [a]
-    var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
-    var index: PackedInt32Array = a[Mesh.ARRAY_INDEX]
-    var whose := feet.map(func(_f: Vector2) -> Array: return [])
-    for i in range(0, index.size(), 3):
-        var p := (v[index[i]] + v[index[i + 1]] + v[index[i + 2]]) / 3.
-        var best := 0
-        for k in feet.size():
-            if feet[k].distance_squared_to(Vector2(p.x, p.z)) < feet[best].distance_squared_to(Vector2(p.x, p.z)):
-                best = k
-        whose[best].append_array([index[i], index[i + 1], index[i + 2]])
-    return whose.map(func(three: Array) -> Array: return only(a, PackedInt32Array(three)))
-
-## A closed, dark shape inside a crown: a few rings, each round the middle of the leaves at its height.
-func heart(leaves: Array, share: float, square: bool, skirts := false, plain := false) -> Array:
-    var RINGS := 4 if plain else 6
-    var SIDES := 4 if plain else 7
-    var v: PackedVector3Array = leaves[Mesh.ARRAY_VERTEX]
-    var index: PackedInt32Array = leaves[Mesh.ARRAY_INDEX]
-    var parts := []
-    var sum := 0.
-    for i in range(0, index.size(), 3):
-        var p := v[index[i]]
-        var q := v[index[i + 1]]
-        var r := v[index[i + 2]]
-        var area := (q - p).cross(r - p).length()
-        parts.append([(p + q + r) / 3., area])
-        sum += area
-    parts.sort_custom(func(m: Array, n: Array): return m[0].y < n[0].y)
-    var low := INF
-    var high := 0.
-    var so_far := 0.
-    for part: Array in parts:
-        so_far += part[1]
-        if so_far > sum * .12:
-            low = minf(low, part[0].y)
-        if so_far < sum * .95:
-            high = part[0].y
-    # What it is painted with: the thick of the first card.
-    var uv: PackedVector2Array = leaves[Mesh.ARRAY_TEX_UV]
-    var card := Rect2(uv[index[0]], Vector2.ZERO)
-    for i in 6:
-        card = card.expand(uv[index[i]])
-    card = card.grow_individual(-card.size.x * .28, -card.size.y * .30, -card.size.x * .28, -card.size.y * .15)
-    var points := PackedVector3Array()
-    var luck := RandomNumberGenerator.new()
-    luck.seed = 5
-    if square:
-        var box := AABB(v[0], Vector3.ZERO)
-        for p in v:
-            box = box.expand(p)
-        var half := box.size * Vector3(.49, .40, .5 * share)
-        for y: float in [box.position.y + .05, box.position.y + half.y * 2.]:
-            for corner: Vector2 in [Vector2(1, 1), Vector2(-1, 1), Vector2(-1, -1), Vector2(1, -1)]:
-                points.append(Vector3(box.get_center().x + corner.x * half.x, y, box.get_center().z + corner.y * half.z))
-        return closed(points, 2, 4, card)
-    for i in RINGS:
-        var y := lerpf(low, high, i / float(RINGS - 1))
-        var tall := (high - low) / (RINGS - 1) * .6
-        var near := parts.filter(func(part: Array): return absf(part[0].y - y) < tall)
-        var middle := Vector2.ZERO
-        var weight := 0.
-        for part: Array in near:
-            middle += Vector2(part[0].x, part[0].z) * part[1]
-            weight += part[1]
-        middle /= maxf(weight, .0001)
-        var out := near.map(func(part: Array): return [Vector2(part[0].x, part[0].z).distance_to(middle), part[1]])
-        out.sort_custom(func(m: Array, n: Array): return m[0] < n[0])
-        var reach := .05
-        var passed := 0.
-        for o: Array in out:
-            passed += o[1]
-            reach = o[0]
-            if passed > weight * share:
-                break
-        if skirts:
-            # Under each other like the branches of a fir: narrow above, and with a torn hem that hangs a little.
-            if i == RINGS - 1:
-                break
-            var step := (high - low) / (RINGS - 1)
-            var phase := luck.randf() * TAU
-            for k in SIDES * 2:
-                var turn := phase + k * PI / SIDES
-                var tip := k % 2 == 0
-                var r := reach * (luck.randf_range(1.0, 1.2) if tip else luck.randf_range(.70, .86)) * (.80 if i == 0 else 1.)
-                points.append(Vector3(middle.x + cos(turn) * r, y - step * (luck.randf_range(.16, .34) if tip else -.10), middle.y + sin(turn) * r))
-            # The last one comes to a point.
-            var above := reach * (.05 if i == RINGS - 2 else .40)
-            for k in SIDES * 2:
-                var turn := phase + k * PI / SIDES
-                points.append(Vector3(middle.x + cos(turn) * above, y + step * 1.12, middle.y + sin(turn) * above))
-            continue
-        for k in SIDES:
-            var turn := (k + i * .5) * TAU / SIDES
-            var r := reach * luck.randf_range(.70, 1.22) * (.3 if i == 0 else (.55 if i == RINGS - 1 else 1.))
-            points.append(Vector3(middle.x + cos(turn) * r, y, middle.y + sin(turn) * r))
-    if skirts:
-        return tiers(points, SIDES * 2, card, .34 if plain else .55)
-    return closed(points, RINGS, SIDES, card)
-
-## Pairs of rings, a hem and what it hangs from. The hems get more light.
-func tiers(points: PackedVector3Array, sides: int, card: Rect2, bright: float) -> Array:
-    var st := SurfaceTool.new()
-    st.begin(Mesh.PRIMITIVE_TRIANGLES)
-    for i in points.size():
-        var hem := i / sides % 2 == 0
-        var k := i % sides
-        var middle := Vector3.ZERO
-        for j in sides:
-            middle += points[i - k + j] / sides
-        st.set_color(Color((.26 if hem and k % 2 == 0 else (.21 if hem else .15)) * bright, 0, fposmod(i / sides * .37, 1.), 1))
-        st.set_uv(card.position + card.size * Vector2(pingpong(k * .5, 1.), 0. if hem else 1.))
-        st.set_normal(((points[i] - middle) * Vector3(1, 0, 1)).normalized() * .8 + Vector3.UP * .6)
-        st.add_vertex(points[i])
-    for t in points.size() / sides / 2:
-        for k in sides:
-            var a := t * 2 * sides + k
-            var b := t * 2 * sides + (k + 1) % sides
-            for corner: int in [a, b, a + sides, b, b + sides, a + sides]:
-                st.add_index(corner)
-    return st.commit_to_arrays()
-
-## Rings of points, made into one shape with a lid at each end. Little light gets into it.
-func closed(points: PackedVector3Array, rings: int, sides: int, card: Rect2) -> Array:
-    var st := SurfaceTool.new()
-    st.begin(Mesh.PRIMITIVE_TRIANGLES)
-    st.set_smooth_group(0)
-    for i in points.size():
-        st.set_color(Color(.24, 0, .4, 1))
-        st.set_uv(card.position + card.size * Vector2(pingpong(i % sides * .5, 1.), pingpong(i / sides * .5 + i % sides * .13, 1.)))
-        st.add_vertex(points[i])
-    for i in rings - 1:
-        for k in sides:
-            var a := i * sides + k
-            var b := i * sides + (k + 1) % sides
-            for corner: int in [a, b, a + sides, b, b + sides, a + sides]:
-                st.add_index(corner)
-    for k in range(1, sides - 1):
-        for corner: int in [0, k + 1, k]:
-            st.add_index(corner)
-        for corner: int in [0, k, k + 1]:
-            st.add_index((rings - 1) * sides + corner)
-    st.generate_normals()
-    return st.commit_to_arrays()
 
 ## Fences and the like, which are drawn as instances but cut from the town's stack.
 func repeated() -> void:
