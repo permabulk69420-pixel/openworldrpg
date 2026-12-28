@@ -8,6 +8,7 @@ const Feel := preload("feel.gd")
 const Blade := preload("blade.gd")
 const Person := preload("res://people/swordmaster.gd")
 const Loose := preload("loose.gd")
+const Life := preload("res://player/life.gd")
 const GRIPS := preload("res://player/hands/grips.gd").GRIPS
 const STEP := .05 # how far a tip may go in one step
 const MOST := 14
@@ -559,7 +560,12 @@ func _land(blade: Blade, limb: Array, foe: Node3D, by: Person = null) -> void:
         if by.heavy:
             shield.player.shove(Vector3(v.x, 0, v.z).normalized() * 2.4)
         if by.harm > 0.:
-            get_tree().call_group(&"life", &"hit", by.harm * (1.6 if by.heavy else 1.), c[0])
+            var much := Life.HEAVY if by.heavy else Life.BODY
+            if fast < Feel.CUT:
+                much = Life.GRAZE
+            elif limb[0] == "head" and fast > Feel.HOME:
+                much = Life.HEAD
+            get_tree().call_group(&"life", &"hit", much, c[0])
         else:
             get_tree().call_group(&"life", &"bruise", .06)
             hurt = 1.

@@ -16,8 +16,7 @@ const HEART := Vector3(0, .59, .13)
 const VITAL := .125
 const LEAPS := .60 # seconds in the air
 const SHUTS := .345 # and until his teeth meet, when he only snaps
-const TEETH := .34 # what a leap costs you
-const SNAP := .24
+const Life := preload("res://player/life.gd")
 const DAYS := 1 # how long until there is another
 const GIVES := [[&"pelt", 2.2]]
 # What there is of him to hit: from which bone and where from it, to which, how thick, and what an arrow there costs him of
@@ -508,7 +507,7 @@ func _mind(delta: float) -> void:
                 if _off_you(teeth) < .16:
                     landed = true
                     _say("snap", 3.)
-                    herd.life.hit(TEETH, teeth)
+                    herd.life.hit(Life.BODY, teeth)
             if since > LEAPS:
                 if not landed:
                     _say("snap", 0.)
@@ -522,7 +521,7 @@ func _mind(delta: float) -> void:
             if since >= SHUTS and since - delta < SHUTS:
                 _say("snap", 1.)
                 if not landed and _off_you(_bone("Head", Vector3(0, -.02, .24))) < .34:
-                    herd.life.hit(SNAP, global_position)
+                    herd.life.hit(Life.BODY, global_position)
                 landed = true
             if since > .78:
                 _go(BACK)

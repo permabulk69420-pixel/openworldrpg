@@ -21,6 +21,7 @@ const BOUNCE := .22
 const RUB := .30
 const TOUCH := .8 # slower than this makes no sound
 const CUT := 3.6 # how fast the blade must land on somebody to count
+const HOME := 10. # and on your head for it to be over: the one from above does, and those that catch your neck from the side do not
 const CUT_ARC := .55 # and how far it must have swung before that
 const SWISH := 7.5 # how fast the tip has to be to hiss
 

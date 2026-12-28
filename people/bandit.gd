@@ -7,16 +7,16 @@ enum {CALM, WARN, CHASE, FIGHT, HOME, DEAD, RUN, AWAY}
 const RUNS := 3.2 # metres a second of his clips, as they were made
 const WALKS := 1.1
 const NEAR_ENOUGH := 3.4 # from here on he fights on his feet, and does not run
-# Each in his own way, by the measure of the swordmaster's STYLE. `life` is how much he can take, and `hits` how hard he hits.
+# Each in his own way, by the measure of the swordmaster's STYLE. `life` is how much he can take.
 const WAYS := {
     # Slow and strong. He pushes through a weak block, and a hit seldom stops him.
-    "bandit_a": {"wind": 1.18, "chains": [.62, .38, 0.], "heavy": .42, "feint": 0., "parries": .35, "riposte": .25, "rest": [1.0, 2.1], "poise": .70, "heft": 3.2, "spent": 1., "life": 1.35, "hits": 1.25},
+    "bandit_a": {"wind": 1.18, "chains": [.62, .38, 0.], "heavy": .42, "feint": 0., "parries": .35, "riposte": .25, "rest": [1.0, 2.1], "poise": .70, "heft": 3.2, "spent": 1., "life": 1.35},
     # Careful. He waits, stops most of what comes, answers it, and does not always strike where he looks.
-    "bandit_b": {"wind": .96, "chains": [.38, .40, .22], "heavy": .08, "feint": .32, "parries": .86, "riposte": .72, "rest": [1.0, 2.2], "poise": .15, "heft": 1.5, "spent": 1., "life": 1., "hits": 1.},
+    "bandit_b": {"wind": .96, "chains": [.38, .40, .22], "heavy": .08, "feint": .32, "parries": .86, "riposte": .72, "rest": [1.0, 2.2], "poise": .15, "heft": 1.5, "spent": 1., "life": 1.},
     # Young. Many quick cuts, no cover, and then no breath.
-    "bandit_c": {"wind": .80, "chains": [.14, .36, .50], "heavy": .04, "feint": 0., "parries": .22, "riposte": .20, "rest": [.45, 1.1], "poise": .05, "heft": 1.2, "spent": 1.5, "life": .80, "hits": .80},
+    "bandit_c": {"wind": .80, "chains": [.14, .36, .50], "heavy": .04, "feint": 0., "parries": .22, "riposte": .20, "rest": [.45, 1.1], "poise": .05, "heft": 1.2, "spent": 1.5, "life": .80},
     # Slow, tired and no fighter: the first that somebody new to it meets.
-    "bandit_d": {"wind": 1.22, "chains": [.78, .22, 0.], "heavy": .10, "feint": 0., "parries": .24, "riposte": .15, "rest": [1.3, 2.7], "poise": .05, "heft": 1.4, "spent": 1.3, "life": .80, "hits": .70},
+    "bandit_d": {"wind": 1.22, "chains": [.78, .22, 0.], "heavy": .10, "feint": 0., "parries": .24, "riposte": .15, "rest": [1.3, 2.7], "poise": .05, "heft": 1.4, "spent": 1.3, "life": .80},
 }
 const GIVES_UP := .38 # the last of them runs when he has less left than this
 
@@ -45,7 +45,7 @@ func setup(name_: String, world_: Node3D, player_: Node3D) -> void:
     super(name_, world_, player_)
     style = WAYS.get(name_, STYLE)
     life = style.get("life", 1.)
-    harm = .22 * style.get("hits", 1.)
+    harm = 1.
     hours = Vector2(-1., 25.)
     for clip in ["sit", "search", "run"]:
         if clips.has_animation(clip):

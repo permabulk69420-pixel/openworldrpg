@@ -5,6 +5,7 @@ extends Node3D
 
 const Feel := preload("feel.gd")
 const Loose := preload("loose.gd")
+const Life := preload("res://player/life.gd")
 const STIFF := .07 # as in bow.gdshader
 const LIMB := .665
 const OVER := .055 # the arrow lies on the hand, this far above the middle of the grip
@@ -675,7 +676,7 @@ func _at_you(a: Arrow, tip: Vector3, to: Vector3, way: Vector3) -> bool:
     var best := 2.
     var much := 0.
     var back := eyes + head.global_basis.z * .05
-    for part: Array in [[eyes, eyes + Vector3.DOWN * .12, .11, .42], [back + Vector3.DOWN * .30, back + Vector3.DOWN * .80, .18, .27], [back + Vector3.DOWN * .80, Vector3(back.x, feet + .1, back.z), .13, .16]]:
+    for part: Array in [[eyes, eyes + Vector3.DOWN * .12, .11, Life.HEAD], [back + Vector3.DOWN * .30, back + Vector3.DOWN * .80, .18, Life.BODY], [back + Vector3.DOWN * .80, Vector3(back.x, feet + .1, back.z), .13, Life.LIMB]]:
         var c := Geometry3D.get_closest_points_between_segments(tip, to, part[0], part[1])
         var k := (c[0] - tip).length() / maxf((to - tip).length(), .001)
         if c[0].distance_to(c[1]) < part[2] and k < best:

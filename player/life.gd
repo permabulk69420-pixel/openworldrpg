@@ -3,6 +3,12 @@ extends Node3D
 ## Food helps a little and Marta's draught a lot, a night's sleep mends everything, and in time some of it mends by itself.
 ## When it is too much you go down, and wake up in your bed at Dorota's the next morning with everything you had.
 
+# What it costs somebody with no armour on. A good one to the head is the end of it, and so are three to the body.
+const HEAD := 1.
+const BODY := .36
+const HEAVY := .60 # to the body, with his whole weight in it
+const LIMB := .22 # an arrow in the leg
+const GRAZE := .12 # it came too slowly to go in
 const MENDS := 1. / (15. * 60.) # of all of it, in a second
 const SPARED := .55 # seconds after a blow in which another does nothing
 const NUMB := .22 # up to here there is nothing to see
