@@ -2,7 +2,7 @@
 
     python3 /home/claude/work/hh/bl.py - tools/things.py [models] [renders] [name ...]
 
-`models` makes things/<name>.glb and their paint, things/things_albedo.jpg, a square of it each (4 x 6). `renders` takes a picture
+`models` makes things/<name>.glb and their paint, things/things_albedo.jpg, a square of it each (4 x 6), or only those named. `renders` takes a picture
 of each one, with its depth, normals and colours, for tools/book_art.py to make its pen drawing from (tools/cache/book). The
 bow, arrows and sword come from combat/. Every model has its middle where the hand holds it, with y to the thumb's side.
 """
@@ -940,6 +940,31 @@ def chamomile(fine):
     return stand(out, fine)
 
 
+def iron(fine):
+    """A bar of iron as a smith buys it, drawn out under the hammer: no two of its faces are quite flat."""
+    m = mottled("bar", (0.074, 0.068, 0.065), (0.125, 0.068, 0.040), 62, 0.55)
+    dark = look("cut", col=(0.030, 0.026, 0.024), rough=0.9)
+    r, rings, n = random.Random(3), [], 19
+    for i in range(n):
+        z = -0.23 + 0.46 * i / (n - 1)
+        end = 0.93 if i in (0, n - 1) else 1.0
+        w, t = 0.0185 * end * (1 + r.uniform(-0.035, 0.035)), 0.0095 * end * (1 + r.uniform(-0.07, 0.07))
+        x, y, a = 0.0012 * math.sin(z * 17), 0.0022 * math.cos(z * 9), r.uniform(-0.03, 0.03)
+        ring = [(-1, -0.55), (-0.82, -1), (0.82, -1), (1, -0.55), (1, 0.55), (0.82, 1), (-0.82, 1), (-1, 0.55)]
+        rings.append([(x + u * w * math.cos(a) - v * t * math.sin(a), y + u * w * math.sin(a) + v * t * math.cos(a), z) for u, v in ring])
+    out = [loft("bar", rings, m, 40)]
+    # Bohdan's mark, struck near one end: three strokes.
+    for (x0, z0), (x1, z1) in (((-0.006, 0.182), (-0.006, 0.204)), ((-0.006, 0.193), (0.005, 0.204)), ((-0.006, 0.193), (0.005, 0.182))):
+        d = Vector((x1 - x0, 0, z1 - z0)).normalized()
+        s = Vector((-d.z, 0, d.x)) * 0.0013
+        a, b = Vector((x0, -0.0122, z0)), Vector((x1, -0.0122, z1))
+        q = [a - s, b - s, b + s, a + s]
+        if (q[1] - q[0]).cross(q[2] - q[1]).y > 0:
+            q = q[::-1]
+        out.append(faces("mark", [q], dark))
+    return out
+
+
 def nettles(fine):
     """Five stems, toothed leaves in pairs."""
     stem = look("stem", col=(0.15, 0.20, 0.060))
@@ -977,6 +1002,7 @@ def nettles(fine):
 # Which way it is looked at from, what is up, and how far it is turned.
 THINGS = {
     "bow": (bow, (1, 0, 0), (0, 0, 1), -40), "arrows": (arrows, (0, 0, 1), (0, 1, 0), -20), "sword": (lambda _: ours("sword", 0.38), (0, -1, 0), (0, 0, 1), -42), "messer": (lambda _: ours("messer", 0.45), (0, -1, 0), (0, 0, 1), -42),
+    "old": (lambda _: ours("old", 0.75, "old"), (0, -1, 0), (0, 0, 1), -42), "iron": (iron, (0.30, -1, 0.22), (0, 0, 1), -40),
     "arming": (lambda _: ours("arming", 0.40, "arms"), (0, -1, 0), (0, 0, 1), -42), "round": (lambda _: ours("round", 0.55, "arms"), (0.28, 1, 0.10), (0, 0, 1), 0),
     "apples": (apples, (0.2, -1, 0.55), (0, 0, 1), 0), "loaf": (loaf, (0.55, -1, 0.62), (0, 0, 1), 0), "flask": (flask, (0.2, -1, 0.28), (0, 0, 1), 0), "herbs": (herbs, (0, 0, 1), (0, 1, 0), -12),
     "cheese": (cheese, (0.80, 0.55, -0.30), (0, 1, 0), -18), "ale": (ale, (0.1, -1, 0.62), (0, 0, 1), 0), "knife": (knife, (0.12, -1, 0.06), (0, 0, 1), -40),
@@ -1017,7 +1043,7 @@ WARE_VIEWS = {"plate": (0.2, -1, 1.1), "board": (0.35, -1, 1.0), "bowl": (0.2, -
 WARE_ROLLS = {"spoon": -35, "pan": -35, "board": -20}
 for _n in ("jug", "bottle", "beaker", "tankard", "goblet", "bowl", "plate", "spoon", "board", "onion", "pear", "roll", "candlestick", "crock", "pan"):
     THINGS[_n] = (lambda _, n=_n: ware(n), WARE_VIEWS.get(_n, (0.3, -1, 0.42)), (0, 0, 1), WARE_ROLLS.get(_n, 0))
-MODELS = ("apples", "loaf", "flask", "herbs", "cheese", "ale", "knife", "whetstone", "horseshoe", "salve", "draught", "poppies", "chamomile", "nettles", "torch", "sausage", "bacon", "venison", "hide", "mug", "pelt")
+MODELS = ("apples", "loaf", "flask", "herbs", "cheese", "ale", "knife", "whetstone", "horseshoe", "salve", "draught", "poppies", "chamomile", "nettles", "torch", "sausage", "bacon", "venison", "hide", "mug", "pelt", "iron")
 ACROSS, DOWN = 4, 6  # squares of the sheet, filled in the order of MODELS
 
 
@@ -1076,13 +1102,17 @@ def render(name):
     print("RENDER", name, flush=True)
 
 
-def models():
+def models(only=()):
     size = 512
     sheet = np.zeros((size * DOWN, size * ACROSS, 3), np.float32)
+    if only:
+        sheet = np.asarray(Image.open(OUT / "things_albedo.jpg"), np.float32) / 255
     sc.render.engine, sc.cycles.device = "CYCLES", "CPU"
     w = bpy.data.worlds.get("w") or bpy.data.worlds.new("w")
     sc.world = w
     for n, name in enumerate(MODELS):
+        if only and name not in only:
+            continue
         clear()
         obs = THINGS[name][0](False)
         bpy.context.view_layer.update()
@@ -1146,9 +1176,9 @@ if __name__ == "__main__":
     KEEP.mkdir(parents=True, exist_ok=True)
     OUT.mkdir(exist_ok=True)
     want = sys.argv[1:]
-    if not want or "models" in want:
-        models()
     named = [k for k in want if k in THINGS]
+    if not want or "models" in want:
+        models(named)
     if not want or "renders" in want or named:
         for k in named or THINGS:
             render(k)

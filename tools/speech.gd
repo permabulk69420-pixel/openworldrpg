@@ -9,7 +9,10 @@ func _initialize() -> void:
         var who: String = f.get("speaks", kind)
         for words: String in f.hello + ([f.first] if f.has("first") else []):
             add(who, words)
-        walk(who, f.says + ([f.asks] if f.has("asks") else []))
+        walk(who, f.says)
+        for part: String in ["asks", "again", "asked"]:
+            if f.has(part):
+                walk(who, [f[part]])
         for part: String in ["brought", "made"]:
             if f.has(part):
                 add(who, f[part])

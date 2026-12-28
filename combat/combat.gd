@@ -18,7 +18,7 @@ const FEELERS := [.22, .42, .60, .76, .885] # where along the blade walls and fe
 enum {RACK, HELD, LOOSE, HIP, BAG}
 # How each looks, and whether it is wood or steel.
 const ARMS := {&"sword": [preload("sword.glb"), preload("sword.gdshader"), 0.], &"messer": [preload("messer.glb"), preload("messer.gdshader"), 1.],
-    &"arming": [preload("arming.glb"), preload("steel.gdshader"), 1.15]}
+    &"arming": [preload("arming.glb"), preload("steel.gdshader"), 1.15], &"old": [preload("old.glb"), preload("steel.gdshader"), .75]}
 const GRIP_BOXES := [[Vector3(.05, .85, .03), Vector3(0, .46, 0)], [Vector3(.21, .03, .03), Vector3(0, .064, 0)], [Vector3(.036, .22, .036), Vector3(0, -.10, 0)]]
 
 @export var world: Node3D
@@ -88,10 +88,10 @@ func _ready() -> void:
 
 static func paint_of(kind: StringName) -> ShaderMaterial:
     var m := ShaderMaterial.new()
-    if kind == &"arming" or kind == &"round": # these two share their pictures
+    if kind in [&"arming", &"round", &"old"]: # the first two share their pictures
         m.shader = preload("steel.gdshader")
-        m.set_shader_parameter("albedo", preload("arms_albedo.jpg"))
-        m.set_shader_parameter("relief", preload("arms_surface.jpg"))
+        m.set_shader_parameter("albedo", preload("old_albedo.jpg") if kind == &"old" else preload("arms_albedo.jpg"))
+        m.set_shader_parameter("relief", preload("old_surface.jpg") if kind == &"old" else preload("arms_surface.jpg"))
         return m
     m.shader = ARMS[kind][1]
     m.set_shader_parameter("albedo", load("res://combat/%s_albedo.jpg" % kind))
@@ -313,6 +313,19 @@ func take_up(kind: StringName, at: Transform3D, i: int) -> bool:
     _take(i)
     _hold_harder()
     return true
+
+## Somebody gives him one, and it hangs at his left side. If he has another in his hand or at his side it goes into the book.
+func receive(kind: StringName) -> void:
+    if state == HELD or state == HIP:
+        things.bag[kind] = things.bag.get(kind, 0) + 1
+        things.changed.emit()
+    else:
+        _change(kind)
+        state = HIP
+        hip = 0
+        sword.place(carry.at_side(hip))
+        _show()
+    noise.play("grab", carry.at_side(0).origin, 1.)
 
 ## Out of the book into a hand.
 func hand_over(i: int, kind := &"sword") -> void:

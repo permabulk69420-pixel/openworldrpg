@@ -15,6 +15,8 @@ const WAYS := {
     "bandit_b": {"wind": .96, "chains": [.38, .40, .22], "heavy": .08, "feint": .32, "parries": .86, "riposte": .72, "rest": [1.0, 2.2], "poise": .15, "heft": 1.5, "spent": 1., "life": 1., "hits": 1.},
     # Young. Many quick cuts, no cover, and then no breath.
     "bandit_c": {"wind": .80, "chains": [.14, .36, .50], "heavy": .04, "feint": 0., "parries": .22, "riposte": .20, "rest": [.45, 1.1], "poise": .05, "heft": 1.2, "spent": 1.5, "life": .80, "hits": .80},
+    # Slow, tired and no fighter: the first that somebody new to it meets.
+    "bandit_d": {"wind": 1.22, "chains": [.78, .22, 0.], "heavy": .10, "feint": 0., "parries": .24, "riposte": .15, "rest": [1.3, 2.7], "poise": .05, "heft": 1.4, "spent": 1.3, "life": .80, "hits": .70},
 }
 const GIVES_UP := .38 # the last of them runs when he has less left than this
 
@@ -45,7 +47,7 @@ func setup(name_: String, world_: Node3D, player_: Node3D) -> void:
     life = style.get("life", 1.)
     harm = .22 * style.get("hits", 1.)
     hours = Vector2(-1., 25.)
-    for clip in ["sit", "run"]:
+    for clip in ["sit", "search", "run"]:
         if clips.has_animation(clip):
             clips.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
     fighter.influence = 0.
@@ -221,8 +223,8 @@ func _at_it(delta: float, far: float) -> void:
         feel(CHASE)
 
 func _live(delta: float) -> void:
-    if does == "sit":
-        play("sit")
+    if does in ["sit", "search"]:
+        play(does)
         global_position = Vector3(place.x, global_position.y, place.z)
         _turn(place_way, delta, 4.)
         return

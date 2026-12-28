@@ -414,7 +414,7 @@ func _take(kind: StringName, i: int) -> void:
             archery.hand_over(i)
         &"arrows":
             archery.give(i)
-        &"sword", &"messer", &"arming":
+        &"sword", &"messer", &"arming", &"old":
             combat.hand_over(i, kind)
         &"shield":
             shield.hand_over(i)

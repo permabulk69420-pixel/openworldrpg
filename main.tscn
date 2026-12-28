@@ -33,6 +33,7 @@
 [ext_resource type="Script" path="res://animals/hens.gd" id="33"]
 [ext_resource type="Script" path="res://player/life.gd" id="29"]
 [ext_resource type="Script" path="res://people/camp.gd" id="30"]
+[ext_resource type="Script" path="res://people/robber.gd" id="34"]
 [ext_resource type="Script" path="res://combat/shield.gd" id="31"]
 [ext_resource type="Script" path="res://world/chest.gd" id="32"]
 
@@ -225,6 +226,17 @@ wild = NodePath("../Wild")
 book = NodePath("../../Player/Origin/Book")
 life = NodePath("../../Life")
 
+[node name="Robber" type="Node3D" parent="World" node_paths=PackedStringArray("world", "head", "day", "combat", "things", "wild", "book", "life")]
+script = ExtResource("34")
+world = NodePath("..")
+head = NodePath("../../Player/Origin/Head")
+day = NodePath("../../Day")
+combat = NodePath("../../Combat")
+things = NodePath("../../Things")
+wild = NodePath("../Wild")
+book = NodePath("../../Player/Origin/Book")
+life = NodePath("../../Life")
+
 [node name="Horses" type="Node3D" parent="World" node_paths=PackedStringArray("world", "head")]
 script = ExtResource("28")
 world = NodePath("..")
@@ -256,7 +268,7 @@ things = NodePath("../../../Things")
 doors = NodePath("../../../Doors")
 forest = NodePath("../../../Forest")
 
-[node name="Talk" type="Node3D" parent="." node_paths=PackedStringArray("world", "people", "head", "hands", "carry", "doors", "book", "day", "brew", "life")]
+[node name="Talk" type="Node3D" parent="." node_paths=PackedStringArray("world", "people", "head", "hands", "carry", "doors", "book", "day", "brew", "life", "combat")]
 script = ExtResource("20")
 world = NodePath("../World")
 people = NodePath("../People")
@@ -268,6 +280,7 @@ book = NodePath("../Player/Origin/Book")
 day = NodePath("../Day")
 brew = NodePath("../Brew")
 life = NodePath("../Life")
+combat = NodePath("../Combat")
 
 [node name="Brew" type="Node3D" parent="." node_paths=PackedStringArray("doors", "things", "carry", "hands", "head", "combat")]
 script = ExtResource("21")

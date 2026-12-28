@@ -463,7 +463,7 @@ func _process(delta: float) -> void:
             var off := t.node.global_position.distance_to(carry.at(i))
             if off > .50:
                 continue
-            if List.KINDS[t.kind].has("ware"): # anywhere on it, but best where it is held
+            if List.KINDS[t.kind].has("ware") or List.KINDS[t.kind].has("along"): # anywhere on it, but best where it is held
                 off = minf(off, _off(t, carry.at(i)) + .07)
             if List.KINDS[t.kind].has("arm"): # anywhere along the grip
                 off = Geometry3D.get_closest_point_to_segment(carry.at(i), t.node.global_transform * Vector3(0, -.19, 0), t.node.global_transform * Vector3(0, .20, 0)).distance_to(carry.at(i))
@@ -519,6 +519,17 @@ func _follow(t: Thing, delta: float) -> void:
     t.speed = t.speed.lerp((t.node.global_position - was) / delta, 1. - exp(-delta * 25.))
     if not still:
         _use(t, delta)
+
+## How many of these you have, in the bag and in your hands.
+func has(kind: StringName) -> int:
+    return bag.get(kind, 0) + out.filter(func(t: Thing) -> bool: return t.kind == kind and t.hand >= 0).size()
+
+## Somebody takes them all.
+func give(kind: StringName) -> void:
+    bag.erase(kind)
+    for t: Thing in out.filter(func(o: Thing) -> bool: return o.kind == kind and o.hand >= 0):
+        _gone(t)
+    changed.emit()
 
 func _put_in(t: Thing, i: int) -> void:
     if t.bites:

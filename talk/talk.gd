@@ -22,6 +22,7 @@ const LINE := 74.
 @export var day: Node3D
 @export var brew: Node3D
 @export var life: Node3D
+@export var combat: Node3D
 
 var passing := 0.
 var passed := {} # who has said something in passing, and when
@@ -30,8 +31,10 @@ var folk: Dictionary
 var path := [] # the lists of things to say that were gone into
 var tall := 640.
 var met := {}
-enum { OPEN, ASKED, BROUGHT, MADE, DONE }
-var herbs := OPEN # how far it is with what Marta asked for
+enum { OPEN, HEARD, ASKED, BROUGHT, MADE, DONE }
+var stages := {} # how far it is with what each of them asked for
+var practised := false # he has been in the ring with the swordmaster since Bohdan told him to
+var drawn := false # and has had Bohdan's sword in his hand
 var mouth := AudioStreamPlayer3D.new()
 var ends := false # it has been said, and they part
 var says := "" # what they have just said
@@ -61,6 +64,7 @@ func _ready() -> void:
     if not book.is_node_ready():
         await book.ready
     book.quests.add(_errand)
+    book.quests.add(_iron)
     page.size = DOTS
     page.disable_3d = true
     page.transparent_bg = true
@@ -94,6 +98,9 @@ func _ready() -> void:
         dots.append(dot)
 
 func _process(delta: float) -> void:
+    if stage("smith") == ASKED:
+        practised = practised or combat.master != null and combat.master.fighting()
+        drawn = drawn or combat.weapon == &"old" and combat.state == combat.HELD
     if asleep or doors.busy:
         _hide_now()
         return
@@ -176,12 +183,11 @@ func _greet(p: Node3D) -> void:
     over = [-1, -1]
     var hello: String = folk.first if folk.has("first") and not met.has(name_) else folk.hello.pick_random()
     if folk.has("asks"):
-        if herbs == MADE:
-            herbs = DONE
+        if stage(name_) == MADE:
+            stages[name_] = DONE
             hello = folk.made
-        elif herbs == ASKED and _has_all():
-            herbs = BROUGHT
-            hello = folk.brought
+        elif stage(name_) == ASKED and _has_all():
+            hello = _brings()
     met[name_] = true
     _say(hello)
     _place()
@@ -210,40 +216,77 @@ func speak(p: Node3D, words: String) -> float:
 func _can() -> Array:
     if path:
         return path[-1]
-    return [folk.asks] + folk.says if folk.has("asks") and herbs < BROUGHT else folk.says
+    if not folk.has("asks") or stage(who.kind) >= BROUGHT:
+        return folk.says
+    match stage(who.kind):
+        HEARD:
+            return [folk.again] + folk.says
+        ASKED:
+            return [folk.get("asked", folk.asks)] + folk.says
+    return [folk.asks] + folk.says
+
+func stage(name_: String) -> int:
+    return stages.get(name_, OPEN)
+
+## He has brought it all. What they say to that.
+func _brings() -> String:
+    stages[who.kind] = BROUGHT
+    if folk.has("pays"):
+        stages[who.kind] = DONE
+        for kind: StringName in folk.needs:
+            book.things.give(kind)
+        book.coins += folk.pays
+        book.chink()
+    return folk.brought
 
 ## Everything that was asked for, in the bag or in the hands.
 func _has_all() -> bool:
     for kind: StringName in folk.needs:
-        var held: Array = book.things.out.filter(func(t: Object) -> bool: return t.kind == kind and t.hand >= 0)
-        if book.things.bag.get(kind, 0) + held.size() < folk.needs[kind]:
+        if book.things.has(kind) < folk.needs[kind]:
             return false
     return true
 
 ## For the book: what Marta asked for, and how far it is.
 func _errand() -> Dictionary:
-    if herbs == OPEN:
+    var now := stage("herbalist")
+    if now == OPEN:
         return {}
     var needs: Dictionary = Folk.FOLK.herbalist.needs
     var steps := []
     for kind: StringName in needs:
-        var held: Array = book.things.out.filter(func(t: Object) -> bool: return t.kind == kind and t.hand >= 0)
-        var has: int = needs[kind] if herbs > ASKED else mini(needs[kind], book.things.bag.get(kind, 0) + held.size())
+        var has: int = needs[kind] if now > ASKED else mini(needs[kind], book.things.has(kind))
         steps.append(["Pick %s (%d of %d)" % [kind, has, needs[kind]], has >= needs[kind]])
-    if herbs > ASKED or steps.all(func(s: Array) -> bool: return s[1]):
-        steps.append(["Bring them to Marta", herbs > ASKED])
-    if herbs > ASKED:
-        steps.append(["Brew the draught at her bench", herbs > BROUGHT])
-    return {"name": "Something for the pain", "who": "Marta, at the potion shop", "done": herbs >= MADE, "steps": steps,
+    if now > ASKED or steps.all(func(s: Array) -> bool: return s[1]):
+        steps.append(["Bring them to Marta", now > ASKED])
+    if now > ASKED:
+        steps.append(["Brew the draught at her bench", now > BROUGHT])
+    return {"name": "Something for the pain", "who": "Marta, at the potion shop", "done": now >= MADE, "steps": steps,
         "about": "Marta can help with your head, but she is out of herbs. Poppies grow down the south road, by the lake. Chamomile grows all over town."}
 
+## And Bohdan.
+func _iron() -> Dictionary:
+    var now := stage("smith")
+    if now < ASKED:
+        return {}
+    var done := now == DONE
+    var many: int = Folk.FOLK.smith.needs[&"iron"]
+    var has: int = many if done else mini(many, book.things.has(&"iron"))
+    var steps := [["Take the old sword from your left hip", drawn or done]]
+    if practised or not done:
+        steps.append(["Practise at the ring, if you want to", practised])
+    steps.append(["Get the iron bars (%d of %d)" % [has, many], has == many])
+    if has == many:
+        steps.append(["Bring them to Bohdan", done])
+    return {"name": "Bohdan's iron", "who": "Bohdan, at the smithy", "done": done, "steps": steps,
+        "about": "Bohdan took two boxes of iron off his cart to make room for you. They are still out there. Take the path north out of town. They're on the right, a little way past the glade."}
+
 func _brewed() -> void:
-    if herbs != ASKED and herbs != BROUGHT:
+    if stage("herbalist") not in [ASKED, BROUGHT]:
         return
-    herbs = MADE
+    stages["herbalist"] = MADE
     had = false
-    if who and up and folk.has("asks"):
-        herbs = DONE
+    if who and up and who.kind == "herbalist":
+        stages["herbalist"] = DONE
         path.clear()
         over = [-1, -1]
         _say(folk.made)
@@ -392,11 +435,10 @@ func _pick(line: Array) -> void:
             over = [-1, -1]
             _size()
         "bye":
-            if path and herbs == ASKED and _has_all():
-                herbs = BROUGHT
+            if path and folk.has("asks") and stage(who.kind) == ASKED and _has_all():
                 path.clear()
                 over = [-1, -1]
-                _say(folk.brought)
+                _say(_brings())
                 return
             had = true
             _leave()
@@ -405,20 +447,27 @@ func _pick(line: Array) -> void:
         "bed":
             _sleep()
         _:
-            if line.size() > 2 and line[2] is Array:
-                path.append(line[2])
-                if folk.has("asks") and line == folk.asks:
-                    herbs = ASKED
+            var then: Variant = line[2] if line.size() > 2 else null
+            if then is Array:
+                path.append(then)
+                if folk.has("asks") and line == folk.asks and not folk.has("again"):
+                    stages[who.kind] = ASKED
                 over = [-1, -1]
+            elif then in ["yes", "no"]:
+                path.clear()
+                over = [-1, -1]
+                stages[who.kind] = ASKED if then == "yes" else HEARD
+                if then == "yes" and folk.has("lends"):
+                    combat.receive(folk.lends)
             _say(line[1])
-            ends = line.size() > 2 and line[2] is String
+            ends = then is String and then == "bye"
 
 ## What they have to sell. It is all there again the next morning.
 func stock(kind: String) -> Dictionary:
     if not stocks.has(kind) or stocks[kind].day != day.days:
         var left: Dictionary = stocks[kind].left if stocks.has(kind) else {}
         var sells: Dictionary = folk.sells.duplicate()
-        if folk.has("after") and herbs == DONE:
+        if folk.has("after") and stage(who.kind) == DONE:
             sells.merge(folk.after)
         for k: StringName in sells:
             left[k] = maxi(left.get(k, 0), sells[k])

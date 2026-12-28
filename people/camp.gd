@@ -27,6 +27,11 @@ const ROUND := [[Vector2.ZERO, 1.05], [Vector2(0, 2.45), .85], [Vector2(-2.7, -.
 @export var book: Node3D
 @export var life: Node3D
 
+var crew: Array = MEN
+var around: Array = ROUND
+var purse := PURSE
+var days := DAYS
+var patience := 0. # how long whoever is near already has to go away again
 var men: Array[Node3D] = []
 var turn: Node3D # whose it is to strike
 var turn_for := 0.
@@ -47,20 +52,12 @@ func _ready() -> void:
     add_to_group(&"wild") # a noise reaches them too
     if not world.is_node_ready():
         await world.ready
-    var at: Vector3 = world.far.get_meta("camp", Vector3.ZERO)
+    var at := _lies()
     if at == Vector3.ZERO or not ResourceLoader.exists("res://people/bandit_a.glb"):
         return
     global_position = at
-    fire = Fire.new()
-    fire.wide = Vector2(.27, .25)
-    fire.tall = .42
-    fire.tongues = 8
-    fire.sparks = 12
-    fire.leads = false
-    fire.loud = 3.
-    add_child(fire)
-    fire.position.y = .10
-    for m: Array in MEN:
+    _build()
+    for m: Array in crew:
         var b: Bandit = (Archer if m[0] in BOWS else Bandit).new()
         b.camp = self
         add_child(b)
@@ -74,6 +71,20 @@ func _ready() -> void:
         b.setup(m[0], world, head)
         b.swung.connect(func() -> void: noise.play("swish", b.sword.point(.6), .9, 1.05))
         men.append(b)
+
+func _lies() -> Vector3:
+    return world.far.get_meta("camp", Vector3.ZERO)
+
+func _build() -> void:
+    fire = Fire.new()
+    fire.wide = Vector2(.27, .25)
+    fire.tall = .42
+    fire.tongues = 8
+    fire.sparks = 12
+    fire.leads = false
+    fire.loud = 3.
+    add_child(fire)
+    fire.position.y = .10
 
 ## Which way their fire is from somebody, as long as it is bright there.
 func glow_on(p: Vector3) -> Vector3:
@@ -95,7 +106,7 @@ func _process(delta: float) -> void:
     var far := head.global_position.distance_to(global_position)
     if far > 140.:
         for m in men:
-            if not m.alive() and day.days >= m.died + DAYS:
+            if not m.alive() and day.days >= m.died + days:
                 m.again()
         return
     if not laid and not is_nan(world.height_at(global_position.x, global_position.z)):
@@ -118,7 +129,7 @@ func _process(delta: float) -> void:
     if wary:
         warned += delta
         var near: float = up.map(func(m: Node3D) -> float: return m.away).min()
-        if near < 6.5 or warned > 10. and near < 14.:
+        if near < 6.5 and warned > patience or warned > 10. and near < 14.:
             _attack(up)
         elif near > 24.:
             calm += delta
@@ -257,7 +268,7 @@ func way(who: Node3D, to: Vector3) -> Vector3:
     var far := d.length()
     d = d.normalized()
     var push := apart(who) * .6
-    for o: Array in ROUND:
+    for o: Array in around:
         var c := spot(o[0])
         var off := c - from
         off.y = 0.
@@ -282,7 +293,7 @@ func way(who: Node3D, to: Vector3) -> Vector3:
 
 ## Out of the tents, the fire and the water.
 func clear_of(who: Node3D, p: Vector3) -> Vector3:
-    for o: Array in ROUND:
+    for o: Array in around:
         # Whoever sits on a log may.
         if who.mood == who.CALM:
             break
@@ -317,7 +328,7 @@ func _purses() -> void:
         for i in 2:
             if combat.carry.just[i] and combat.carry.at(i).distance_to(belt) < .34:
                 m.robbed = true
-                book.coins += randi_range(PURSE.x, PURSE.y)
+                book.coins += randi_range(purse.x, purse.y)
                 book.chink()
                 combat.carry.buzz(i, .5, .08)
                 return

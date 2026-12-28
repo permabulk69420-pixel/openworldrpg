@@ -14,6 +14,7 @@ from scipy.interpolate import RegularGridInterpolator
 from scipy.spatial import cKDTree
 from PIL import Image
 
+import grounds  # noqa: E402
 import hill
 import kits as K
 import land as L
@@ -326,6 +327,8 @@ buffers = {}
 for name, r in where.items():
     if name in JOINED:
         continue
+    if name in SMALL:  # trodden down round the boxes of people/robber.gd
+        r = r[np.hypot(r[:, 0] - 6.0, r[:, 2] + 12.8) > 1.4]
     r = r[(r[:, 0] >= L.X0) & (r[:, 0] < L.X1) & (r[:, 2] >= L.Z0) & (r[:, 2] < L.Z1)]
     if name not in BIG + BROAD + OLD:
         r = r[todo[((r[:, 2] - L.Z0) // C).astype(int), ((r[:, 0] - L.X0) // C).astype(int)]]
@@ -500,7 +503,6 @@ def write_built(f, key, x0, z0, size, level, ox, oz):
     return len(mesh["index"])
 
 
-ROCK = L.LAYERS.index("rock")
 gx, gz = np.meshgrid(np.arange(L.X0 + 0.25, L.X1, 0.5), np.arange(L.Z0 + 0.25, L.Z1, 0.5))
 kept_w = Path("tools/cache/weights.npy")
 key_w = PACK / "weights.key"
@@ -546,30 +548,9 @@ for cx, cz in DOING:
     else:
         low += [low[0] * 0, low[0] * 0]
     f.add("light2", whole(*low))
-    w = weights[i * 2 : i * 2 + 128, j * 2 : j * 2 + 128]
-    across = 128
-    spread = np.meshgrid(x0 + np.arange(0, C + 1, 2.0), z0 + np.arange(0, C + 1, 2.0))
-    if (np.minimum.reduce([town.at("street", *spread), south.at("road", *spread), hill.at("street", *spread), hill.at("square", *spread)]) < 1).any():
-        # Wheel ruts are narrow.
-        across = 256
-        w = L.layers(*np.meshgrid(x0 + (np.arange(256) + 0.5) / 4, z0 + (np.arange(256) + 0.5) / 4)).astype(np.float32)
-    w = np.delete(w, ROCK, -1)
-    w = w / np.maximum(w.sum(-1, keepdims=True), 0.05)
-    names = [k for k in range(len(L.LAYERS)) if k != ROCK]
-    # The commonest is what is left over, and up to eight more are painted on it.
-    order = sorted(range(len(names)), key=lambda k: -(w[..., k] ** 2).sum())
-    seen = [k for k in order[1:] if w[..., k].max() > 0.06]
-    if len(seen) > 8:
-        # Those that are never the most of what is there go first.
-        seen = sorted(seen, key=lambda k: -(w[..., k] > 0.35).sum())[:8]
-    order = order[:1] + seen
-    w = w[..., order]
-    w /= np.maximum(w.sum(-1, keepdims=True), 0.05)
-    paint = (w[..., 1:] * 255 + 0.5).clip(0, 255).astype(np.uint8)
-    paint = np.dstack([paint, np.zeros((across, across, 8), np.uint8)])
-    f.add("layers", paint[..., :4])
-    if len(order) > 5:
-        f.add("layers2", paint[..., 4:8])
+    paint, kinds = grounds.layers(cx, cz, weights)
+    for name, picture in paint.items():
+        f.add(name, picture)
     tris, fill = [], []
     for name, m in [(k, b[:, :12].reshape(-1, 3, 4)) for k, b in buffers.items()] + [(k, v[0]) for k, v in STAND.items()]:
         if "COL" not in kits[name]:
@@ -598,7 +579,7 @@ for cx, cz in DOING:
         solid += sum(len(t) for t in tris) // 3
     if fill:
         f.add("fill", np.concatenate(fill).astype(np.float32))
-    f.save(x=cx, z=cz, cells=n, grid=grid, kinds=[names[k] for k in order])
+    f.save(x=cx, z=cz, cells=n, grid=grid, kinds=kinds)
 
     f = File(f"mid_{cx}_{cz}")
     for key, arr in zip(("pos", "normal", "index"), patch(x0, z0, 16, 4.0, 1.6)):
@@ -613,6 +594,7 @@ for cx, cz in DOING:
         for j in (0, 1):
             write_built(f, f"town|{i}|{j}", x0 + 32 * i, z0 + 32 * j, 32, 1, x0, z0)
     f.save(x=cx, z=cz)
+grounds.meet(PACK)
 np.savez(kept, sky=sky, suns=coarse, lamps=coarse_lamps)
 say("chunks,", solid, "solid triangles,", count, "in the town")
 

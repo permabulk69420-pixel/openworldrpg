@@ -66,7 +66,10 @@ void fragment() {
         there = texture(far_picture, uv).rgb * .72 * (.52 + .8 * rough) * (lit(n, sun_in(s, z), s.a, 0.) + by_lamps(vec3(0., 1., 0.), z.b));
     }
     if (gone < 1.) {
-    vec4 l = texture(layers, UV);
+    // Its outermost points lie on the border, where the next chunk has the same ones.
+    vec2 much = vec2(textureSize(layers, 0));
+    vec2 at_layers = (UV * (much - 1.) + .5) / much;
+    vec4 l = texture(layers, at_layers);
     float rest = 1. - l.r - l.g - l.b - l.a;
     float wa = -1.;
     float wb = -1.;
@@ -78,7 +81,7 @@ void fragment() {
     TAKE(l.b, 3)
     TAKE(l.a, 4)
 #ifdef MORE
-    l = texture(more, UV);
+    l = texture(more, at_layers);
     TAKE(l.r, 5)
     TAKE(l.g, 6)
     TAKE(l.b, 7)

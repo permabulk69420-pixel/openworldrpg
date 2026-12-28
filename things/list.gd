@@ -8,7 +8,7 @@ const SORTS := ["Arms", "Food", "Craft", "Papers"]
 # hand: `grip` is how (player/hands/grips.gd), `solid` what it knocks against, boxes by size and balls by radius, each with
 # where it is, and `shine` how much light it throws back. `eat` is in how many bites, what each does for your wounds and how wide it is, and
 # `inside` its colour where it is bitten. `drink` and `rub` are what all of it does, and `leaves` what is left in the hand.
-# `ware` is of the better sort, with a shader of its own. `arm` is a sword, which combat/ looks after once it is in a hand.
+# `along` can be taken hold of anywhere along it. `ware` is of the better sort, with a shader of its own. `arm` is a sword, which combat/ looks after once it is in a hand.
 const KINDS := {
     &"bow": {"name": "Hunting bow", "what": "Ash, with a linen string", "words": "Light to draw and quick to aim. It shakes at first, and settles as you get better.",
         "sort": "Arms", "worth": 30, "note": ["Draw weight", "45 lb"]},
@@ -18,6 +18,10 @@ const KINDS := {
         "grip": "sword", "solid": [[Vector3(.05, .85, .03), Vector3(0, .46, 0)], [Vector3(.19, .03, .03), Vector3(0, .064, 0)], [Vector3(.036, .24, .036), Vector3(0, -.09, 0)]], "shine": .4},
     &"arming": {"name": "Arming swords", "one": "Arming sword", "what": "Steel, with a leather grip", "words": "Light enough for one hand, with a good edge on both sides. Bohdan's own work.", "sort": "Arms", "worth": 48, "arm": true,
         "grip": "sword", "solid": [[Vector3(.05, .85, .03), Vector3(0, .46, 0)], [Vector3(.22, .03, .03), Vector3(0, .064, 0)], [Vector3(.036, .20, .036), Vector3(0, -.05, 0)]], "shine": .5},
+    &"old": {"name": "Old sword", "what": "Rusty iron with no tip", "words": "The edges are full of notches. Bohdan lent it to you.", "sort": "Arms", "worth": 6, "arm": true,
+        "grip": "sword", "solid": [[Vector3(.05, .82, .03), Vector3(0, .45, 0)], [Vector3(.22, .03, .03), Vector3(0, .064, 0)], [Vector3(.036, .20, .036), Vector3(0, -.05, 0)]], "shine": .3},
+    &"iron": {"name": "Iron bars", "one": "Iron bar", "what": "Bar iron, ready for the forge", "words": "Heavy, with a smith's mark struck into one end. It belongs to Bohdan.", "sort": "Craft", "worth": 6, "along": true,
+        "grip": "bunch", "solid": [[Vector3(.038, .46, .022), Vector3.ZERO]], "shine": .12},
     &"shield": {"name": "Round shield", "what": "Painted oak with an iron boss", "words": "It stops anything, even a blow that goes straight through a sword. It hangs at your hip.", "sort": "Arms", "worth": 20},
     &"torch": {"name": "Torches", "one": "Torch", "what": "Ash, linen and tar", "words": "Take it out and it burns. You can put it down and it goes on burning.", "sort": "Craft", "worth": 2,
         "grip": "bunch", "solid": [[Vector3(.030, .40, .030), Vector3(0, .04, 0)], [Vector3(.060, .12, .060), Vector3(-.006, .30, 0)]], "shine": .04},

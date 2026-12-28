@@ -4,10 +4,13 @@ extends RefCounted
 ##     ["Words", "The answer"]                     they answer
 ##     ["Words", "The answer", [...]]              and there are other things to say about it; "back" leads out again
 ##     ["Words", "The answer", "bye"]              and that is the end of it
+##     ["Words", "The answer", "yes"], or "no"     he does what he was asked to, or does not, and it goes back to the first list
 ##     ["Words", "trade"], "bed", "back" or "bye"  something is done, and nothing said
 ## `first` is what they say the first time, `hello` any other time.
 ## Somebody who wants a thing done has `asks`, a line like the others that is there until it is done, `needs`, what has to be
-## brought, `brought` and `made`, what they say to that, and `after`, what they sell only then.
+## brought, `brought` and `made`, what they say to that, and `after`, what they sell only then. Where the asking ends in "yes"
+## or "no" there is also `again`, what stands in its place after a no, and `asked`, after a yes. Who `pays` takes what was
+## brought, and `lends` is what he gives along.
 
 const FOLK := {
     # Upstairs, on the first morning.
@@ -54,18 +57,27 @@ const FOLK := {
         "name": "Bohdan",
         "first": "You're on your feet. Good. I'm Bohdan, I'm the smith here. I found you last night.",
         "hello": ["You need something?"],
-        "says": [["What happened to me?", "You were in the ditch on the south road with blood all over your head. I thought you were dead. I got you on the cart and took you to Dorota's."],
-            ["Did you see who did it?", "No. You were alone when I got there. If your head's still bad, go and see Marta."],
+        "asks": ["What happened to me?", "You were in the ditch up past the glade, with blood all over your head. I thought you were dead. I got you on the cart and took you to Dorota's.", [
+            ["Thank you.", "I had to take two boxes of iron off to make room for you. They're still up there. If you can walk, I'd like them back.", [
+                ["I'll get them.", "Take this. It's an old sword, but it's better than nothing. If you've never used one, practise at the ring first.", "yes"],
+                ["Not now.", "All right. Come back if you change your mind.", "no"]]]]],
+        "again": ["I'll get your boxes.", "Take this. It's an old sword, but it's better than nothing. If you've never used one, practise at the ring first.", "yes"],
+        "asked": ["Where are the boxes?", "Take the path north, past the glade. They're on the right, just off the path."],
+        "needs": {&"iron": 4},
+        "lends": &"old",
+        "pays": 10,
+        "brought": "That's all of it. Good. Keep the sword, and here's something for your trouble.",
+        "says": [["Did you see who did it?", "No. You were alone when I got there. If your head's still bad, go and see Marta."],
             ["Show me what you have.", "trade"], ["Goodbye.", "bye"]],
         "sells": {&"arming": 1, &"knife": 2, &"whetstone": 3, &"horseshoe": 4},
-        "buys": [&"arming", &"messer", &"knife", &"whetstone", &"horseshoe"],
+        "buys": [&"arming", &"old", &"messer", &"knife", &"whetstone", &"horseshoe"],
         "clips": ["idle", "idle"],
     },
     "butcher": {
         "name": "Radek",
         "first": "I haven't seen you before. I'm Radek, the butcher. It's mostly pork and mutton here, and I make the sausages myself.",
         "hello": ["What can I get you?"],
-        "says": [["I was attacked on the south road.", "That was you? Dorota told me about it. I didn't see anything. I'm sorry."],
+        "says": [["I was attacked up past the glade.", "That was you? Dorota told me about it. I didn't see anything. I'm sorry."],
             ["Where do you get the animals?", "From the farms around here. They bring them in, and I do the slaughtering."],
             ["Do you buy game?", "Yes. Bring me the meat and the hide, and I'll pay you for both. You'll need a knife for it. Bohdan sells them."],
             ["Show me what you have.", "trade"], ["Goodbye.", "bye"]],
@@ -136,6 +148,8 @@ const MORE := {
     "bandit_a": ["That's close enough. Turn around.", "You were told.", "Go on, walk away."],
     "bandit_b": ["Who's that?", "Get him!", "Don't come back."],
     "bandit_c": ["Somebody's coming.", "Take his purse.", "He's leaving."],
+    # And the one at the boxes past the glade.
+    "bandit_d": ["These are mine. Keep walking.", "Have it your way.", "That's it. Keep going."],
 }
 # What guests of a room say to each other, in turn.
 const CHAT := {

@@ -889,6 +889,38 @@ def sitting(p, T, seed):
     return (T, fn)
 
 
+def searching(p, T, seed):
+    """Down on one knee over a box whose upper edge is a foot from the ground, turning over what is in it. Now and then he
+    stops and looks round."""
+    R = p.body.head
+    l1 = np.linalg.norm(R["lowerarm_r"] - R["upperarm_r"])
+    base = dict(hip=v(0.01, 0.13, 0.405 - R["pelvis"][2]), pelvis=v(18, 0, 0), spine=v(30, 0, 0), head=v(-12, 0, 0), shrug_l=2.0, shrug_r=2.0,
+                foot_l=v(0.05, -0.24, 0), foot_r=v(0.02, 0.60, 0.0), footyaw_l=10.0, footyaw_r=-6.0, heel_r=70.0,
+                open_l=True, open_r=True, curl_l=1.5, curl_r=1.5, elbow_l=v(0.9, 0.5, 0.2), elbow_r=v(-0.9, 0.5, 0.2))
+    up = lambda t: sstep(6.6, 7.5, t) * sstep(10.4, 9.5, t)
+
+    def fn(t):
+        t = t % T
+        a, w = TAU * t / T, up(t)
+        P = dict(base)
+        br = np.sin(a * 4)
+        yaw = np.mean([np.interp((t + o) % T, [0, 7.0, 7.9, 8.6, 9.3, 10.0, T], [0, 0, 52, 46, -48, 0, 0]) for o in np.linspace(-0.3, 0.3, 7)])
+        busy = 1 - w
+        P["spine"] = v(40 - 24 * w + 1.5 * np.sin(a * 5) * busy + 0.6 * br, (9 * np.sin(a * 3)) * busy + 0.25 * yaw, 3 * np.sin(a * 3 + 1) * busy)
+        P["head"] = v(-2 - 32 * w + 5 * np.sin(a * 5 + 1) * busy, 0.75 * yaw + 7 * np.sin(a * 3 + 2) * busy, 0)
+        P["shrug_l"] = P["shrug_r"] = 3.0 + br
+        for s, sg, k in (("l", 1, 0.0), ("r", -1, 1.9)):
+            # Into the box and out again, one after the other, and across it.
+            dig = np.sin(a * 6 + k)
+            at = v(sg * 0.13 + 0.055 * np.sin(a * 4 + k), -0.545 + 0.055 * np.sin(a * 5 + k * 2), 0.330 + 0.060 * dig + 0.02 * np.sin(a * 11 + k))
+            rest = v(sg * 0.20, -0.44, 0.40)                 # on its edge, while he listens
+            q = at * busy + rest * w
+            P["hand_" + s] = (q, norm(v(-sg * 0.25, -0.75, -0.75 + 0.2 * dig * busy) * busy + v(-sg * 0.2, -1, -0.30) * w), norm(v(-sg * 0.75, 0.45, -0.45) * busy + v(-sg * 0.15, 0.2, -1) * w))
+            P["curl_" + s] = 1.5 + 0.5 * dig * busy
+        return P
+    return (T, fn)
+
+
 def falls(p, stance):
     body = Body(p)
     start = body.stand(stance)
@@ -1132,4 +1164,52 @@ def bandit_c(base):
     mask = lambda P: p.scalp_mask(P, front=0.092, temple=0.040, back=-0.065) * (P[:, 2] - p.eye_z < 0.072 - 0.038 * sstep(p.head_j[1] - 0.05, p.head_j[1] + 0.05, P[:, 1]))
     scalp_hair(p, mask, (0.24, 0.15, 0.075), weathered, head_high, 600, thick=0.009)
     p.clips = clips(p, 8.0, 8.0, 3, slouch=2.0)
+    return p
+
+
+def bandit_d(base):
+    """The one at Bohdan's boxes: worn thin, in a tunic that was grey once."""
+    p, skin, weathered, head_high, waist = bandit(
+        base, "bandit_d", 1.75, 44, 0.48, 0.34,
+        [("head/head-rectangular", 0.45), ("head/head-oval", 0.2), ("cheek/*-cheek-volume-decr", 0.6), ("cheek/*-cheek-bones-incr", 0.4), ("nose/nose-scale-vert-incr", 0.3),
+         ("nose/nose-volume-incr", 0.4), ("nose/nose-hump-incr", 0.3), ("chin/chin-width-decr", 0.2), ("forehead/forehead-scale-vert-incr", 0.25), ("mouth/mouth-scale-vert-decr", 0.3),
+         ("eyebrows/eyebrows-trans-down", 0.2), ("neck/neck-scale-horiz-decr", 0.2)],
+        dict(tone=(0.90, 0.74, 0.65), stubble=1.2, hair_col=(0.15, 0.115, 0.085), brow="eyebrow006", brow_col=(0.13, 0.10, 0.075), grime=0.95,
+             lines=0.7, aged=("old_caucasian_male", 0.45)),
+        (0.24, 0.25, 0.20), "bare", 661)
+    hem, boot_top = 0.66, 0.24
+    wool = (0.185, 0.172, 0.150)
+    sewn = patches(p, [((0.10, waist - 0.20), (0.055, 0.050), (0.13, 0.105, 0.075), -1), ((-0.08, p.neck[2] - 0.24), (0.045, 0.050), (0.235, 0.215, 0.17), -1),
+                       ((-0.335, p.J["lowerarm_r"][2] + 0.01), (0.05, 0.055), (0.15, 0.10, 0.06), 1), ((0.05, 0.71), (0.042, 0.038), (0.24, 0.20, 0.14), 1)], wool)
+
+    def worn(P, N, col):
+        col = stains(sewn(P, N, col), P, 663, 0.65, (0.46, 0.39, 0.30))
+        mud = sstep(hem + 0.22, hem - 0.02, P[:, 2] + 0.05 * (B.fbm(P, 9, 665) - 0.5))
+        return col + (v(0.085, 0.066, 0.045) - col) * (mud * 0.55)[:, None]
+    high, Vl, W = tunic(p, waist, hem, p.ease(0.020, 0.017, 0.012, 0.011), wool, 667, seams(p, hem, worn), 2300, neck=(0.010, 0.32), v_neck=0.065)
+    shirt(p)
+    hose_base = (0.115, 0.105, 0.092)
+    knee = p.J["calf_l"][2]
+
+    def knees(P, N, col):
+        col = patches(p, [((abs(p.J["calf_l"][0]) + 0.004, knee + 0.010), (0.045, 0.055), (0.20, 0.15, 0.09), -1)], hose_base)(P, N, col)
+        return stains(col, P, 669, 0.7, (0.40, 0.33, 0.24))
+    p.hose(waist - 0.05, boot_top - 0.06, p.cloth(hose_base, "poly_wool_herringbone", 0.16, 0.6, 1.0, 0.28, paint=knees, grime=1.0, seed=671), 800)
+    tuck_hose(p, waist, hem)
+    p.boots(boot_top, p.boot_shader((0.145, 0.10, 0.065), boot_top, 673), 560)
+    boot_inside(p)
+    belt(p, high, (Vl, W), waist, (0.11, 0.075, 0.045), pouch=True)
+    pouch_knife(p, high, (Vl, W), waist)
+
+    dark, grey = (0.085, 0.064, 0.047), (0.36, 0.32, 0.27)
+    scalp_hair(p, lambda P: p.scalp_mask(P, front=0.089, temple=0.050), dark, weathered, head_high, 900, thick=0.0075)
+    frac = lambda P: 0.22 + 0.25 * sstep(0.035, 0.008, np.abs(P[:, 0])) * sstep(p.mouth[2], p.mouth[2] - 0.03, P[:, 2])
+    bd = beard_shell(p, weathered, head_high, dark, grey, frac, 420, thick=0.009, droop=0.005)
+    cards = H.Cards(p)
+    beard_cards(p, cards, bd, 0.0100, 0.036, 0.016, 0.011)
+    cards.part("cards", rigid="head")
+    p.hair_atlas = lambda path: H.atlas(path, (0.050, 0.038, 0.028), (0.21, 0.165, 0.125), (0.40, 0.355, 0.30), 0.08)
+    p.clips = clips(p, 9.0, 9.0, 4, slouch=2.5)
+    del p.clips["sit"]
+    p.clips["search"] = searching(p, 11.0, 4)
     return p
