@@ -207,6 +207,10 @@ func startle(where: Vector3, reach: float) -> void:
     if living().any(func(m: Node3D) -> bool: return m.global_position.distance_to(where) < reach) and living().all(func(m: Node3D) -> bool: return m.mood in [m.CALM, m.HOME]):
         _warn(living(), living().pick_random())
 
+## Has one of them noticed you?
+func astir() -> bool:
+    return head.global_position.distance_to(global_position) < 70. and men.any(func(m: Node3D) -> bool: return m.alive() and not m.unaware())
+
 ## The player is down, and they go back to their fire.
 func forget() -> void:
     for m: Node3D in living():

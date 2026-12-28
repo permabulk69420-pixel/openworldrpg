@@ -35,6 +35,7 @@ enum { OPEN, HEARD, ASKED, BROUGHT, MADE, DONE }
 var stages := {} # how far it is with what each of them asked for
 var practised := false # he has been in the ring with the swordmaster since Bohdan told him to
 var drawn := false # and has had Bohdan's sword in his hand
+var owned := false # he had a bow before Tomas lent him one
 var mouth := AudioStreamPlayer3D.new()
 var ends := false # it has been said, and they part
 var says := "" # what they have just said
@@ -63,6 +64,7 @@ func _ready() -> void:
     brew.filled.connect(_brewed)
     if not book.is_node_ready():
         await book.ready
+    book.quests.day = day
     book.quests.add(_errand)
     book.quests.add(_iron)
     page.size = DOTS
@@ -212,8 +214,11 @@ func speak(p: Node3D, words: String) -> float:
     mouth.play()
     return mouth.stream.get_length() + .3
 
-## The things that can be said now.
+## The things that can be said now. Nobody asks at night whether he can sleep until evening.
 func _can() -> Array:
+    return _all().filter(func(l: Array) -> bool: return l[1] != "nap" or day.hour > 5.5 and day.hour < 18.)
+
+func _all() -> Array:
     if path:
         return path[-1]
     if not folk.has("asks") or stage(who.kind) >= BROUGHT:
@@ -237,7 +242,20 @@ func _brings() -> String:
             book.things.give(kind)
         book.coins += folk.pays
         book.chink()
-    return folk.brought
+    return folk.brought_own if owned and folk.has("brought_own") else folk.brought
+
+## What he gives you to do it with.
+func _lend() -> void:
+    for kind: StringName in folk.get("lends", []):
+        if kind == &"bow":
+            owned = book.archery.owns()
+            if not owned:
+                book.archery.receive()
+        elif book.things.List.KINDS[kind].has("arm"):
+            combat.receive(kind)
+        else:
+            book.things.bag[kind] = book.things.bag.get(kind, 0) + 1
+            book.things.changed.emit()
 
 ## Everything that was asked for, in the bag or in the hands.
 func _has_all() -> bool:
@@ -445,9 +463,12 @@ func _pick(line: Array) -> void:
         "trade":
             _trade()
         "bed":
-            _sleep()
+            _sleep(Folk.WAKES)
+        "nap":
+            _sleep(Folk.DUSK)
         _:
             var then: Variant = line[2] if line.size() > 2 else null
+            var words: String = line[1]
             if then is Array:
                 path.append(then)
                 if folk.has("asks") and line == folk.asks and not folk.has("again"):
@@ -457,9 +478,11 @@ func _pick(line: Array) -> void:
                 path.clear()
                 over = [-1, -1]
                 stages[who.kind] = ASKED if then == "yes" else HEARD
-                if then == "yes" and folk.has("lends"):
-                    combat.receive(folk.lends)
-            _say(line[1])
+                if then == "yes":
+                    _lend()
+                    if owned and folk.has("own"):
+                        words = folk.own
+            _say(words)
             ends = then is String and then == "bye"
 
 ## What they have to sell. It is all there again the next morning.
@@ -484,7 +507,7 @@ func _trade() -> void:
         _say(["Anything else?", "Is that all?"].pick_random())
         _place()
 
-func _sleep() -> void:
+func _sleep(until: float) -> void:
     if book.coins < _cost():
         _say("You don't have enough for a bed. Come back when you do.")
         return
@@ -496,7 +519,7 @@ func _sleep() -> void:
     _leave()
     had = true
     await doors.fade(1.)
-    day.skip_to(Folk.WAKES)
+    day.skip_to(until)
     life.wounds = 0.
     await get_tree().create_timer(1.4).timeout
     await doors.settle()

@@ -4,6 +4,7 @@ render_mode unshaded, fog_disabled, cull_disabled, alpha_to_coverage;
 #include "res://world/shaders/light.gdshaderinc"
 uniform sampler2D locks : filter_linear_mipmap, repeat_disable;
 uniform vec3 shade = vec3(1., 1., 0.);
+uniform float glint = 0.; // a clear moon, as on his skin
 varying vec3 glow;
 varying vec3 mist;
 
@@ -16,6 +17,7 @@ void vertex() {
     vec3 l = lit(n, shade.x, shade.y * mix(.55, 1., smoothstep(-.9, .3, n.y)), .25) + by_lamps(n, shade.z) + by_torch(n, at);
     l += mix(side_light, sky_light, max(0., n.y)) * shade.y * .55 * rim * rim * rim;
     glow = COLOR.rgb * l * .79 * (1. - a.a);
+    glow += vec3(.46, .60, .92) * glint * (.075 + COLOR.rgb * .40 + .45 * rim * rim) * (1. - a.a);
     mist = a.rgb * a.a;
 }
 

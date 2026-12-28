@@ -1,10 +1,11 @@
 """What Bohdan left by the path past the glade, and the sword he lends you. From the root of the repo:
 
-    python3 /home/claude/work/hh/bl.py - tools/boxes.py [boxes] [old]
+    python3 /home/claude/work/hh/bl.py - tools/boxes.py [boxes] [old] [seat]
 
 `boxes` makes people/boxes.glb and its picture: two boxes for bar iron, one standing with its lid off and one tipped over. Its
 front, where somebody would kneel to look in, is +Z. `old` makes combat/old.glb and its pictures out of the arming sword:
 rusty, with notches in its edges and its tip gone. The bars themselves are in tools/things.py.
+`seat` makes animals/seat.glb: a plank on two rounds of a trunk, by the birch across from the butcher's hen house.
 """
 
 import math
@@ -247,6 +248,33 @@ def boxes():
     saved(o, "people/boxes.glb")
 
 
+def seat():
+    sc = start()
+    rnd = random.Random(31)
+    wood_ = wood()
+    bark = T.mottled("bark", (0.150, 0.118, 0.088), (0.062, 0.048, 0.036), 16, 0.95)
+    out = [board(wood_, (1.50, 0.295, 0.052), (0, 0, 0.432), lying(X + Z * 0.012, Z), rnd, -0.10, 0.010)]
+    for s in (-1, 1):
+        # Two rounds, not quite alike, sawn off flat: rings of the tree at the top, bark outside.
+        r, h = 0.165 + 0.012 * s, 0.405 - 0.009 * s
+        rings = []
+        for z, k in ((-0.08, 1.06), (0.03, 1.03), (0.20, 0.98), (h - 0.012, 1.0), (h, 0.96)):
+            rings.append([(s * 0.50 + math.cos(a) * r * k * (1 + 0.045 * math.sin(a * 3 + s) + 0.03 * math.sin(a * 7)), math.sin(a) * r * k * (1 + 0.04 * math.cos(a * 4 + s)), z) for a in [i / 14 * math.tau for i in range(14)]])
+        out.append(T.loft("round", rings, bark, 40))
+    o = joined(out, "seat")
+    unwrapped(o, 0.004)
+    ground = bpy.data.meshes.new("ground")
+    ground.from_pydata([(-4, -4, 0), (4, -4, 0), (4, 4, 0), (-4, 4, 0)], [], [(0, 1, 2, 3)])
+    sc.collection.objects.link(bpy.data.objects.new("ground", ground))
+    c = baked(o, "colour", 512, "DIFFUSE", 4, pass_filter={"COLOR"})
+    sc.world.light_settings.distance = 0.5
+    ao = baked(o, "ao", 512, "AO", 128)
+    picture(srgb(c * (0.25 + 0.75 * ao)), "animals/seat_albedo.jpg")
+    for l in [l.name for l in o.data.uv_layers if l.name != "paint"]:
+        o.data.uv_layers.remove(o.data.uv_layers[l])
+    saved(o, "animals/seat.glb")
+
+
 def old():
     start()
     rnd = random.Random(23)
@@ -326,8 +354,10 @@ def old():
 
 
 if __name__ == "__main__":
-    want = sys.argv[1:] or ["boxes", "old"]
+    want = sys.argv[1:] or ["boxes", "old", "seat"]
     if "boxes" in want:
         boxes()
     if "old" in want:
         old()
+    if "seat" in want:
+        seat()

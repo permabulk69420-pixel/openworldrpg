@@ -197,6 +197,19 @@ func put_away() -> void:
 func give_back() -> void:
     away = false
 
+## Has he one of his own, wherever it is just now?
+func owns() -> bool:
+    return away or state in [HELD, BACK, BAG]
+
+## Somebody gives it to him, with the quiver, and it hangs on his back.
+func receive() -> void:
+    if fallen:
+        fallen.queue_free()
+        fallen = null
+    state = BACK
+    noise.play("grab", carry.on_back().origin, 1.)
+    _show()
+
 ## Out of the book into a hand.
 func hand_over(i: int) -> void:
     if state != HELD:

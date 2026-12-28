@@ -1,13 +1,17 @@
 extends RefCounted
 ## What there is to do: a list on the left, those that are done at its end, and on the right all about the one that is picked.
+## Below the list a dial shows what hour it is.
 ## Whoever has something to be done adds a function that says how it stands, or nothing as long as nobody has asked for it:
 ##     {"name": ..., "who": ..., "about": ..., "steps": [["What to do", is it done], ...], "done": is all of it}
 
 const Pen := preload("pen.gd")
+const Dial := preload("dial.gd")
 const ROW := 150.
 const TOP := 400.
+const DIAL := Vector3(620., 1280., 340.) # its middle, and how wide it is
 
 var book: Node3D
+var day: Node3D # day.gd
 var all: Array[Callable] = []
 var list: Array[Dictionary] = []
 var picked := ""
@@ -36,6 +40,9 @@ func open(left: SubViewport, right: SubViewport) -> void:
     book.redraw()
 
 func _names(c: Control) -> void:
+    if day:
+        Pen.write(c, Vector2(DIAL.x, DIAL.y - DIAL.z / 2. - 34.), "%s, day %d" % [Dial.called(day.hour), day.days + 1], "ital", 50, Pen.INK, .5)
+        Dial.paint(c, Vector2(DIAL.x, DIAL.y), DIAL.z, day.hour)
     if not list:
         Pen.write(c, Vector2(600., 560.), "Nobody has asked you for anything yet.", "ital", 50, Pen.INK, .5)
     for i in list.size():

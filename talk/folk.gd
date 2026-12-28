@@ -5,12 +5,12 @@ extends RefCounted
 ##     ["Words", "The answer", [...]]              and there are other things to say about it; "back" leads out again
 ##     ["Words", "The answer", "bye"]              and that is the end of it
 ##     ["Words", "The answer", "yes"], or "no"     he does what he was asked to, or does not, and it goes back to the first list
-##     ["Words", "trade"], "bed", "back" or "bye"  something is done, and nothing said
+##     ["Words", "trade"], "bed", "nap", "back" or "bye"  something is done, and nothing said
 ## `first` is what they say the first time, `hello` any other time.
 ## Somebody who wants a thing done has `asks`, a line like the others that is there until it is done, `needs`, what has to be
 ## brought, `brought` and `made`, what they say to that, and `after`, what they sell only then. Where the asking ends in "yes"
 ## or "no" there is also `again`, what stands in its place after a no, and `asked`, after a yes. Who `pays` takes what was
-## brought, and `lends` is what he gives along.
+## brought, and `lends` is what he gives along. If you have a bow already he says `own` and `brought_own` in place of the others.
 
 const FOLK := {
     # Upstairs, on the first morning.
@@ -20,7 +20,7 @@ const FOLK := {
         "first": "You're awake. I'm Dorota, this is my inn. Somebody attacked you last night, and Bohdan found you by the side of the road. You're welcome to stay here for a few nights, until you're feeling better. There's a chest by the window you can use while you're here.",
         "hello": ["Anything else?"],
         "says": [["Where am I?", "This is Brodek. Just a little farming town. Not much happens here, usually."],
-            ["What's around here?", "Marta has the potion shop, Bohdan's the blacksmith, and Radek's the butcher. And there's me, if you want a meal or a bed."],
+            ["What's around here?", "Marta has the potion shop, Bohdan's the blacksmith, and Tomas is the butcher. And there's me, if you want a meal or a bed."],
             ["Who's Bohdan?", "Our blacksmith. He's at the smithy, out the front door and left."],
             ["I'll get up.", "bye"]],
         "clips": ["idle", "idle"],
@@ -48,6 +48,7 @@ const FOLK := {
         "name": "Dorota",
         "hello": ["What can I get you?", "Sit down. I'll be with you in a moment."],
         "says": [["What is there to eat and drink?", "trade"], ["I need a bed for the night. (4)", "bed"],
+            ["Can I sleep until evening? (4)", "nap"],
             ["Any news?", "Not much. Marta's buying herbs, if you find any. And keep off the south road at night."], ["Goodbye.", "bye"]],
         "sells": {&"torch": 4, &"ale": 9, &"loaf": 4, &"cheese": 2, &"apples": 6},
         "buys": [&"apples", &"loaf", &"cheese", &"mug", &"venison"],
@@ -64,7 +65,7 @@ const FOLK := {
         "again": ["I'll get your boxes.", "Take this. It's an old sword, but it's better than nothing. If you've never used one, practise at the ring first.", "yes"],
         "asked": ["Where are the boxes?", "Take the path north, past the glade. They're on the right, just off the path."],
         "needs": {&"iron": 4},
-        "lends": &"old",
+        "lends": [&"old"],
         "pays": 10,
         "brought": "That's all of it. Good. Keep the sword, and here's something for your trouble.",
         "says": [["Did you see who did it?", "No. You were alone when I got there. If your head's still bad, go and see Marta."],
@@ -74,9 +75,20 @@ const FOLK := {
         "clips": ["idle", "idle"],
     },
     "butcher": {
-        "name": "Radek",
-        "first": "I haven't seen you before. I'm Radek, the butcher. It's mostly pork and mutton here, and I make the sausages myself.",
+        "name": "Tomas",
+        "first": "I haven't seen you before. I'm Tomas, the butcher. It's mostly pork and mutton here, and I make the sausages myself.",
         "hello": ["What can I get you?"],
+        "asks": ["You look worried.", "Something's taking my hens. That's three this week, always at night. I think it's a wolf.", [
+            ["I'll wait up for it.", "Take my bow and a knife, then. Stay low, and don't light a torch. He won't come near a fire.", "yes"],
+            ["Not now.", "All right.", "no"]]],
+        "again": ["I'll wait up for your wolf.", "Take my bow and a knife, then. Stay low, and don't light a torch. He won't come near a fire.", "yes"],
+        "own": "Good, you've got a bow. Take a knife for the skin. Stay low, and don't light a torch. He won't come near a fire.",
+        "asked": ["Where's the hen house?", "Across the road, by the birch tree. There's a bench you can wait on."],
+        "needs": {&"pelt": 1},
+        "lends": [&"bow", &"knife"],
+        "pays": 25,
+        "brought": "That's him, then. Here's your money. Keep the bow, you've earned it.",
+        "brought_own": "That's him, then. Here's your money. You've earned it.",
         "says": [["I was attacked up past the glade.", "That was you? Dorota told me about it. I didn't see anything. I'm sorry."],
             ["Where do you get the animals?", "From the farms around here. They bring them in, and I do the slaughtering."],
             ["Do you buy game?", "Yes. Bring me the meat and the hide, and I'll pay you for both. You'll need a knife for it. Bohdan sells them."],
@@ -158,10 +170,11 @@ const CHAT := {
         ["drover", "What are you asking for a cow hide now?"], ["tanner", "Same as before. I haven't put it up."],
         ["drover", "I'm taking the sheep down to Brodek on Monday. Do you need anything from there?"], ["tanner", "Salt. I always need salt."]],
 }
-const DOES := ["trade", "bed", "back", "bye"]
+const DOES := ["trade", "bed", "nap", "back", "bye"]
 const BED := 4 # what a night costs
 const FREE := 3 # nights that cost nothing
 const WAKES := 6.8 # and when it is over
+const DUSK := 20.6 # or, for somebody who lies down by day
 
 ## The recording of a line.
 static func voice(kind: String, words: String) -> String:

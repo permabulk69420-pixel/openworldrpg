@@ -1,4 +1,4 @@
-"""Radek the butcher: fifty and heavy, sleeves rolled up, a long linen apron that has seen the work, a close cap, and a cleaver."""
+"""Tomas the butcher: fifty and heavy, sleeves rolled up, a long linen apron that has seen the work, a close cap, and a cleaver."""
 import numpy as np
 from mathutils import Vector
 

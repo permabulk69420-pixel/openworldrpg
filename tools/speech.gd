@@ -13,7 +13,7 @@ func _initialize() -> void:
         for part: String in ["asks", "again", "asked"]:
             if f.has(part):
                 walk(who, [f[part]])
-        for part: String in ["brought", "made"]:
+        for part: String in ["brought", "made", "own", "brought_own"]:
             if f.has(part):
                 add(who, f[part])
     for who: String in Folk.MORE:

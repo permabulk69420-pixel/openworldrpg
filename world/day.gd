@@ -39,6 +39,8 @@ const PICTURES := {"night": [38., .115], "first": [20., .22], "dawn": [9., .85],
 
 var hour := 9.
 var days := 0 # since the start
+var clear := 0. # how far the clouds have gone from before the moon: 1 when there is something to be seen by it
+var pace := 1. # how many times as fast as it always goes. Somebody who sits down lets it run
 var dark := 0. # 0 by day, 1 by night
 var baked: Array # what angles the shadows were baked from, in the order the sun passes them: [angle, which]
 var stars: MeshInstance3D
@@ -67,13 +69,13 @@ func skip_to(to: float) -> void:
     set_hour(to)
 
 func _process(delta: float) -> void:
-    hour += delta * 24. / (MINUTES * 60.)
+    hour += delta * pace * 24. / (MINUTES * 60.)
     if hour >= 24.:
         hour -= 24.
         days += 1
     wait -= delta
     if wait < 0.:
-        wait = TURN
+        wait = TURN if pace < 2. else 0.
         _light()
         _sound(TURN)
 
@@ -124,7 +126,8 @@ func _light() -> void:
     var up := high(sun)
     var shine := smoothstep(6., 16., high(moon)) * (smoothstep(20.9, 22., hour) if hour > 12. else 1. - smoothstep(4.1, 5., hour))
     # The hills keep the sun from the valley at first and at last, when only their tops have it.
-    var direct := _sun(up) * smoothstep(8., 16., up) + MOON * shine
+    var full := MOON * shine * (1. + 3. * clear)
+    var direct := _sun(up) * smoothstep(8., 16., up) + full
     dark = smoothstep(20.1, 21., hour) if hour > 12. else 1. - smoothstep(5.1, 6.1, hour)
     var lamps := smoothstep(20., 20.6, hour) if hour > 12. else 1. - smoothstep(5.6, 6.3, hour)
     world.sun_way = way
@@ -165,7 +168,7 @@ func _light() -> void:
     _tell(&"disc_way", sun)
     _tell(&"disc_light", _sun(up) * smoothstep(-3., 0., up))
     _tell(&"moon_way", Vector4(moon.x, moon.y, moon.z, smoothstep(19.9, 21.2, hour) if hour > 12. else 1. - smoothstep(4.8, 6., hour)))
-    _tell(&"peaks", _sun(up) * smoothstep(-2., 4., up) + MOON * shine)
+    _tell(&"peaks", _sun(up) * smoothstep(-2., 4., up) + full)
     stars.visible = dark > .02
     if stars.visible:
         stars.global_position = head.global_position
@@ -175,8 +178,9 @@ func _light() -> void:
         return # a room has its own light
     _tell(&"sun_way", way)
     _tell(&"sun_light", direct)
-    _tell(&"sky_light", (a[2] as Vector3).lerp(b[2], k))
-    _tell(&"side_light", (a[3] as Vector3).lerp(b[3], k))
+    var pale := 1. + .9 * clear * dark
+    _tell(&"sky_light", (a[2] as Vector3).lerp(b[2], k) * pale)
+    _tell(&"side_light", (a[3] as Vector3).lerp(b[3], k) * pale)
     _tell(&"ground_light", (a[4] as Vector3).lerp(b[4], k))
     _tell(&"haze", (a[5] as Vector4).lerp(b[5], k))
 

@@ -1,9 +1,9 @@
 extends Node3D
 ## The wolf in the wood by the lake. He goes his round, and howls at night. When somebody comes into his wood he follows, keeps
 ## behind him and comes nearer, growls, crouches and leaps. Step aside, or meet him with a blade. Hurt badly enough he runs,
-## and leaves a trail. He does not like fire.
+## and leaves a trail. He does not like fire. raid.gd sends him to the hens at night.
 
-enum {ROAM, REST, HOWL, STALK, CROUCH, LEAP, LAND, BITE, BACK, HURT, FLEE, DOWN}
+enum {ROAM, REST, HOWL, STALK, CROUCH, LEAP, LAND, BITE, BACK, HURT, FLEE, DOWN, COME, DIG, SLINK}
 const NEAR := [10., 34.] # where each body hands over to a plainer one
 const GONE := 120.
 const WALK := 1.0 # metres a second of the gaits as they were made
@@ -32,6 +32,12 @@ var herd: Node3D # wild.gd
 var world: Node3D
 var player: Node3D
 var home: Vector2
+var den := Vector2.INF # where he belongs, while a raid has him elsewhere
+var raids := false
+var fed := false # and has had what he came for
+var trail: PackedVector2Array # the way there
+var leg := 0
+var hurries := false
 var size := 1. # as the deer have it
 var state := ROAM
 var since := 0. # seconds in it
@@ -170,7 +176,40 @@ func _at() -> Vector2:
 func _you() -> Vector2:
     return Vector2(player.global_position.x, player.global_position.z)
 
+## Off to where the hens are, along this way.
+func raid(along: PackedVector2Array) -> void:
+    if den == Vector2.INF:
+        den = home
+    trail = along
+    leg = 1
+    home = along[-1]
+    raids = true
+    fed = false
+    life = 1.
+    loss = 0.
+    doom = -1.
+    sulk = 0.
+    global_position = Vector3(along[0].x, global_position.y, along[0].y)
+    rotation.y = atan2(along[1].x - along[0].x, along[1].y - along[0].y)
+    settled = false
+    _go(COME)
+
+## After you, or on his way to be?
+func astir() -> bool:
+    return away < 70. and (raids or loss > 0. and state != DOWN or state in [STALK, CROUCH, LEAP, LAND, BITE, BACK, HURT])
+
 func _go(what: int) -> void:
+    if what == ROAM and raids:
+        raids = false
+        home = den
+    elif raids and what in [SLINK, FLEE]:
+        # Back the way he came, from wherever on it he is nearest to.
+        hurries = what == FLEE
+        what = SLINK
+        leg = 0
+        for i in trail.size():
+            if trail[i].distance_to(_at()) < trail[leg].distance_to(_at()):
+                leg = i
     state = what
     since = 0.
     match what:
@@ -221,6 +260,8 @@ func _go(what: int) -> void:
             left = randf_range(9., 13.)
             var from := _at() - _you()
             way = atan2(from.x, from.y) + randf_range(-.4, .4)
+        DIG:
+            left = 15.
 
 func _night() -> bool:
     return herd.day.hour > 20.5 or herd.day.hour < 5.5
@@ -290,6 +331,8 @@ func biting() -> bool:
     return state in [LEAP, BITE] and not landed
 
 func startle(_in := 0.) -> void:
+    if state in [COME, DIG]:
+        _go(SLINK)
     if state in [ROAM, REST, HOWL]:
         side = [-1., 1.].pick_random()
         if away > 45.:
@@ -431,6 +474,9 @@ func _process(delta: float) -> void:
         var light: Vector3 = world.light_at(global_position + Vector3.UP * .7)
         var shade := Vector3(light.x, maxf(light.y, .32), light.z)
         coat.set_shader_parameter("shade", shade)
+        var moon: float = herd.day.dark * herd.day.clear * .55
+        coat.set_shader_parameter("glint", moon)
+        fur.set_shader_parameter("glint", moon)
         fur.set_shader_parameter("shade", shade)
         (shadow.material_override as ShaderMaterial).set_shader_parameter("sun", light.x * world.glare)
 
@@ -455,6 +501,15 @@ func _notice() -> void:
 
 func _burns() -> bool:
     return herd.things.held(0, &"torch") != null or herd.things.held(1, &"torch") != null
+
+## Does he see or hear you? Less if you are down low and keep still.
+func _finds_you() -> bool:
+    var p: Node3D = herd.life.player
+    var far: float = (5. if p.is_low() or p.sits > .2 else 6.7) + herd.rush * 14.
+    var to := (player.global_position - global_position).normalized()
+    if global_basis.z.dot(to) < -.2:
+        far *= .7
+    return away < far
 
 func _mind(delta: float) -> void:
     left -= delta
@@ -537,6 +592,30 @@ func _mind(delta: float) -> void:
             if left < 0. or away > 60.:
                 sulk = 100.
                 _go(ROAM)
+        COME, DIG:
+            if hidden or _burns() and away < 40.:
+                _go(SLINK)
+            elif _finds_you():
+                if away < 11.:
+                    _notice()
+                else:
+                    _go(SLINK)
+            elif state == DIG:
+                if left < 0.:
+                    fed = true
+                    _go(SLINK)
+            elif _at().distance_to(trail[leg]) < (1.4 if leg < trail.size() - 1 else .45):
+                if leg == trail.size() - 1:
+                    _go(DIG)
+                else:
+                    leg += 1
+        SLINK:
+            if _at().distance_to(trail[leg]) < 1.8:
+                leg -= 1
+            if leg < 0 or away > 80.:
+                leg = maxi(leg, 0)
+                sulk = 100. if hurries else 20.
+                _go(ROAM)
 
 func _face(delta: float, fast: float) -> void:
     var to := _you() - _at()
@@ -598,6 +677,19 @@ func _move(delta: float, y: float) -> void:
                 heading = atan2(-from.x, -from.y)
                 want = 3.6 if away > 6. else WALK
             turn = 3.4
+        COME:
+            var to := trail[leg] - _at()
+            var last := _at().distance_to(trail[-1])
+            heading = atan2(to.x, to.y)
+            want = TROT if last > 26. else (WALK if last > 11. else SNEAK * 1.35)
+        DIG:
+            heading = atan2(herd.HENS.x - _at().x, herd.HENS.y - _at().y)
+            turn = 2.6
+        SLINK:
+            var to := trail[leg] - _at()
+            heading = atan2(to.x, to.y)
+            want = RUN * clampf(life * 1.3 + .25, .5, 1.) if hurries else 4.2
+            turn = 5.
         LEAP:
             want = rush
             heading = way
@@ -611,12 +703,13 @@ func _move(delta: float, y: float) -> void:
             heading = way
             want = RUN * clampf(life * 1.3 + .25, .5, 1.)
             turn = 4.5
-    if state in [ROAM, STALK, BACK, FLEE]:
+    if state in [ROAM, STALK, BACK, FLEE, COME, DIG, SLINK]:
         next_look -= delta
         if next_look < 0.:
             next_look = .09
-            way = _clear(heading, 1.6 if want < 3. else 3.2)
-            if state in [BACK, FLEE]:
+            # Along his own way to the hens there is nothing to go round.
+            way = heading if state in [COME, DIG] else _clear(heading, 1.6 if want < 3. else 3.2)
+            if state in [BACK, FLEE, SLINK]:
                 next_look = .06
         var off := angle_difference(rotation.y, way)
         rotation.y += clampf(off, -turn * delta, turn * delta)
@@ -649,18 +742,20 @@ func _move(delta: float, y: float) -> void:
         lean = lerpf(lean, clampf(atan2(back - front, .8), -.5, .5), 1. - exp(-delta * 7.))
     get_child(0).rotation.x = lean
     solid.collision_layer = 0 if state in [LEAP, LAND] else 1
-    if state in [ROAM, REST, STALK, BACK, FLEE]:
+    if state in [ROAM, REST, STALK, BACK, FLEE, COME, DIG, SLINK]:
         if speed > 4.3:
             _play("run", clampf(speed / RUN, .72, 1.2))
         elif speed > 1.55:
             _play("trot", clampf(speed / TROT, .7, 1.5))
         elif speed > .10:
-            if state == STALK and away < 14.:
+            if state == STALK and away < 14. or state == COME and speed < .85:
                 _play("stalk", clampf(speed / SNEAK, .6, 2.))
             else:
                 _play("walk", clampf(speed / WALK, .5, 1.6))
         elif state == STALK:
             _play("growl", 1., .35)
+        elif state == DIG:
+            _play("eat" if fmod(since, 7.) < 5.2 else "idle", 1.4, .3)
         else:
             _play("eat" if state == REST and int(home.x + left * 0. + died) % 2 == 1 else "idle")
     gaze.near = 1. if state in [STALK, CROUCH, BITE] or state == REST and away < 40. else 0.

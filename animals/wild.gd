@@ -5,6 +5,7 @@ const Stag := preload("stag.gd")
 const Wolf := preload("wolf.gd")
 const BARKS := [preload("sound/deer_bark_0.wav"), preload("sound/deer_bark_1.wav")]
 const DENS := [Vector2(-128, 716)] # in the wood west of the road, north of the lake
+const HENS := Vector2(-104, 431) # the hen house that raid.gd is about
 const roam := 24. # how far from its middle a party spreads out
 
 @export var world: Node3D
@@ -119,6 +120,9 @@ func alarm(who: Node3D) -> void:
 
 ## Something came down here with a noise.
 func startle(where: Vector3, reach: float) -> void:
+    for w in wolves:
+        if w.raids and w.global_position.distance_to(where) < reach + 2.:
+            w.startle()
     for o in all:
         var d: float = o.global_position.distance_to(where)
         if d < reach:
