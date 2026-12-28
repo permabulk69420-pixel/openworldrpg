@@ -11,6 +11,7 @@ const ALL := [[Vector2(76, 366), 2.2, Vector3(.66, .60, .60), 1.03, false, FIELD
 
 @export var world: Node3D
 @export var head: Node3D
+@export var ride: Node3D
 
 func _ready() -> void:
     add_to_group(&"wild")
@@ -25,6 +26,8 @@ func _ready() -> void:
         h.position = Vector3(one[0].x, 0, one[0].y)
         h.rotation.y = one[1]
         h.setup(one[2], one[4], one[3])
+        if ride:
+            h.hoof.connect(ride.trod)
 
 ## Something came down here with a noise.
 func startle(where: Vector3, reach: float) -> void:

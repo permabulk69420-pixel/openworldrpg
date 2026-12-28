@@ -54,7 +54,7 @@ func _physics_process(delta: float) -> void:
     way.y = 0.
     was = at
     # A door or a night's sleep is no step.
-    if not way.is_finite() or way.length() > .6 or not player.is_on_floor():
+    if not way.is_finite() or way.length() > .6 or not player.is_on_floor() or not player.is_physics_processing():
         return
     speed = speed.lerp(way / delta, 1. - exp(-delta * 12.))
     fast = speed.length()

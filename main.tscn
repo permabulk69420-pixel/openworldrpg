@@ -38,6 +38,7 @@
 [ext_resource type="Script" path="res://people/robber.gd" id="34"]
 [ext_resource type="Script" path="res://combat/shield.gd" id="31"]
 [ext_resource type="Script" path="res://world/chest.gd" id="32"]
+[ext_resource type="Script" path="res://animals/ride.gd" id="37"]
 
 [sub_resource type="ShaderMaterial" id="SkyPaint"]
 shader = ExtResource("5")
@@ -239,10 +240,11 @@ wild = NodePath("../Wild")
 book = NodePath("../../Player/Origin/Book")
 life = NodePath("../../Life")
 
-[node name="Horses" type="Node3D" parent="World" node_paths=PackedStringArray("world", "head")]
+[node name="Horses" type="Node3D" parent="World" node_paths=PackedStringArray("world", "head", "ride")]
 script = ExtResource("28")
 world = NodePath("..")
 head = NodePath("../../Player/Origin/Head")
+ride = NodePath("../../Ride")
 
 [node name="Hens" type="Node3D" parent="World" node_paths=PackedStringArray("world", "head")]
 script = ExtResource("33")
@@ -323,6 +325,19 @@ combat = NodePath("../Combat")
 doors = NodePath("../Doors")
 day = NodePath("../Day")
 life = NodePath("../Life")
+
+[node name="Ride" type="CharacterBody3D" parent="." node_paths=PackedStringArray("world", "player", "head", "hands", "carry", "combat", "doors", "life", "body", "horses")]
+script = ExtResource("37")
+world = NodePath("../World")
+player = NodePath("../Player")
+head = NodePath("../Player/Origin/Head")
+hands = NodePath("../Player/Origin/Hands")
+carry = NodePath("../Carry")
+combat = NodePath("../Combat")
+doors = NodePath("../Doors")
+life = NodePath("../Life")
+body = NodePath("../Player/Body")
+horses = NodePath("../World/Horses")
 
 [node name="Raid" type="Node3D" parent="." node_paths=PackedStringArray("world", "head", "day", "things", "doors", "life", "talk", "book", "wild", "rest")]
 script = ExtResource("36")

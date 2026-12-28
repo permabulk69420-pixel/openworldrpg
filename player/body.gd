@@ -36,6 +36,7 @@ var bends: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO] # where the elbows are 
 var turned := 0. # how far the chest has turned, to give one arm more reach than the other
 var pace := Vector3.ZERO
 var was := Vector3.INF
+var astride: Array = [] # on a horse, where the soles of the feet are
 
 func _ready() -> void:
     process_priority = 18 # when everything that moves a hand has done so
@@ -78,7 +79,15 @@ func _process(delta: float) -> void:
     _trunk(to_local(trunk.origin - face.z * SET_BACK), delta)
     for i in 2:
         _arm(i, delta)
-    _walk(delta, face, size)
+    if astride:
+        for i in 2:
+            feet[i].at = astride[i].origin
+            feet[i].yaw = astride[i].basis.get_euler().y + PI
+            feet[i].up = 0.
+            feet[i].gone = 1.
+        was = Vector3.INF
+    else:
+        _walk(delta, face, size)
     for i in 2:
         _leg(i, face)
     _show()
@@ -276,7 +285,7 @@ func _leg(i: int, face: Basis) -> void:
     if f.gone < 1.:
         tip = sin(TAU * f.gone) * minf(.12 + .16 * pace.length(), .75)
     var ankle := to_local(f.at + Vector3.UP * f.up) + Vector3(0, _rest("foot_" + s).y + maxf(tip, 0.) * .10, 0)
-    var ahead := (turn * Vector3.BACK + hips * Vector3.BACK * .5).normalized()
+    var ahead := (turn * Vector3.BACK + hips * Vector3.BACK * .5 + (Vector3(1. if i == 0 else -1., 0, 0) * 2.2 if astride else Vector3.ZERO)).normalized()
     var gap := clampf(root.distance_to(ankle), .05, (one + two) * .999)
     var along := (ankle - root).normalized()
     var side := (ahead - along * ahead.dot(along)).normalized()

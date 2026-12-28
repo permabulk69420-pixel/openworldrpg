@@ -44,6 +44,7 @@ var kept := {} # rooms that are loaded, by name
 var dark: MeshInstance3D
 var shade := 0.
 var busy := false
+var riding := false # nobody goes in on a horse
 var voice: AudioStreamPlayer
 signal went(where: String)
 
@@ -91,7 +92,7 @@ func _process(delta: float) -> void:
         d.iron.visible = d.ring.distance_to(head.global_position) < FETCH
         if d.iron.visible:
             _swing(d, delta)
-    if busy:
+    if busy or riding:
         return
     if hand >= 0:
         if not carry.closed[hand] or carry.at(hand).distance_to(door.ring) > .45:

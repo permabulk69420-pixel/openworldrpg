@@ -12,7 +12,7 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
 LEVELS = {"LOD0": (1.0, 1.0), "LOD1": (0.26, 0.24), "LOD2": (0.05, 0.05)}  # what is left of the horse, and of what he wears
-CLIPS = ("idle", "graze", "walk", "trot", "canter")
+CLIPS = ("idle", "graze", "walk", "trot", "canter", "gallop")
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.context.scene.render.fps = 50  # so that every gait is a whole number of frames long
@@ -51,7 +51,7 @@ def speed(name):
     return round(float(np.median(v[low])), 2)
 
 
-print("GAITS", {k: speed(k) for k in ("walk", "trot", "canter")}, "LONG", {k: tuple(clips[k].frame_range) for k in CLIPS})
+print("GAITS", {k: speed(k) for k in ("walk", "trot", "canter", "gallop")}, "LONG", {k: tuple(clips[k].frame_range) for k in CLIPS})
 
 # --- his shadow ---------------------------------------------------------------------------------
 play(clips["idle"], 0)
