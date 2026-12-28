@@ -159,6 +159,9 @@ func _fall(t: Thing, speed: Vector3) -> void:
 func _rest(t: Thing) -> void:
     t.node.reparent(self)
     t.node.global_position.y += .003 # as far as the solver lets it sink in
+    var at := t.node.global_position
+    if not here and at.y < world.height_at(at.x, at.z):
+        t.node.global_position.y = world.height_at(at.x, at.z) + .02 # wedged in under something
     t.body.queue_free()
     t.body = null
     t.lit = false

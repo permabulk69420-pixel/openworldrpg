@@ -70,13 +70,13 @@ func _hip_spot(side: int) -> Vector3:
     return Vector3(t.origin.x, head.global_position.y - Feel.HIP_DOWN, t.origin.z) + t.basis.x * Feel.HIP_OUT * (1. if side else -1.)
 
 ## Which hip this hand is at: 0 left, 1 right, -1 neither.
-func at_hip(i: int) -> int:
+func at_hip(i: int, wide := Feel.HIP_WIDE, tall := Feel.HIP_TALL) -> int:
     var best := -1
-    var near := Feel.HIP_WIDE
+    var near := wide
     for side in 2:
         var p := at(i) - _hip_spot(side)
         var out := Vector2(p.x, p.z).length()
-        if absf(p.y) < Feel.HIP_TALL and out < near:
+        if absf(p.y) < tall and out < near:
             near = out
             best = side
     return best

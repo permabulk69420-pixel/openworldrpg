@@ -90,3 +90,4 @@ const HIP_OUT := .24
 const HIP_DOWN := .80 # below the eyes
 const HIP_WIDE := .30 # a hand this near a hip can hang the sword there or take it
 const HIP_TALL := .36
+const HIP_HANGS := Vector2(.50, .50) # the same for a sword that is let go of: looking down at the hip moves it out from under the hand

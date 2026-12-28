@@ -75,6 +75,7 @@ var put_by: Array[Node3D] = [] # what is hidden until he comes out
 @onready var voices: Node3D = $Voices
 
 func _ready() -> void:
+    preload("res://combat/loose.gd").world = self
     far = load("res://world/far/far.scn").instantiate()
     _wake(far)
     _outdoors(far)

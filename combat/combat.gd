@@ -372,6 +372,8 @@ func _let_go(i: int) -> void:
     main = -1
     second = -1
     var side_: int = carry.at_hip(i)
+    if side_ < 0 and not (weapon == &"sword" and sword.at.distance_to(rack.origin) < .45):
+        side_ = carry.at_hip(i, Feel.HIP_HANGS.x, Feel.HIP_HANGS.y)
     if side_ >= 0:
         state = HIP
         hip = side_
