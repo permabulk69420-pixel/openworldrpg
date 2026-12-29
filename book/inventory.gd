@@ -85,7 +85,7 @@ func many(k: StringName) -> int:
     return book.things.bag.get(k, 0)
 
 func stock(of := "All") -> Array:
-    return List.KINDS.keys().filter(func(k: StringName): return many(k) > 0 and (of == "All" or List.KINDS[k].sort == of))
+    return List.KINDS.keys().filter(func(k: StringName): return many(k) > 0 and not List.KINDS[k].has("wear") and (of == "All" or List.KINDS[k].sort == of))
 
 ## The sorts there is anything of.
 func sorts() -> Array:

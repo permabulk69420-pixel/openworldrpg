@@ -46,8 +46,13 @@ def finish(p, quick=False):
     if hair:
         B.unwrap(hair, 512, 4)
     highs = list({id(x.high): x.high for x in p.parts if x.high}.values())
-    occ_parts = [(x.V, x.F) for x in main]
-    B.occlusion(highs, G.join(*occ_parts), rays=16 if quick else 32)
+    if getattr(p, "shades", None):                       # things that are never worn together
+        for slot, others in p.shades.items():
+            mine = [x for x in main if x.slot == slot]
+            if mine:
+                B.occlusion(list({id(x.high): x.high for x in mine}.values()), G.join(*[(x.V, x.F) for x in main if x.slot == slot or x.slot in others]), rays=32)
+    else:
+        B.occlusion(highs, G.join(*[(x.V, x.F) for x in main]), rays=16 if quick else 32)
     for part in p.parts:                                 # pale linen: folds must not read as holes
         if part.name in ("wimple", "wimplehem", "gorget", "throat", "kerchieffold", "hairband", "kerchief", "collar"):
             part.high.ao = np.maximum(part.high.ao, 0.72)
@@ -72,7 +77,13 @@ def finish(p, quick=False):
         m = bpy.data.materials.new(mname)
         m.use_backface_culling = True
         mats.append(m)
-    lod0 = assemble(p, name + "_LOD0", p.parts, mats, arm)
+    slots = list(dict.fromkeys(getattr(x, "slot", "") for x in p.parts))
+    if len(slots) > 1:                         # pieces that can be put on and taken off
+        whole = [assemble(p, slot, [x for x in p.parts if x.slot == slot], mats, arm) for slot in slots]
+        print("pieces", {o.name: sum(len(f.vertices) - 2 for f in o.data.polygons) for o in whole})
+        lod0 = whole[0]
+    else:
+        lod0 = assemble(p, name + "_LOD0", p.parts, mats, arm)
     ntri = sum(len(f.vertices) - 2 for f in lod0.data.polygons)
     if getattr(p, "lod1", 2600) == 0:          # never seen from afar
         lod1 = lod0

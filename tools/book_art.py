@@ -457,7 +457,7 @@ def picture(name, **how):
 
 
 # How each thing is drawn. Whatever is not named here gets the ordinary nib.
-PENS = dict(bow=dict(pen=0.42), arrows=dict(pen=0.42), sword=dict(pen=0.7), messer=dict(pen=0.7), arming=dict(pen=0.7), herbs=dict(pen=0.5), knife=dict(pen=0.7), torch=dict(pen=0.6, hatch=0.3), cheese=dict(hatch=0.5),
+PENS = dict(necklace=dict(pen=0.6, hatch=0.4), bracelet=dict(pen=0.6, hatch=0.4), bow=dict(pen=0.42), arrows=dict(pen=0.42), sword=dict(pen=0.7), messer=dict(pen=0.7), arming=dict(pen=0.7), herbs=dict(pen=0.5), knife=dict(pen=0.7), torch=dict(pen=0.6, hatch=0.3), cheese=dict(hatch=0.5),
             poppies=dict(pen=0.45), chamomile=dict(pen=0.4), nettles=dict(pen=0.45))
 
 
@@ -608,6 +608,49 @@ def quests():
     p.save("quests_right")
 
 
+PLACES = [(140, y) for y in (150, 475, 800, 1125)] + [(830, y) for y in (150, 475, 800)]  # as in book/armour.gd, 190 wide
+
+
+def armour():
+    """What can be worn on the left, and on the right the places for it, with room for him between them."""
+    p = Page(23, True)
+    v = Vine(71)
+    v.along([(188, 470), (124, 720), (176, 1010), (118, 1300), (174, 1590), (124, 1880), (170, 2130)], 92, 1, 1.05)
+    v.along([(230, 2262), (520, 2290), (860, 2262), (1200, 2292), (1290, 2280)], 56, -1, 1.05)
+    v.along([(560, 128), (820, 104), (1120, 124), (1560, 100)], 50, 1, 1.0)
+    v.draw(p)
+    bar(p, 226, 150, 2262)
+    initial(p, 226, 150, 310, "A", GREEN, RED, 9)
+    p.text(585, 356, "rmour", "title", 230, INK)
+    p.save("armour_left")
+    p = Page(24, False)
+    v = Vine(83)
+    v.along([(1614, 250), (1676, 520), (1622, 800), (1680, 1090), (1624, 1380), (1678, 1670), (1626, 1960), (1660, 2160)], 88, -1, 1.05)
+    v.along([(1560, 2262), (1280, 2290), (940, 2262), (600, 2292), (500, 2280)], 56, 1, 1.05)
+    v.along([(1560, 150), (1330, 110), (1080, 132), (900, 108)], 46, -1, 1.0)
+    v.draw(p)
+    bar(p, 1548, 150, 2262)
+    k, w = W / KEPT[0], 190 * W / KEPT[0]
+    s, x = p.pen()
+    for a, b in PLACES:
+        x.rectangle(a * k, b * k, w, w)
+        x.set_source_rgba(*INK, 0.055)
+        x.fill()
+        x.set_source_rgba(*INK, 0.85)
+        for q, l in ((0, 3.6), (11, 1.5)):
+            x.rectangle(a * k + q, b * k + q, w - 2 * q, w - 2 * q)
+            x.set_line_width(l)
+            x.stroke()
+    p.put(s)
+    s, x = p.pen()
+    for a, b in PLACES:
+        for i in (0, w):
+            for j in (0, w):
+                bezant(x, a * k + i, b * k + j, 8.5, GOLD, rays=False)
+    p.put(s, gold=True)
+    p.save("armour_right")
+
+
 def settings():
     """How the game is to run, on the left. The page beside it stays empty."""
     p = Page(15, True)
@@ -643,6 +686,8 @@ if __name__ == "__main__":
         chest()
     if not what or "pages" in what or "quests" in what:
         quests()
+    if not what or "pages" in what or "armour" in what:
+        armour()
     if not what or "pages" in what or "settings" in what:
         settings()
     if not what or "drawn" in what:

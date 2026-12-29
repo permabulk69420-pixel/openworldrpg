@@ -567,7 +567,7 @@ func _land(blade: Blade, limb: Array, foe: Node3D, by: Person = null) -> void:
                 much = Life.GRAZE
             elif limb[0] == "head" and fast > Feel.HOME:
                 much = Life.HEAD
-            get_tree().call_group(&"life", &"hit", much, c[0])
+            get_tree().call_group(&"life", &"hit", much, c[0], &"head" if limb[0] == "head" else &"body")
         else:
             get_tree().call_group(&"life", &"bruise", .06)
             hurt = 1.

@@ -9,11 +9,12 @@ extends Node3D
 const Leaf := preload("leaf.gd")
 const PAGE := Vector2(.54, .72) # one page. tools/book_model.py has the same numbers
 const TILT := deg_to_rad(5.)
-const RIBBONS := ["Inventory", "Map", "Quests", "Settings"]
-const TRADE := 4 # these tabs have no ribbon: one gets there by asking
-const CHEST := 5 # or by lifting a lid
-const FIRST := .235
-const APART := .128
+const RIBBONS := ["Inventory", "Armour", "Map", "Quests", "Settings"]
+const ARMOUR := 1
+const TRADE := 5 # these tabs have no ribbon: one gets there by asking
+const CHEST := 6 # or by lifting a lid
+const FIRST := .262
+const APART := .118
 const LONG := .228
 const OUT := .026 # how much further out the ribbon of the open page is
 const TALL := .0835
@@ -33,6 +34,7 @@ const SHUTS := .26
 @export var archery: Node3D
 @export var shield: Node3D
 @export var things: Node3D
+@export var wear: Node
 @export var doors: Node3D
 @export var forest: AudioStreamPlayer
 
@@ -110,7 +112,7 @@ func _ready() -> void:
     quests = preload("quests.gd").new(self)
     trade = preload("trade.gd").new(self)
     stow = preload("stow.gd").new(self)
-    tabs = [preload("inventory.gd").new(self), chart, quests, preload("settings.gd").new(self), trade, stow]
+    tabs = [preload("inventory.gd").new(self), preload("armour.gd").new(self), chart, quests, preload("settings.gd").new(self), trade, stow]
     if XRServer.find_interface("OpenXR") and XRServer.find_interface("OpenXR").is_initialized():
         for side in 2:
             var layer := OpenXRCompositionLayerQuad.new()
@@ -266,8 +268,8 @@ func _place() -> void:
     var turn := Basis(x, y, -way)
     for g in glints:
         (g.material_override as ShaderMaterial).set_shader_parameter("book_turn", turn)
-    for h: Node3D in hands.hands + [player.get_node("Body")]:
-        h.paint.set_shader_parameter("book_turn", turn)
+    for paint: ShaderMaterial in _lamplit():
+        paint.set_shader_parameter("book_turn", turn)
     for layer in layers:
         layer.quad_size = PAGE * BIG * room
 
@@ -280,8 +282,17 @@ func _turn_to(n: int) -> void:
     over = [null, null]
     tabs[tab].open(leaves[0], leaves[1])
     for side in 2:
-        var page: String = [["inventory_left", "inventory_right"], ["valley", "town"], ["quests", "quests_right"], ["settings", "settings_right"], ["wares", "yours"], ["chest", "yours"]][tab][side]
+        var page: String = [["inventory_left", "inventory_right"], ["armour_left", "armour_right"], ["valley", "town"], ["quests", "quests_right"], ["settings", "settings_right"], ["wares", "yours"], ["chest", "yours"]][tab][side]
         (glints[side].material_override as ShaderMaterial).set_shader_parameter("gold", load("res://book/%s_gold.webp" % page))
+
+## What of you the lamp over the book falls on.
+func _lamplit() -> Array:
+    return [hands.hands[0].paint, hands.hands[1].paint] + player.get_node("Body").paints
+
+func rustle() -> void:
+    voice.stream = load("res://combat/sound/grab.wav")
+    voice.volume_db = -9.
+    voice.play()
 
 func redraw() -> void:
     for leaf in leaves:
@@ -313,8 +324,8 @@ func _move() -> void:
     for side in layers.size():
         layers[side].global_transform = sheets[side].global_transform.orthonormalized()
     RenderingServer.global_shader_parameter_set(&"dim", lerpf(1., DARK, smoothstep(0., .7, much)))
-    for h: Node3D in hands.hands + [player.get_node("Body")]:
-        h.paint.set_shader_parameter("by_lamp", e)
+    for paint: ShaderMaterial in _lamplit():
+        paint.set_shader_parameter("by_lamp", e)
     for g in glints:
         (g.material_override as ShaderMaterial).set_shader_parameter("much", smoothstep(.85, 1., much))
     for n in ribbons.size():
@@ -392,6 +403,11 @@ func _hand(i: int) -> void:
         if kind != &"":
             _take(kind, i)
         return
+    if carry.just[i] and tab == ARMOUR and aim.side < 2:
+        var kind: StringName = tabs[ARMOUR].offered(aim.side, what)
+        if kind != &"" and tabs[ARMOUR].lifted == &"":
+            tabs[ARMOUR].lift(kind, i)
+        return
     if not fresh or what == null:
         return
     carry.buzz(i, .35, .03)
@@ -403,7 +419,7 @@ func _hand(i: int) -> void:
             turning = i
             held = whole.global_basis.orthonormalized().inverse() * controllers[i].global_basis.orthonormalized()
     else:
-        if not (tab >= TRADE and what is String):
+        if not (tab >= TRADE and what is String) and tab != ARMOUR:
             _sound("leaf_2", -16.)
         tabs[tab].press(aim.side, what)
 

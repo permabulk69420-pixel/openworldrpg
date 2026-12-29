@@ -18,6 +18,10 @@ func _ready() -> void:
         hand.visible = false
         hands.append(hand)
 
+func glove(on: bool) -> void:
+    for hand in hands:
+        hand.paint.set_shader_parameter("glove", 1. if on else 0.)
+
 func _process(delta: float) -> void:
     var ease := 1. - exp(-delta * 32.)
     for i in 2:

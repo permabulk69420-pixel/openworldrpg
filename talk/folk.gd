@@ -70,8 +70,8 @@ const FOLK := {
         "brought": "That's all of it. Good. Keep the sword, and here's something for your trouble.",
         "says": [["Did you see who did it?", "No. You were alone when I got there. If your head's still bad, go and see Marta."],
             ["Show me what you have.", "trade"], ["Goodbye.", "bye"]],
-        "sells": {&"arming": 1, &"knife": 2, &"whetstone": 3, &"horseshoe": 4},
-        "buys": [&"arming", &"old", &"messer", &"knife", &"whetstone", &"horseshoe"],
+        "sells": {&"arming": 1, &"knife": 2, &"helmet": 1, &"jerkin": 1, &"gloves": 1, &"whetstone": 3, &"horseshoe": 4},
+        "buys": [&"helmet", &"jerkin", &"gloves", &"arming", &"old", &"messer", &"knife", &"whetstone", &"horseshoe"],
         "clips": ["idle", "idle"],
     },
     "butcher": {

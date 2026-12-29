@@ -39,6 +39,7 @@
 [ext_resource type="Script" path="res://combat/shield.gd" id="31"]
 [ext_resource type="Script" path="res://world/chest.gd" id="32"]
 [ext_resource type="Script" path="res://animals/ride.gd" id="37"]
+[ext_resource type="Script" path="res://player/wear.gd" id="38"]
 
 [sub_resource type="ShaderMaterial" id="SkyPaint"]
 shader = ExtResource("5")
@@ -258,7 +259,7 @@ things = NodePath("../Things")
 carry = NodePath("../Carry")
 combat = NodePath("../Combat")
 
-[node name="Book" type="Node3D" parent="Player/Origin" node_paths=PackedStringArray("world", "player", "head", "hands", "carry", "combat", "archery", "shield", "things", "doors", "forest")]
+[node name="Book" type="Node3D" parent="Player/Origin" node_paths=PackedStringArray("world", "player", "head", "hands", "carry", "combat", "archery", "shield", "things", "wear", "doors", "forest")]
 script = ExtResource("17")
 world = NodePath("../../../World")
 player = NodePath("../..")
@@ -269,6 +270,7 @@ combat = NodePath("../../../Combat")
 shield = NodePath("../../../Shield")
 archery = NodePath("../../../Archery")
 things = NodePath("../../../Things")
+wear = NodePath("../../../Wear")
 doors = NodePath("../../../Doors")
 forest = NodePath("../../../Forest")
 
@@ -304,7 +306,7 @@ combat = NodePath("../Combat")
 head = NodePath("../Player/Origin/Head")
 book = NodePath("../Player/Origin/Book")
 
-[node name="Life" type="Node3D" parent="." node_paths=PackedStringArray("doors", "day", "player", "head", "carry", "combat", "things")]
+[node name="Life" type="Node3D" parent="." node_paths=PackedStringArray("doors", "day", "player", "head", "carry", "combat", "things", "wear")]
 process_mode = 1
 script = ExtResource("29")
 doors = NodePath("../Doors")
@@ -314,6 +316,13 @@ head = NodePath("../Player/Origin/Head")
 carry = NodePath("../Carry")
 combat = NodePath("../Combat")
 things = NodePath("../Things")
+wear = NodePath("../Wear")
+
+[node name="Wear" type="Node" parent="." node_paths=PackedStringArray("things", "hands", "body")]
+script = ExtResource("38")
+things = NodePath("../Things")
+hands = NodePath("../Player/Origin/Hands")
+body = NodePath("../Player/Body")
 
 [node name="Rest" type="Node3D" parent="." node_paths=PackedStringArray("world", "player", "head", "carry", "combat", "doors", "day", "life")]
 script = ExtResource("35")

@@ -22,6 +22,7 @@ const SIDES := 48
 @export var carry: Node3D
 @export var combat: Node3D
 @export var things: Node3D
+@export var wear: Node
 
 var wounds := 0. # 1 is as much as you can take
 var spared := 0.
@@ -71,11 +72,13 @@ func _ring() -> ArrayMesh:
     return mesh
 
 ## A blow with something that means it. Says whether it told.
-func hit(much: float, _from := Vector3.INF) -> bool:
+func hit(much: float, _from := Vector3.INF, where := &"body") -> bool:
     if down or spared > 0. or doors.busy:
         return false
     spared = SPARED
-    wounds += much
+    wounds += much * wear.leaves(where)
+    if where == &"head" and wear.on.has(&"head"):
+        combat.noise.play("clang", head.global_position + Vector3.UP * .1, .7, .8)
     combat.hurt = 1.
     combat.noise.play("struck", head.global_position + Vector3.DOWN * .25, 1.)
     for i in 2:

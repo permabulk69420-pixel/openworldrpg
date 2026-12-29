@@ -708,7 +708,7 @@ func _at_you(a: Arrow, tip: Vector3, to: Vector3, way: Vector3) -> bool:
         combat.met.emit("arrow on shield", a.speed.length())
         return true
     if best <= 1.:
-        get_tree().call_group(&"life", &"hit", much, a.from)
+        get_tree().call_group(&"life", &"hit", much, a.from, &"head" if much == Life.HEAD else &"body")
         _forget(a)
         return true
     if not a.heard:

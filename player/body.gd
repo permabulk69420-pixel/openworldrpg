@@ -24,7 +24,8 @@ class Foot:
 @export var head: Node3D
 
 var skeleton: Skeleton3D
-var paint := ShaderMaterial.new()
+var paints: Array[ShaderMaterial] = []
+var pieces := {} # the meshes, by what can be worn. The skin at the neck and the wrists is always there
 var ids := {}
 var rest := {} # where each bone lies in the body as it was made
 var now := {} # and where it is
@@ -44,19 +45,36 @@ func _ready() -> void:
     var model: Node3D = load("res://people/you.glb").instantiate()
     add_child(model)
     skeleton = model.find_children("*", "Skeleton3D", true, false)[0]
-    paint.shader = preload("body.gdshader")
-    paint.set_shader_parameter("albedo", load("res://people/you_albedo.jpg"))
-    paint.set_shader_parameter("relief", load("res://people/you_normal.jpg"))
-    for mesh: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
-        mesh.material_override = paint
-        mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-        mesh.extra_cull_margin = 1.
-        mesh.lod_bias = 4.
+    for from: String in ["you", "you_armour"]:
+        var paint := ShaderMaterial.new()
+        paint.shader = preload("body.gdshader")
+        paint.set_shader_parameter("albedo", load("res://people/%s_albedo.jpg" % from))
+        paint.set_shader_parameter("relief", load("res://people/%s_normal.jpg" % from))
+        paints.append(paint)
+        var part: Node3D = model if from == "you" else load("res://people/%s.glb" % from).instantiate()
+        for mesh: MeshInstance3D in part.find_children("*", "MeshInstance3D", true, false):
+            mesh.material_override = paint
+            mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+            mesh.extra_cull_margin = 1.
+            mesh.lod_bias = 4.
+            pieces[StringName(mesh.name)] = mesh
+            if part != model:
+                # They were all made on the same bones.
+                mesh.get_parent().remove_child(mesh)
+                mesh.owner = null
+                skeleton.add_child(mesh)
+                mesh.skeleton = NodePath("..")
+        if part != model:
+            part.free()
     for i in skeleton.get_bone_count():
         ids[skeleton.get_bone_name(i)] = i
         rest[skeleton.get_bone_name(i)] = skeleton.get_bone_global_rest(i)
     var eye: Vector3 = (_rest("eye_l") + _rest("eye_r")) / 2.
     pivot = eye + Vector3(0, -.09, -.09)
+
+func dress(on: Array) -> void:
+    for what: StringName in pieces:
+        pieces[what].visible = what == &"skin" or what in on
 
 func _rest(bone: String) -> Vector3:
     return rest[bone].origin
