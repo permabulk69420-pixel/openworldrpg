@@ -1,7 +1,8 @@
 extends CharacterBody3D
 ## Riding. Hold a hand on the saddle and close it, and you are up. The reins are in front of you: close a hand on them.
-## Hands forward and he goes faster, from a walk to a gallop. Hands in between and he keeps the pace he has. Hands drawn back
-## to the belly and he slows down and stops. Draw one of them back and he turns that way, and so he does if both go to one side.
+## Shake them, both hands down and up again, and he goes one pace faster: walk, trot, canter, gallop. Draw them back a bit and
+## he goes one pace slower, hold them there and he stops. Wherever else the hands are he keeps the pace he has. Draw one of
+## them back and he turns that way, and so he does if both go to one side.
 ## Without a hand on the reins he comes to a stop by himself, and both hands are free. Once he stands, push the stick to get off.
 ## After the riding that was made with the horse, on the `horse` branch.
 ## What moves is this body, a round one lying along the ground. The horse and the rider are put where it has got to.
@@ -13,9 +14,14 @@ const SADDLE_AT := Vector3(0, 1.56, .05)
 const NECK := .08 # and the neck behind that
 const SIDEWAYS := .4 # how much of a slope to one side he takes with him. The rest is in his legs
 const GAITS := [0., 1.52, 3.16, 5.08, 8.45] # metres a second, as the clips were made: on a loose rein he falls into one
-const URGE := [.42, .60] # how far before the neck the hands are when they ask for more
-const CHECK := [.24, .10] # and for less
-const QUICKER := 3.0 # metres a second, each second
+const TIP := .12 # what is watched is a point so far before the hand, so that a flick of the wrist will do
+const SHAKE := .8 # metres a second downwards. Slower than this is no shake,
+const DEEP := .045 # and neither is less than this
+const TOGETHER := .22 # seconds that one hand may be later than the other
+const AGAIN := .5 # seconds until the next one counts
+const BACK := .10 # drawn back by this much from where they were
+const STILL := .6 # seconds held back until he stops altogether
+const SETTLES := 1.0 # and until a hand that has just taken the rein is where it wants to be
 const SLOWER := 7.
 const EASES := 1.3 # with nobody at the reins
 const TURN := 1.25 # radians a second where he stands. The faster he is the wider he turns
@@ -49,7 +55,16 @@ var bank := 0.
 var rides := Vector2.ZERO # the same two, slower: the rider goes along with the hills but not with every bump
 var turned := 0. # from the way you look to the way he does, in your room
 var middle := Vector3.ZERO # where your neck was in it when you got up, and how high your eyes are
-var eased: Array[bool] = [false, false] # this hand has been back since it took the rein
+var clock := 0.
+var since: Array[float] = [0., 0.] # how long each hand has had its rein,
+var rest: Array[float] = [0., 0.] # where it is usually, along him,
+var was: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO] # where it was a moment ago,
+var fast: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO] # how it moves,
+var sunk: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO] # how far down and back it has come in one go,
+var most: Array[float] = [0., 0.] # the fastest it was in that, and
+var shaken: Array[float] = [-1., -1.] # when it was last shaken
+var ready_at := 0. # for another shake
+var drawn := 0. # how long both have been held back. 0 if they are not
 var near: Array[bool] = [false, false]
 var close: Node3D # one whose saddle a hand is at
 var let_go := false # the stick has been in the middle since
@@ -78,11 +93,13 @@ func _ready() -> void:
 func _frame() -> Transform3D:
     return Transform3D(Basis(Vector3.UP, rotation.y + PI), Vector3(global_position.x, high, global_position.z))
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
     if horse:
         # The hips stay with him, whichever way you look.
         carry.yaw = -turned
         _reins()
+        if not doors.busy:
+            _feel(delta)
         body.astride = [_foot(-1.), _foot(1.)]
     elif not doors.busy and not doors.room and player.is_physics_processing():
         _look()
@@ -224,7 +241,9 @@ func _fell() -> void:
 func _take(i: int) -> void:
     carry.holds[i] = &"rein"
     horse.held[i] = carry.controllers[i]
-    eased[i] = false
+    since[i] = 0.
+    was[i] = Vector3.INF
+    shaken[i] = -1.
     combat.noise.play("grab", carry.at(i), .6)
     carry.buzz(i, .3, .04)
 
@@ -254,40 +273,101 @@ func _from_neck(i: int) -> Vector3:
 static func _part(from: float, to: float, x: float) -> float:
     return clampf((x - from) / (to - from), 0., 1.)
 
-func _ask(delta: float) -> float:
+func _held() -> Array[int]:
     var held: Array[int] = []
     for i in 2:
         if carry.holds[i] == &"rein":
             held.append(i)
+    return held
+
+## What the hands tell him. Where they are in the room counts, not where they are from the head: that nods and leans.
+func _feel(delta: float) -> void:
+    clock += delta
+    var held := _held()
+    if held.is_empty() or delta <= 0.:
+        drawn = 0.
+        return
+    var room := Basis(Vector3.UP, turned)
+    var back := true
+    var off := true
+    for i in held:
+        var ahead: Vector3 = -(carry.controllers[i].global_basis.orthonormalized() * (hands.grip_to_forward[i] as Basis)).z
+        var now := room * player.to_local(carry.at(i) + ahead * TIP)
+        var out := -(room * player.to_local(carry.at(i))).z
+        if was[i] == Vector3.INF:
+            was[i] = now
+            fast[i] = Vector3.ZERO
+            rest[i] = out
+        since[i] += delta
+        fast[i] = fast[i].lerp((now - was[i]) / delta, .5)
+        if fast[i].y < -.2:
+            sunk[i] += Vector2(was[i].y - now.y, maxf(now.z - was[i].z, 0.))
+            most[i] = maxf(most[i], -fast[i].y)
+        else:
+            sunk[i] = Vector2.ZERO
+            most[i] = 0.
+        was[i] = now
+        if most[i] > SHAKE and sunk[i].x > DEEP and sunk[i].y < sunk[i].x:
+            shaken[i] = clock
+        if drawn <= 0.:
+            rest[i] = lerpf(rest[i], out, 1. - exp(-delta * (.45 if since[i] > SETTLES else 5.)))
+        back = back and since[i] > SETTLES and out < rest[i] - BACK
+        off = off and out > rest[i] - BACK * .5
+    if held.all(func(i: int) -> bool: return shaken[i] >= 0. and clock - shaken[i] < TOGETHER) and clock > ready_at:
+        ready_at = clock + AGAIN
+        drawn = 0.
+        for i in held:
+            shaken[i] = -1.
+            rest[i] = -(room * player.to_local(carry.at(i))).z
+            carry.buzz(i, .7, .05)
+        combat.noise.play("swish", horse.global_position + Vector3.UP * 1.5, .5, 1.35)
+        combat.noise.play("grab", horse.global_position + Vector3.UP * 1.5, .5, 1.2)
+        _pace(1)
+    elif back:
+        if drawn <= 0.:
+            for i in held:
+                carry.buzz(i, .4, .05)
+            _pace(-1)
+        drawn += delta
+        if drawn > STILL:
+            goal = 0.
+    elif off:
+        drawn = 0.
+    elif drawn > 0.:
+        drawn += delta
+
+## One faster, or one slower.
+func _pace(by: int) -> void:
+    if by > 0:
+        for g: float in GAITS:
+            if g > goal + .35:
+                goal = g
+                return
+    else:
+        for k in range(GAITS.size() - 1, -1, -1):
+            if GAITS[k] < goal - .35:
+                goal = GAITS[k]
+                return
+        goal = 0.
+
+func _ask(delta: float) -> float:
+    var held := _held()
     if held.is_empty():
         goal = move_toward(minf(goal, speed + .3), 0., delta * EASES)
         return 0.
-    var least := INF
-    var most := -INF
     var turn := 0.
     for i in held:
         var p := _from_neck(i)
-        var out := -p.z
-        # The arm may still be stretched out from taking hold.
-        eased[i] = eased[i] or out < URGE[0]
-        least = minf(least, out if eased[i] else URGE[0])
-        most = maxf(most, out)
         if held.size() == 2:
-            turn += out * (-1. if i == 0 else 1.) - p.x * .5
+            turn += -p.z * (-1. if i == 0 else 1.) - p.x * .5
         else:
             turn -= p.x - (-.13 if i == 0 else .13)
-    var more := _part(URGE[0], URGE[1], least)
-    var less := _part(CHECK[0], CHECK[1], most)
-    if more > 0.:
-        goal = minf(goal + more * QUICKER * delta, minf(GAITS[-1], speed + 1.2))
-    elif less > 0.:
-        goal = maxf(minf(goal, speed + .3) - less * SLOWER * delta, 0.)
-    else:
-        var best := 0.
-        for g: float in GAITS:
-            if absf(g - goal) < absf(best - goal):
-                best = g
-        goal = move_toward(goal, best, delta * .9)
+    # He has been going slower by himself, or something was in the way: he falls into the pace nearest to that.
+    var best := 0.
+    for g: float in GAITS:
+        if absf(g - goal) < absf(best - goal):
+            best = g
+    goal = move_toward(goal, best, delta * .9)
     return signf(turn) * pow(_part(BEND[0], BEND[1], absf(turn)), 1.3)
 
 # ------------------------------------------------------------------ over the land
