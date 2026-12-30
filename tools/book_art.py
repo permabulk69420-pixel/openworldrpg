@@ -496,7 +496,7 @@ def listing():
     p = Page(11, True)
     v = Vine(5)
     v.along([(188, 470), (120, 700), (178, 980), (116, 1290), (176, 1600), (122, 1890), (170, 2130)], 96, 1, 1.05)
-    v.along([(230, 2262), (520, 2290), (860, 2262), (1200, 2292), (1290, 2280)], 56, -1, 1.05)
+    v.along([(230, 2262), (450, 2290), (690, 2266)], 56, -1, 1.05)  # room for the page number
     v.along([(560, 128), (820, 104), (1120, 124), (1560, 100)], 50, 1, 1.0)
     v.draw(p)
     bar(p, 226, 150, 2262)
@@ -608,7 +608,7 @@ def quests():
     p.save("quests_right")
 
 
-PLACES = [(140, y) for y in (150, 475, 800, 1125)] + [(830, y) for y in (150, 475, 800)]  # as in book/armour.gd, 190 wide
+PLACES = [(x, y) for x in (140, 870) for y in (150, 412, 674, 936, 1198)]  # as in book/armour.gd, 150 wide
 
 
 def armour():
@@ -630,14 +630,14 @@ def armour():
     v.along([(1560, 150), (1330, 110), (1080, 132), (900, 108)], 46, -1, 1.0)
     v.draw(p)
     bar(p, 1548, 150, 2262)
-    k, w = W / KEPT[0], 190 * W / KEPT[0]
+    k, w = W / KEPT[0], 150 * W / KEPT[0]
     s, x = p.pen()
     for a, b in PLACES:
         x.rectangle(a * k, b * k, w, w)
         x.set_source_rgba(*INK, 0.055)
         x.fill()
         x.set_source_rgba(*INK, 0.85)
-        for q, l in ((0, 3.6), (11, 1.5)):
+        for q, l in ((0, 3.4), (9, 1.4)):
             x.rectangle(a * k + q, b * k + q, w - 2 * q, w - 2 * q)
             x.set_line_width(l)
             x.stroke()

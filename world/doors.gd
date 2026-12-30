@@ -45,6 +45,7 @@ var dark: MeshInstance3D
 var shade := 0.
 var busy := false
 var riding := false # nobody goes in on a horse
+var locks: Node3D # locks.gd, which knows what is locked and who has gone home
 var voice: AudioStreamPlayer
 signal went(where: String)
 
@@ -101,7 +102,7 @@ func _process(delta: float) -> void:
         held += delta
         _hold()
         if held > HOLD:
-            if room or ResourceLoader.exists(_path(door.room)):
+            if room or ResourceLoader.exists(_path(door.room)) and not (locks and locks.bars(door.room)):
                 _go()
             else:
                 _locked()
@@ -175,7 +176,7 @@ func _release() -> void:
     hand = -1
     door = null
 
-## Nobody has built what is behind it yet: it gives a little and goes no further.
+## It is locked, or nobody has built what is behind it yet: it gives a little and goes no further.
 func _locked() -> void:
     carry.buzz(hand, .8, .06)
     combat.noise.play("knock", door.ring, .7, .7)
@@ -270,6 +271,8 @@ func _go_in(through: Door) -> void:
     people.process_mode = Node.PROCESS_MODE_DISABLED
     world.indoors = room
     for guest: Dictionary in places.get("guests", []):
+        if locks and locks.gone(through.room, guest.who):
+            continue
         room.seat(guest.who, room.spot(guest.at), guest.faces, guest.does, head)
     _stand(room.to_global(room.spot(places.door.stand)), inside.out)
     room.chat = room.Folk.CHAT.get(through.room, [])

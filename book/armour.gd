@@ -1,17 +1,20 @@
 extends RefCounted
-## What you can wear lies on the left page, and on the right you stand yourself, with a place for each thing beside you. Point
+## What you can wear lies on the left page with your weapons, and on the right you stand yourself, with a place for each beside you. Point
 ## at something and pull the trigger to put it on, and again to take it off, or take hold of it and let go of it on the other page.
 
 const Pen := preload("pen.gd")
 const List := preload("res://things/list.gd")
-const FIRST := Vector2(206.7, 325.)
-const CELL := Vector2(313.3, 285.)
-const INNER := Vector2(300., 280.)
-const SIZE := 190. # tools/book_art.py paints the places
-const PLACES := {&"head": ["Head", Vector2(140., 150.), &"helmet"], &"torso": ["Torso", Vector2(140., 475.), &"tunic"], &"legs": ["Legs", Vector2(140., 800.), &"hose"], &"feet": ["Boots", Vector2(140., 1125.), &"boots"],
-    &"neck": ["Necklace", Vector2(830., 150.), &"necklace"], &"hands": ["Gloves", Vector2(830., 475.), &"gloves"], &"wrist": ["Bracelet", Vector2(830., 800.), &"bracelet"]}
-const STANDS := Vector2(548., 1415.) # his feet
-const HIM := Rect2(350., 330., 440., 1120.)
+const FIRST := Vector2(206.7, 312.)
+const CELL := Vector2(235., 288.)
+const INNER := Vector2(225., 278.)
+const WIDTH := 4
+const MOST := 12
+const SIZE := 150. # tools/book_art.py paints the places
+const PLACES := {&"head": ["Head", Vector2(140., 150.), &"helmet"], &"torso": ["Torso", Vector2(140., 412.), &"tunic"], &"hands": ["Gloves", Vector2(140., 674.), &"gloves"], &"legs": ["Legs", Vector2(140., 936.), &"hose"], &"feet": ["Boots", Vector2(140., 1198.), &"boots"],
+    &"neck": ["Necklace", Vector2(870., 150.), &"necklace"], &"wrist": ["Bracelet", Vector2(870., 412.), &"bracelet"], &"sword": ["Sword", Vector2(870., 674.), &"old"], &"shield": ["Shield", Vector2(870., 936.), &"shield"], &"bow": ["Bow", Vector2(870., 1198.), &"bow"]}
+const CARRIED := {&"sword": &"sword", &"messer": &"sword", &"arming": &"sword", &"old": &"sword", &"shield": &"shield", &"bow": &"bow"} # where what is not worn goes
+const STANDS := Vector2(566., 1425.) # his feet
+const HIM := Rect2(320., 300., 520., 1150.)
 const BIG := .272
 const OVER := .055 # how far before the page
 const ARMS := {&"sword": .16, &"messer": .5, &"arming": .45, &"old": .3} # what hangs at the hip, and how it shines
@@ -55,7 +58,6 @@ func open(left: SubViewport, right: SubViewport) -> void:
     him.visible = true
     for p in paints:
         p.set_shader_parameter("book_turn", book.global_basis.orthonormalized())
-    _arm()
     book.leaves[1].cast.visible = true
     turned()
     refresh()
@@ -67,24 +69,69 @@ func close() -> void:
     book.leaves[1].cast.visible = false
 
 func have() -> Array:
-    return List.KINDS.keys().filter(func(k: StringName): return List.KINDS[k].has("wear") and (book.wear.has_on(k) or book.things.bag.get(k, 0) > 0)).slice(0, 9)
+    var clothes := List.KINDS.keys().filter(func(k: StringName): return List.KINDS[k].has("wear") and book.tabs[0].many(k) > 0)
+    return (clothes + CARRIED.keys().filter(func(k: StringName): return book.tabs[0].many(k) > 0)).slice(0, MOST)
+
+# ------------------------------------------------------------------ what is worn, and what is carried
+
+static func place_of(k: StringName) -> StringName:
+    return CARRIED.get(k, List.KINDS[k].get("wear", &""))
+
+func on(place: StringName) -> StringName:
+    match place:
+        &"sword":
+            return book.combat.weapon if book.combat.state in [book.combat.HIP, book.combat.HELD] else &""
+        &"shield":
+            return &"shield" if book.shield.state in [book.shield.SIDE, book.shield.HELD] else &""
+        &"bow":
+            return &"bow" if book.archery.state in [book.archery.BACK, book.archery.HELD] else &""
+    return book.wear.on.get(place, &"")
+
+func has_on(k: StringName) -> bool:
+    return on(place_of(k)) == k
+
+func put_on(k: StringName) -> void:
+    match place_of(k):
+        &"sword":
+            book.combat.hang(k)
+        &"shield":
+            book.shield.hang(true)
+        &"bow":
+            book.archery.hang(true)
+        _:
+            book.wear.put_on(k)
+
+func take_off(place: StringName) -> bool:
+    if on(place) == &"":
+        return false
+    match place:
+        &"sword":
+            book.combat.unhang()
+        &"shield":
+            book.shield.hang(false)
+        &"bow":
+            book.archery.hang(false)
+        _:
+            return book.wear.take_off(place)
+    return true
 
 func refresh() -> void:
     if lifted != &"":
         _drag()
-    var now := str([book.wear.on, have(), book.coins])
+    var now := str([book.wear.on, have().map(func(k: StringName): return [k, has_on(k), book.tabs[0].many(k)]), book.coins])
     if now == was:
         return
     was = now
     if not pick in have():
         pick = have()[0]
     _dress()
+    _arm()
     book.redraw()
 
 # ------------------------------------------------------------------ what is written
 
 func _cell(i: int) -> Rect2:
-    return Rect2(FIRST + CELL * Vector2(i % 3, floori(i / 3.)), INNER)
+    return Rect2(FIRST + CELL * Vector2(i % WIDTH, floori(i / float(WIDTH))), INNER)
 
 func _write_left(c: Control) -> void:
     var list := have()
@@ -95,21 +142,21 @@ func _write_left(c: Control) -> void:
         if k == over and aimed == 0:
             c.draw_rect(r.grow(-6.), Color(.62, .36, .08, .13))
         if k == pick:
-            c.draw_rect(r, Pen.INK, false, 9.)
-            c.draw_rect(r, Pen.GOLD, false, 5.6)
+            c.draw_rect(r, Pen.INK, false, 8.)
+            c.draw_rect(r, Pen.GOLD, false, 5.)
         if k != lifted:
-            Pen.drawing(c, k, r.get_center() + Vector2(0, -22.), 172.)
-        var words := List.named(k, book.things.bag.get(k, 0) + int(book.wear.has_on(k)))
-        Pen.write(c, Vector2(r.get_center().x, r.position.y + 246.), words, bold, mini(41, int(41. * 284. / Pen.wide(words, bold, 41))), Pen.RED if k == pick else Pen.INK, .5)
-        if book.wear.has_on(k):
-            Pen.write(c, r.position + Vector2(288., 34.), "worn", "ital", 38, Pen.RED, 1.)
+            Pen.drawing(c, k, r.get_center() + Vector2(0, -20.), 172.)
+        var words := List.named(k, book.tabs[0].many(k))
+        Pen.write(c, Vector2(r.get_center().x, r.position.y + 246.), words, bold, mini(38, int(38. * 216. / Pen.wide(words, bold, 38))), Pen.RED if k == pick else Pen.INK, .5)
+        if has_on(k):
+            Pen.write(c, r.position + Vector2(215., 32.), "worn" if List.KINDS[k].has("wear") else "on you", "ital", 32, Pen.RED, 1.)
     c.draw_line(Vector2(250., 1212.), Vector2(1090., 1212.), Color(Pen.INK, .7), 1.6, true)
     if pick == &"":
         return
     var k: Dictionary = List.KINDS[pick]
     var title: String = k.get("one", k.name)
     Pen.write(c, Vector2(250., 1300.), title, "title", mini(84, int(84. * 640. / Pen.wide(title, "title", 84))))
-    Pen.write(c, Vector2(1090., 1296.), PLACES[k.wear][0], "ital", 46, Pen.RED, 1.)
+    Pen.write(c, Vector2(1090., 1296.), PLACES[place_of(pick)][0], "ital", 46, Pen.RED, 1.)
     Pen.tell(c, Vector2(250., 1366.), k.words, "text", 44, 840., 52., Pen.INK, 0.)
     Pen.drawing(c, "coin", Vector2(1042., 1476.), 58.)
     Pen.write(c, Vector2(1080., 1492.), str(int(k.worth)), "bold", 47)
@@ -118,21 +165,21 @@ func _write_right(c: Control) -> void:
     for slot: StringName in PLACES:
         var p: Array = PLACES[slot]
         var r := Rect2(p[1], Vector2.ONE * SIZE)
-        var k: StringName = book.wear.on.get(slot, &"")
+        var k := on(slot)
         if over is StringName and over == slot and aimed == 1:
             c.draw_rect(r, Color(.62, .36, .08, .16))
         # The place that the thing goes to which is picked, or is in the hand.
         var goes: StringName = lifted if lifted != &"" else pick
-        if goes != &"" and List.KINDS[goes].wear == slot and not book.wear.has_on(goes):
+        if goes != &"" and place_of(goes) == slot and not has_on(goes):
             c.draw_rect(r.grow(1.), Pen.GOLD, false, 7.)
         var full := k != &"" and k != lifted
-        c.draw_texture_rect(Pen.keep("res://book/drawn/%s.webp" % (k if k != &"" else p[2])), Rect2(r.get_center() - Vector2.ONE * 81., Vector2.ONE * 162.), false, Color(1, 1, 1, 1. if full else .17))
-        Pen.write(c, Vector2(r.get_center().x, r.end.y + 48.), p[0], "bold" if full else "text", 43, Pen.INK if full else Color(Pen.INK, .62), .5)
-    Pen.write(c, Vector2(905., 1180.), "You go down after", "ital", 36, Pen.INK, .5)
-    for l: Array in [["Head", &"head", 1244.], ["Body", &"body", 1304.]]:
+        c.draw_texture_rect(Pen.keep("res://book/drawn/%s.webp" % (k if k != &"" else p[2])), Rect2(r.get_center() - Vector2.ONE * 65., Vector2.ONE * 130.), false, Color(1, 1, 1, 1. if full else .17))
+        Pen.write(c, Vector2(r.get_center().x, r.end.y + 42.), p[0], "bold" if full else "text", 39, Pen.INK if full else Color(Pen.INK, .62), .5)
+    Pen.write(c, Vector2(580., 150.), "You go down after", "ital", 39, Pen.INK, .5)
+    for l: Array in [["Head", &"head", 336.], ["Body", &"body", 602.]]:
         var n: int = book.wear.stands(l[1])
-        Pen.write(c, Vector2(800., l[2]), l[0], "text", 43)
-        Pen.write(c, Vector2(1012., l[2]), "%d hit%s" % [n, "" if n == 1 else "s"], "bold", 43, Pen.RED, 1.)
+        Pen.write(c, Vector2(l[2], 208.), l[0], "text", 43)
+        Pen.write(c, Vector2(l[2] + 98., 208.), "%d hit%s" % [n, "" if n == 1 else "s"], "bold", 43, Pen.RED)
 
 # ------------------------------------------------------------------ what can be pointed at
 
@@ -163,13 +210,13 @@ func press(side: int, what: Variant) -> void:
     if not what is StringName or lifted != &"":
         return
     if side == 1:
-        if not book.wear.take_off(what):
+        if not take_off(what):
             return
-    elif book.wear.has_on(what):
-        if not book.wear.take_off(List.KINDS[what].wear):
+    elif has_on(what):
+        if not take_off(place_of(what)):
             return
     else:
-        book.wear.put_on(what)
+        put_on(what)
     pick = what if side == 0 else pick
     book.rustle()
 
@@ -177,7 +224,7 @@ func press(side: int, what: Variant) -> void:
 func offered(side: int, what: Variant) -> StringName:
     if not what is StringName:
         return &""
-    return what if side == 0 else book.wear.on.get(what, &"")
+    return what if side == 0 else on(what)
 
 # ------------------------------------------------------------------ from one page to the other
 
@@ -203,10 +250,10 @@ func _drag() -> void:
     var i := hand
     _drop()
     var side: int = aim.get("side", -1)
-    if side == 1 and not book.wear.has_on(kind):
-        book.wear.put_on(kind)
-    elif side == 0 and book.wear.has_on(kind):
-        book.wear.take_off(List.KINDS[kind].wear)
+    if side == 1 and not has_on(kind):
+        put_on(kind)
+    elif side == 0 and has_on(kind):
+        take_off(place_of(kind))
     else:
         return
     book.carry.buzz(i, .4, .04)
@@ -279,15 +326,15 @@ func _arm() -> void:
         a.queue_free()
     arms.clear()
     var hung := []
-    if book.combat.state == book.combat.HIP and ARMS.has(book.combat.weapon):
+    if on(&"sword") != &"" and ARMS.has(book.combat.weapon):
         var side := 1. if book.combat.hip == 0 else -1.
         var way := Vector3(.30 * side, -.86, -.34).normalized()
         var x := Vector3(1, .1 * side, 0).cross(way).normalized()
         hung.append(["combat/%s" % book.combat.weapon, "combat/%s" % ("arms" if book.combat.weapon == &"arming" else book.combat.weapon), ARMS[book.combat.weapon], Transform3D(Basis(x, way, x.cross(way)), Vector3(.215 * side, .98, .06)), "pelvis"])
-    if book.archery.state == book.archery.BACK:
+    if on(&"bow") != &"":
         var bow := Basis(Vector3.BACK, deg_to_rad(24.)) * Basis(Vector3.UP, PI / 2.)
         hung.append(["combat/bow", "combat/bow", .1, Transform3D(bow, Vector3(-.02, 1.20, -.20)), "spine_03"])
-    if book.shield.state == book.shield.SIDE:
+    if on(&"shield") != &"":
         var side := 1. if book.shield.side == 0 else -1.
         hung.append(["combat/round", "combat/arms", .12, Transform3D(Basis(Vector3.UP, (-PI / 2. if side > 0. else PI / 2.)), Vector3(.27 * side, .92, -.04)), "pelvis"])
     for h: Array in hung:

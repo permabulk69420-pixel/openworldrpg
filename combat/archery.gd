@@ -210,6 +210,14 @@ func receive() -> void:
     noise.play("grab", carry.on_back().origin, 1.)
     _show()
 
+## Onto his back, or into the book.
+func hang(on: bool) -> void:
+    put_away()
+    away = false
+    if on:
+        state = BACK
+    _show()
+
 ## Out of the book into a hand.
 func hand_over(i: int) -> void:
     if state != HELD:

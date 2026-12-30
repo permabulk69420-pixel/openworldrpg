@@ -400,7 +400,10 @@ func _hand(i: int) -> void:
     (dot.material_override as ShaderMaterial).set_shader_parameter("press", trigger)
     if carry.just[i] and tab == 0 and aim.side < 2:
         var kind: StringName = tabs[0].offered(aim.side, what)
-        if kind != &"":
+        if kind != &"" and tabs[0].List.KINDS[kind].has("wear"):
+            _turn_to(ARMOUR)
+            tabs[ARMOUR].lift(kind, i)
+        elif kind != &"":
             _take(kind, i)
         return
     if carry.just[i] and tab == ARMOUR and aim.side < 2:

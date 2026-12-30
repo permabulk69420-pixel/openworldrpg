@@ -328,6 +328,34 @@ func receive(kind: StringName) -> void:
         _show()
     noise.play("grab", carry.at_side(0).origin, 1.)
 
+## Out of the book to his side, and from there or out of his hand into the book.
+func hang(kind: StringName) -> void:
+    if kind != weapon:
+        if kind != &"sword":
+            things.bag[kind] -= 1
+        _change(kind)
+    _let_loose()
+    state = HIP
+    hip = 0
+    sword.place(carry.at_side(hip))
+    _show()
+    things.changed.emit()
+
+func unhang() -> void:
+    _let_loose()
+    state = BAG
+    body.visible = false
+    if weapon != &"sword":
+        _change(&"sword")
+    things.changed.emit()
+
+func _let_loose() -> void:
+    for i: int in [main, second]:
+        if i >= 0:
+            carry.holds[i] = &""
+    main = -1
+    second = -1
+
 ## Out of the book into a hand.
 func hand_over(i: int, kind := &"sword") -> void:
     if kind != weapon:

@@ -64,6 +64,14 @@ func put_away() -> void:
     state = BAG
     away = true
 
+## To his right side, or into the book.
+func hang(on: bool) -> void:
+    if hand >= 0:
+        carry.holds[hand] = &""
+        hand = -1
+    state = SIDE if on else BAG
+    side = 1
+
 func give_back() -> void:
     away = false
 
