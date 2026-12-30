@@ -163,17 +163,22 @@ func in_arms() -> Array[Person]:
 
 ## Where a hand would like the sword to be.
 func _in_hand(i: int) -> Transform3D:
+    var b := fist(i, Feel.TILT)
+    return Transform3D(b, controllers[i].global_position - b.y * seat[i])
+
+## What the fist is closed round, with y to the thumb's side, x where the knuckles look, and leaning forward by so much.
+func fist(i: int, by: float) -> Basis:
     var grip: Basis = controllers[i].global_basis.orthonormalized()
     var fist := -grip.z
     var ahead: Vector3 = -(controllers[i].global_basis.orthonormalized() * (hands.grip_to_forward[i] as Basis)).z
     var y := fist
     var lean := fist.cross(ahead)
     if lean.length() > .01:
-        y = fist.rotated(lean.normalized(), Feel.TILT)
+        y = fist.rotated(lean.normalized(), by)
     # The edge follows the knuckles, whichever way the fist is turned.
     var x := ahead - y * ahead.dot(y)
     x = x.normalized()
-    return Transform3D(Basis(x, y, x.cross(y)), controllers[i].global_position - y * seat[i])
+    return Basis(x, y, x.cross(y))
 
 func _wanted() -> Transform3D:
     var t := _in_hand(main)

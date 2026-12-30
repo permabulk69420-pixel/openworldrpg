@@ -400,7 +400,7 @@ func _hand(i: int) -> void:
     if free:
         var way: Vector3 = -(carry.controllers[i].global_basis.orthonormalized() * (hands.grip_to_forward[i] as Basis)).z
         var turn := slip.global_transform.affine_inverse()
-        var tip: Vector3 = turn * hands.hands[i].index_tip()
+        var tip: Vector3 = turn * hands.tip(i)
         var w := turn.basis * way
         var close := tip.z < .05 and tip.z > -.08
         var p := tip if close else (tip - w * (tip.z / w.z) if w.z < -.08 and tip.z > 0. else Vector3.INF)

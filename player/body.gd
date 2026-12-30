@@ -7,7 +7,9 @@ extends Node3D
 const EYES := 1.64 # how high they are on the body as it was made
 const SET_BACK := .075 # it stands a little behind where it really is, so that one does not look into it
 const TWIST := [.30, .92] # how much of the wrist's turn the forearm takes along at the elbow, and the end of the sleeve
+const REACH := Vector3(0, .156, -.988) # from the wrist to the middle knuckle, in the hand
 const SPINE := ["spine_01", "spine_02", "spine_03"]
+const STEP := .22
 const BENDS := [.45, .8, 1.] # how much of a stoop has come together by each of them
 
 class Foot:
@@ -181,6 +183,8 @@ func _arm(i: int, delta: float) -> void:
     var along := (wrist - arm) / maxf(gap, .001)
     if known and carry.holds[i] == &"arrow":
         to = to.normalized().lerp(_level(arm, along, gap, one, two, out), high * smoothstep(.46, .32, gap) * smoothstep(-.04, .08, wrist.z - arm.z))
+    elif known:
+        to = _straight(arm, wrist, along, gap, one, two, to, look * REACH)
     elbows[i] = elbows[i].lerp(to.normalized(), 1. - exp(-delta * 16.))
     var side := elbows[i] - along * elbows[i].dot(along)
     side = side.normalized() if side.length() > .02 else Vector3.DOWN
@@ -194,6 +198,28 @@ func _arm(i: int, delta: float) -> void:
     turn = turn * Basis(fore.normalized(), twist * TWIST[0])
     now["lowerarm_" + s] = Transform3D(turn * rest["lowerarm_" + s].basis, joint)
     now["hand_" + s] = Transform3D(cuff * rest["hand_" + s].basis, wrist)
+
+## The elbow may be a bit further round than one would guess, if that makes for a straighter wrist.
+func _straight(arm: Vector3, wrist: Vector3, along: Vector3, gap: float, one: float, two: float, to: Vector3, reach: Vector3) -> Vector3:
+    var side := to.normalized()
+    side -= along * side.dot(along)
+    if side.length() < .05:
+        return to
+    side = side.normalized()
+    var bad: Array[float] = []
+    var best := 0
+    for k in 9:
+        var a := (k - 4) * STEP
+        var fore := (wrist - _joint(arm, along, gap, one, two, side.rotated(along, a))).normalized()
+        bad.append(pow(fore.angle_to(reach) / .40, 2.) + pow(a / .65, 2.))
+        if bad[k] < bad[best]:
+            best = k
+    var by := (best - 4.) * STEP
+    if best > 0 and best < 8:
+        var bow := bad[best - 1] + bad[best + 1] - 2. * bad[best]
+        if bow > .0001:
+            by += STEP * .5 * (bad[best - 1] - bad[best + 1]) / bow
+    return side.rotated(along, by)
 
 ## Drawing a bow the elbow goes back, level with the arrow or a little above it.
 func _level(arm: Vector3, along: Vector3, gap: float, one: float, two: float, out: float) -> Vector3:

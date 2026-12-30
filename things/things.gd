@@ -11,6 +11,7 @@ const Loose := preload("res://combat/loose.gd")
 const Torch := preload("torch.gd")
 const Growth := preload("res://world/growth.gd")
 const REACH := .17
+const LEANS := .08 # how far a handle leans forward out of the fist
 const PICKS := .32 # how near the hand has to be to a plant
 const MOUTH := Vector3(0, -.085, -.075) # from between the eyes
 const CHEWS := .75 # seconds before the next bite
@@ -367,7 +368,7 @@ func _use(t: Thing, delta: float) -> void:
     elif k.has("drink"):
         # Tipped up, with its rim at the mouth.
         var rim := t.node.global_transform * Vector3(0, .085, 0)
-        if rim.distance_to(mouth) < .095 and t.node.global_basis.y.normalized().y < .55:
+        if rim.distance_to(mouth) < .095 and t.node.global_basis.y.normalized().y < .75:
             t.used += delta / 1.5
             if t.chew < 0.:
                 t.chew = .46
@@ -517,8 +518,15 @@ func _follow(t: Thing, delta: float) -> void:
         _fall(t, t.speed)
         return
     var grip: Dictionary = combat.GRIPS["left" if i == 0 else "right"][List.KINDS[t.kind].grip]
-    hands.grasp[i] = grip.bends
-    t.node.global_transform = hands.hands[i].global_transform * (grip.lies as Transform3D)
+    if List.KINDS[t.kind].grip == "stick":
+        # A handle points where the one in his real hand does, and the hand goes round it.
+        var b: Basis = combat.fist(i, LEANS)
+        var lies: Transform3D = grip.lies
+        t.node.global_transform = Transform3D(b, carry.at(i) + b * (lies.basis.inverse() * lies.origin))
+        combat.hold(i, "stick", t.node.global_transform)
+    else:
+        hands.grasp[i] = grip.bends
+        t.node.global_transform = hands.hands[i].global_transform * (grip.lies as Transform3D)
     t.speed = t.speed.lerp((t.node.global_position - was) / delta, 1. - exp(-delta * 25.))
     if not still:
         _use(t, delta)

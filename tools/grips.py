@@ -8,6 +8,8 @@ along the handle to the thumb's side; for an arrow -z is where it points) and ho
 """
 
 import json
+import re
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -265,8 +267,15 @@ def snug(gaps, bends):
     return s + 0.8 * max(gaps["thumb3"], 0) + 0.3 * max(gaps["thumb2"], 0)
 
 
-def wrap(hand, shape, top):
-    """Round a handle. `top` is where the thumb's side of the hand comes to along it. Where along a ring the hand sits is
+def uneven(bends):
+    """Fingers beside each other that bend very differently look as if one had slipped off."""
+    b = [[bends[f + str(n)] for n in (1, 2, 3)] for f in FINGERS]
+    return sum(max(abs(p - q) - 0.10, 0) for a, c in zip(b, b[1:]) for p, q in zip(a, c))
+
+
+def wrap(hand, shape, top, tilts=(-0.24, -0.12, 0.0, 0.12, 0.24)):
+    """Round a handle. `tilts` are the ways it may lean out of the fist, forward from the wrist: with a straight wrist what is
+    in a fist does not stand square to the arm. `top` is where the thumb's side of the hand comes to along it. Where along a ring the hand sits is
     part of the search, as it is not the same all along. False where the hand goes round the middle."""
     best = None
     if top is None:
@@ -284,14 +293,14 @@ def wrap(hand, shape, top):
         s, F, bends, gaps, how = best
         return F, bends, gaps, how, s
     for ahead in np.arange(-0.012, 0.021, 0.004):
-        for tilt in (-0.24, -0.12, 0.0, 0.12, 0.24):
+        for tilt in tilts:
             for lean in (-0.2, -0.1, 0.0, 0.1, 0.2):
                 F = lay(hand, shape, ahead, tilt, lean)
                 bends, gaps = close(hand, shape, F, FINGERS)
                 bends, more = close(hand, shape, F, ("thumb",), bends, block=clear_of(hand, bends))
                 gaps.update(more)
                 # A little against twisting the wrist.
-                s = snug(gaps, bends) + 0.004 * (abs(tilt) + abs(lean))
+                s = snug(gaps, bends) + 0.004 * (abs(tilt) + abs(lean)) + (0.012 * uneven(bends) if len(tilts) < 5 else 0)
                 if top is False:  # broad enough for the thumb to be in it from the start
                     s += 3 * max(0.0, -deepest(hand, shape, F, bends)[0] - 0.0015)
                 if best is None or s < best[0]:
@@ -406,32 +415,45 @@ def pinch(hand, thick=0.0042):
 
 def main():
     D = json.loads((HERE / "cache" / "hands.json").read_text())
+    want, out = sys.argv[1:], HERE.parent / "player" / "hands" / "grips.gd"
+    was = re.findall(r'        "(\w+)": \{"lies".*\n.*\n', out.read_text())
+    kept = dict(zip(was, re.findall(r'        "\w+": \{"lies".*\n.*\n', out.read_text())[: len(was) // 2])), dict(zip(was[len(was) // 2 :], re.findall(r'        "\w+": \{"lies".*\n.*\n', out.read_text())[len(was) // 2 :]))
     text = ["extends RefCounted", "## How the hands hold things. Made by tools/grips.py: do not edit.", "", "const GRIPS := {"]
     for side in ("left", "right"):
         hand = Hand(D[side], side)
         found = {}
-        for name, shape, top in (
-            ("sword", Shape(0.0178, 0.0178, guard=(np.array([0, 0.064, 0]), np.array([0.108, 0.017, 0.016]))), 0.0455),
+        for name, shape, top, *tilts in (
+            ("sword", Shape(0.0178, 0.0178, guard=(np.array([0, 0.064, 0]), np.array([0.108, 0.017, 0.016]))), 0.0455, (0.50, 0.58)),
             ("bow", Shape(0.0165, 0.0142), 0.0495),
             ("ring", Loop(0.075, 0.011), None),
             ("ball", Ball(0.0385, 0.0385), False),
-            ("bunch", Shape(0.0140, 0.0130), 0.034),
+            ("bunch", Shape(0.0140, 0.0130), 0.034, (0.0, 0.08, 0.16)),
+            ("stick", Shape(0.0130, 0.0118), 0.040, (0.28, 0.36, 0.44)),
             ("loaf", Shape(0.0400, 0.0325, -0.09, 0.09), False),
         ):
-            F, bends, gaps, how, s = wrap(hand, shape, top)
+            if want and name not in want:
+                continue
+            F, bends, gaps, how, s = wrap(hand, shape, top, *tilts)
             deep, guard, where = deepest(hand, shape, F, bends)
             print(f"{side} {name}: laid {how}, deepest {deep * 1000:.1f} mm, from the guard {guard * 1000:.1f} mm, in it {where}, widest gap at a fingertip {max(gaps[f + '3'] for f in FINGERS) * 1000:.1f} mm, thumb {gaps['thumb3'] * 1000:.1f} mm")
             found[name] = F, bends
-        found["string"] = hook(hand)
-        found["arrow"] = pinch(hand)
+        if not want or "string" in want:
+            found["string"] = hook(hand)
+        if not want or "arrow" in want:
+            found["arrow"] = pinch(hand)
         text.append(f'    "{side}": {{')
-        for name, (F, bends) in found.items():
+        old = kept[side == "right"]
+        for name in [*old, *(n for n in found if n not in old)]:
+            if name not in found:
+                text.append(old[name].rstrip("\n"))
+                continue
+            F, bends = found[name]
             v = lambda a: "Vector3(%s)" % ", ".join("%.5f" % x for x in a)
             text.append(f'        "{name}": {{"lies": Transform3D({v(F[0][:, 0])}, {v(F[0][:, 1])}, {v(F[0][:, 2])}, {v(F[1])}),')
             text.append('            "bends": {%s}},' % ", ".join(f'"{k}": {float(b):.3f}' for k, b in sorted(bends.items())))
         text.append("    },")
     text.append("}")
-    (HERE.parent / "player" / "hands" / "grips.gd").write_text("\n".join(text) + "\n")
+    out.write_text("\n".join(text) + "\n")
 
 
 if __name__ == "__main__":

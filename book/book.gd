@@ -338,7 +338,7 @@ func _move() -> void:
 
 ## What this hand points at or touches: which page (or 2 for a ribbon), where on it, what is there, and where the dot goes.
 func _aim(i: int) -> Dictionary:
-    var tip := whole.to_local(hands.hands[i].index_tip())
+    var tip := whole.to_local(hands.tip(i))
     var way: Vector3 = (whole.global_basis.inverse() * (-(controllers[i].global_basis.orthonormalized() * (hands.grip_to_forward[i] as Basis)).z)).normalized()
     var best := {}
     for n in ribbons.size() if tab < TRADE else 0:

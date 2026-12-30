@@ -32,6 +32,7 @@ func _process(delta: float) -> void:
     for i in 2:
         if holds[i] == &"":
             hands.grasp[i] = {}
+        hands.level[i] = holds[i] == &"arrow"
     var way := -head.basis.z
     # Looking straight down, the top of the head shows which way it faces.
     if Vector2(way.x, way.z).length() < .35:
