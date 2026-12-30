@@ -21,6 +21,10 @@ var home := false # he has gone in for the night
 var next_light := 0.
 var sharp := false # what he does goes by his own hand, so he needs every pose
 var minding := "" # what he does while somebody talks to him, in place of his work
+var travel := Vector3.ZERO # how he moves
+var law: Node3D # law.gd, if he is one of those it looks after
+var scare: RefCounted # struck.gd, from when he has been hit until it is settled
+var pieces := {} # what he can put out of his hands: a mesh of its own
 
 func setup(name_: String, world_: Node3D, player_: Node3D) -> void:
     kind = name_
@@ -46,8 +50,11 @@ func setup(name_: String, world_: Node3D, player_: Node3D) -> void:
             mesh.set_surface_override_material(i, m)
             paints.append(m)
         var far := String(mesh.name).ends_with("LOD1")
+        var loose := String(mesh.name) in ["spear", "hilt"]
+        if loose:
+            pieces[String(mesh.name)] = mesh
         mesh.visibility_range_begin = FULL if far else 0.
-        mesh.visibility_range_end = GONE if far else FULL
+        mesh.visibility_range_end = GONE if far or loose else FULL
     look = preload("look.gd").new()
     look.target = player
     skeleton.add_child(look)
@@ -81,6 +88,75 @@ func play(clip: String, from := -1.) -> void:
         clips.play(clip, .35)
         if from >= 0.:
             clips.seek(fmod(from, clips.get_animation(clip).length))
+
+## Learns to run and to fall, which only a few were made with. See tools/moves.gd.
+func learn() -> void:
+    var file := "res://people/moves/%s.res" % kind
+    if clips.has_animation("fall_back") or not ResourceLoader.exists(file):
+        return
+    var more: AnimationLibrary = load(file)
+    for clip in more.get_animation_list():
+        if not clips.has_animation(clip):
+            clips.get_animation_library("").add_animation(clip, more.get_animation(clip))
+
+## What of him can be hit: [name, one end, other end, how thick].
+func body() -> Array:
+    var j := {}
+    for part: Array in [["head", "head"], ["neck", "neck_01"], ["belly", "pelvis"], ["chest", "spine_03"], ["shoulder", "upperarm"], ["elbow", "lowerarm"], ["hand", "hand"], ["hip", "thigh"], ["knee", "calf"], ["foot", "foot"]]:
+        for side: String in (["_l", "_r"] if part[0] in ["shoulder", "elbow", "hand", "hip", "knee", "foot"] else [""]):
+            j[part[0] + side] = skeleton.global_transform * skeleton.get_bone_global_pose(skeleton.find_bone(part[1] + side)).origin
+    j.head += Vector3.UP * .10
+    j.chest += Vector3.UP * .16
+    return limbs(j)
+
+static func limbs(j: Dictionary) -> Array:
+    return [
+        ["head", j.head, j.neck, .115], ["chest", j.chest, j.belly, .165], ["shoulder", j.shoulder_l, j.shoulder_r, .10],
+        ["arm", j.shoulder_l, j.elbow_l, .06], ["arm", j.shoulder_r, j.elbow_r, .06], ["arm", j.elbow_l, j.hand_l, .05], ["arm", j.elbow_r, j.hand_r, .05],
+        ["leg", j.hip_l, j.knee_l, .085], ["leg", j.hip_r, j.knee_r, .085], ["leg", j.knee_l, j.foot_l, .06], ["leg", j.knee_r, j.foot_r, .06],
+    ]
+
+## Can he be hit? Not when he lies on the ground already.
+func alive() -> bool:
+    return scare == null or scare.up()
+
+func spoil(_fast: float) -> void:
+    pass
+
+## A blow with something. `edge` is 1 for iron.
+func hurt(where: String, way: Vector3, fast: float, edge := 0.) -> void:
+    if law and alive():
+        law.struck(self, where, way, clampf(fast / 9., .25, 1.3), edge, true)
+
+## An arrow.
+func shot(where: String, way: Vector3, fast: float) -> void:
+    if law and alive():
+        law.struck(self, where, way, clampf((fast - 8.) / 26., .3, 1.4), 1., true)
+
+## Lies where he fell, on ground that may slope. `fell_way` is -1 on his back and 1 on his face.
+func lie(fell_way: float, delta: float) -> void:
+    var y: float = world.height_at(global_position.x, global_position.z)
+    if is_nan(y):
+        return
+    var over := func(d: Vector3) -> float:
+        var h: float = world.height_at(global_position.x + d.x, global_position.z + d.z)
+        return h if not is_nan(h) else y
+    var x := global_basis.x
+    var z := global_basis.z
+    var lies := z * .9 * fell_way # his head is that way
+    var up: Vector3 = (z * fell_way * 1.6 + Vector3.UP * (over.call(z * fell_way * 1.6) - y)).cross(x * .8 * fell_way + Vector3.UP * (over.call(x * .4 * fell_way) - over.call(-x * .4 * fell_way))).normalized()
+    var to := Quaternion(Vector3.UP, (global_basis.inverse() * up).normalized())
+    var b: Node3D = get_child(0)
+    b.basis = Basis(b.basis.get_rotation_quaternion().slerp(to, 1. - exp(-delta * 6.)))
+    global_position.y = y
+    var long := lies.normalized()
+    shadow.global_transform = Transform3D(Basis(long * .74, up, long.cross(up)), global_position + up * .025)
+    (shadow.material_override as ShaderMaterial).set_shader_parameter("sun", .75)
+
+## And stands up straight again.
+func unlie(delta: float) -> void:
+    var b: Node3D = get_child(0)
+    b.basis = Basis(b.basis.get_rotation_quaternion().slerp(Quaternion.IDENTITY, 1. - exp(-delta * 5.)))
 
 ## Put the feet on the ground, take the light of the place, and lay the shadow down. False while the land is not there.
 func settle(floor_ := 0.) -> bool:
@@ -124,7 +200,7 @@ func turned_in() -> bool:
 
 ## Has he something to finish first.
 func busy() -> bool:
-    return minding != ""
+    return minding != "" or scare != null
 
 func _process(delta: float) -> void:
     if turned_in():
@@ -135,6 +211,8 @@ func _process(delta: float) -> void:
     clips.active = awake
     if not awake:
         settled = false
+        if scare:
+            scare.over() # nobody is there to see how he gets back
         return
     if not sharp:
         Pace.keep(clips, away, delta)
@@ -144,6 +222,9 @@ func _process(delta: float) -> void:
         settled = settle(get_meta("floor", 0.)) or settled
     look.active = away < 14.
     look.near = smoothstep(5.5, 3.2, away)
+    if scare:
+        scare.act(delta)
+        return
     if minding:
         play(minding)
         return

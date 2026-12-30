@@ -23,6 +23,7 @@ const LINE := 74.
 @export var brew: Node3D
 @export var life: Node3D
 @export var combat: Node3D
+@export var law: Node3D
 
 var passing := 0.
 var passed := {} # who has said something in passing, and when
@@ -38,6 +39,7 @@ var drawn := false # and has had Bohdan's sword in his hand
 var owned := false # he had a bow before Tomas lent him one
 var mouth := AudioStreamPlayer3D.new()
 var ends := false # it has been said, and they part
+var after := Callable() # and what comes of it
 var says := "" # what they have just said
 var much := 0. # how far the slip has come up
 var up := false
@@ -113,14 +115,21 @@ func _process(delta: float) -> void:
         mouth.global_position = who.global_position + Vector3.UP * 1.55
         var far := _level(who)
         if far > LEAVE or who.home:
+            var g := who if folk.has("arrest") and not ends else null
             _leave()
+            if g:
+                law.walked_off(g)
         elif speaks > 0.:
             speaks -= delta
             if speaks <= 0.:
                 who.minding = folk.clips[0]
                 if ends:
                     had = true
+                    var then: Callable = after
+                    after = Callable()
                     _leave()
+                    if then:
+                        then.call()
     if not who:
         had = false if not _nearest(LEAVE) else had
         var best := _nearest(NEAR)
@@ -149,7 +158,7 @@ func _pass_by(delta: float) -> void:
     passing = .25
     for p: Node3D in people.get_children():
         var lines: Array = Folk.PASSING.get(p.kind, [])
-        if not lines or p.home or not p.visible or _level(p) > 2.6 or absf(p.global_position.y - head.global_position.y + 1.6) > 1. or not _looks_at(p):
+        if not lines or p.home or not p.visible or p.busy() or _level(p) > 2.6 or absf(p.global_position.y - head.global_position.y + 1.6) > 1. or not _looks_at(p):
             continue
         var now := Time.get_ticks_msec() / 1000.
         if now - passed.get(p.kind, -INF) < 150.:
@@ -167,7 +176,7 @@ func _nearest(within: float) -> Node3D:
     var all: Array = doors.room.seats if doors.room else people.get_children()
     var best: Node3D
     for p: Node3D in all:
-        if Folk.FOLK.has(p.kind) and not p.home and p.visible and _level(p) < within and absf(p.global_position.y - head.global_position.y + 1.6) < 1.:
+        if Folk.FOLK.has(p.kind) and not p.home and p.visible and not p.scare and _level(p) < within and absf(p.global_position.y - head.global_position.y + 1.6) < 1.:
             within = _level(p)
             best = p
     return best
@@ -176,7 +185,27 @@ func _looks_at(p: Node3D) -> bool:
     var to := (p.global_position + Vector3.UP * 1.5 - head.global_position).normalized()
     return -head.global_basis.z.dot(to) > .86
 
+## A guard has something to say to you, whether you look at him or not.
+func arrest(g: Node3D, with: Dictionary) -> void:
+    if who:
+        _leave()
+    who = g
+    folk = with
+    path.clear()
+    ends = false
+    after = Callable()
+    over = [-1, -1]
+    _say(folk.hello[0])
+    _place()
+    up = true
+    pressed = [true, true]
+    touching = [true, true]
+
 func _greet(p: Node3D) -> void:
+    if law.shuns(p):
+        speak(p, Folk.HIT[2])
+        had = true
+        return
     who = p
     var name_: String = p.get_meta("talks", p.kind)
     folk = Folk.FOLK[name_]
@@ -466,6 +495,23 @@ func _pick(line: Array) -> void:
             _sleep(Folk.WAKES)
         "nap":
             _sleep(Folk.DUSK)
+        "fine":
+            var g := who
+            ends = true
+            if law.pays():
+                _say(Folk.GUARD.paid)
+                after = law.goes.bind(g)
+            else:
+                _say(Folk.GUARD.taken)
+                after = law.jail
+        "jail":
+            ends = true
+            _say(Folk.GUARD.taken)
+            after = law.jail
+        "refuse":
+            var g := who
+            _leave()
+            law.refused(g)
         _:
             var then: Variant = line[2] if line.size() > 2 else null
             var words: String = line[1]

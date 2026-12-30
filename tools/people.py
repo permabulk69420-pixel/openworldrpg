@@ -77,6 +77,11 @@ def finish(p, quick=False):
         m = bpy.data.materials.new(mname)
         m.use_backface_culling = True
         mats.append(m)
+    loose = getattr(p, "loose", {})            # what he can put out of his hands: a mesh of its own, near and far
+    off = [x for x in p.parts if any(x.name in names for names in loose.values())]
+    p.parts = [x for x in p.parts if x not in off]
+    for slot, names in loose.items():
+        assemble(p, slot, [x for x in off if x.name in names], mats, arm)
     slots = list(dict.fromkeys(getattr(x, "slot", "") for x in p.parts))
     if len(slots) > 1:                         # pieces that can be put on and taken off
         whole = [assemble(p, slot, [x for x in p.parts if x.slot == slot], mats, arm) for slot in slots]

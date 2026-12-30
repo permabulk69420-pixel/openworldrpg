@@ -102,9 +102,10 @@ def side_sword(p, high, waist):
     hide = p.cloth((0.115, 0.070, 0.045), "brown_leather", 0.1, 0.5, 0.7, 0.2, grime=0.5, seed=331)
     iron = p.cloth((0.22, 0.215, 0.21), "rusty_metal_02", 0.1, 0.4, 0.4, 0.15, grime=0.0, seed=333)
     p.gear("scabbard", [G.tube([at(s) for s in (0.0, 0.25, 0.55, 0.74)], [(0.026, 0.0095), (0.025, 0.009), (0.022, 0.0085), (0.017, 0.007)], 8, ref=tuple(side), power=0.7),
-                        G.tube([at(-0.030), at(-0.09), at(-0.145)], [0.0125, 0.0142, 0.0120], 8, ref=tuple(side))], hide, bone="pelvis", density=0.9)
-    p.gear("hilt", [box(at(-0.018), side * 0.088, out * 0.0085, d * 0.0085, 0.5, 8), G.tube([at(-0.142), at(-0.155), at(-0.178), at(-0.190)], [0.010, 0.0225, 0.0225, 0.010], 9, ref=tuple(side)),
-                    G.tube([at(0.70), at(0.775)], [(0.019, 0.009), (0.007, 0.006)], 8, ref=tuple(side), power=0.7), G.tube([at(0.0), at(0.045)], [(0.0275, 0.0112)] * 2, 8, ref=tuple(side), power=0.7)], iron, bone="pelvis", density=1.1)
+                        ], hide, bone="pelvis", density=0.9)
+    p.gear("handle", [G.tube([at(-0.030), at(-0.09), at(-0.145)], [0.0125, 0.0142, 0.0120], 8, ref=tuple(side))], hide, bone="pelvis", density=0.9)
+    p.gear("hilt", [box(at(-0.018), side * 0.088, out * 0.0085, d * 0.0085, 0.5, 8), G.tube([at(-0.142), at(-0.155), at(-0.178), at(-0.190)], [0.010, 0.0225, 0.0225, 0.010], 9, ref=tuple(side))], iron, bone="pelvis", density=1.1)
+    p.gear("fittings", [G.tube([at(0.70), at(0.775)], [(0.019, 0.009), (0.007, 0.006)], 8, ref=tuple(side), power=0.7), G.tube([at(0.0), at(0.045)], [(0.0275, 0.0112)] * 2, 8, ref=tuple(side), power=0.7)], iron, bone="pelvis", density=1.1)
 
 
 def guard(base, name, height, age, muscle, weight, details, skin_kw, iris, hood, seed, beard=None, size=2048, coats=()):
@@ -152,6 +153,7 @@ def guard(base, name, height, age, muscle, weight, details, skin_kw, iris, hood,
     kettle_hat(p)
     spear(p)
     p.grips["l"] = TORCH
+    p.loose = {"spear": ("shaft", "spearhead"), "hilt": ("handle", "hilt")}  # he puts the one down and draws the other
     p.clips = clips(p, seed)
     return p
 

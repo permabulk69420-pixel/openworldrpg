@@ -74,7 +74,6 @@ var rest := 1.
 var lunge := 0.
 var circle := 1.
 var circle_for := 2.
-var travel := Vector3.ZERO
 var stung := 9.
 var shaken := [Vector3.ZERO, Vector3.ZERO]
 var post := Vector3.ZERO # where he waits, and

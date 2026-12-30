@@ -67,7 +67,6 @@ var cover_after := 0.
 var judged := false # he has made up his mind about this blow of yours
 var circle := 1.
 var circle_for := 2.
-var travel := Vector3.ZERO
 var lunge := 0.
 var shaken := [Vector3.ZERO, Vector3.ZERO] # how far he is bent by blows, and how fast that changes
 var body_now: Array[Vector3] = [Vector3(2, -24, 0), Vector3(6, -6, 0)]
@@ -622,21 +621,8 @@ func hurt(where: String, way: Vector3, fast: float, _edge := 0.) -> void:
         stung = 0.
         _go(CHECKED)
 
-## What of him can be hit: [name, one end, other end, how thick].
+## What of him can be hit. While he only moves as his clip does the bones know where it is.
 func body() -> Array:
-    var j := fighter.joints
     if not fighter.active:
-        # He is only moving as his clip does: ask the bones.
-        j = {}
-        for part: Array in [["head", "head"], ["neck", "neck_01"], ["belly", "pelvis"], ["chest", "spine_03"], ["shoulder", "upperarm"], ["elbow", "lowerarm"], ["hand", "hand"], ["hip", "thigh"], ["knee", "calf"], ["foot", "foot"]]:
-            for side: String in (["_l", "_r"] if part[0] in ["shoulder", "elbow", "hand", "hip", "knee", "foot"] else [""]):
-                j[part[0] + side] = skeleton.global_transform * skeleton.get_bone_global_pose(skeleton.find_bone(part[1] + side)).origin
-        j.head += Vector3.UP * .10
-        j.chest += Vector3.UP * .16
-    if j.is_empty():
-        return []
-    return [
-        ["head", j.head, j.neck, .115], ["chest", j.chest, j.belly, .165], ["shoulder", j.shoulder_l, j.shoulder_r, .10],
-        ["arm", j.shoulder_l, j.elbow_l, .06], ["arm", j.shoulder_r, j.elbow_r, .06], ["arm", j.elbow_l, j.hand_l, .05], ["arm", j.elbow_r, j.hand_r, .05],
-        ["leg", j.hip_l, j.knee_l, .085], ["leg", j.hip_r, j.knee_r, .085], ["leg", j.knee_l, j.foot_l, .06], ["leg", j.knee_r, j.foot_r, .06],
-    ]
+        return super()
+    return [] if fighter.joints.is_empty() else limbs(fighter.joints)

@@ -598,8 +598,8 @@ func _fly(a: Arrow, h: float) -> void:
     var limb := []
     var beast: Node3D
     var him: Node3D
-    for who: Node3D in get_tree().get_nodes_in_group(&"fighters"):
-        if who == a.by:
+    for who: Node3D in get_tree().get_nodes_in_group(&"fighters") + get_tree().get_nodes_in_group(&"folk"):
+        if who == a.by or not who.visible:
             continue
         if who.global_position.distance_squared_to(tip) > 9. and who.global_position.distance_squared_to(to) > 9.:
             continue

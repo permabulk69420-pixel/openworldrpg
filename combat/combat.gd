@@ -101,7 +101,7 @@ static func paint_of(kind: StringName) -> ShaderMaterial:
 
 func _find_master() -> void:
     for p in people.get_children():
-        if p is Person:
+        if p is Person and p.kind == "swordmaster":
             master = p
             master.swung.connect(func(): noise.play("swish", master.sword.point(.6), .8, .9))
             if world.far.has_meta("ring"):
@@ -128,6 +128,9 @@ func _process(delta: float) -> void:
         for b: Node3D in get_tree().get_nodes_in_group(&"beast"):
             if b.settled and b.has_method("spoil") and b.alive() and b.global_position.distance_squared_to(head.global_position) < 16.:
                 beasts.append(b)
+        for p: Node3D in get_tree().get_nodes_in_group(&"folk"):
+            if p.settled and p.visible and p.alive() and p.global_position.distance_squared_to(head.global_position) < 12.:
+                beasts.append(p)
     if state == HELD:
         sword.aim(_wanted())
         # Pulled too far from the hand, by a wall or by going somewhere fast.
@@ -613,7 +616,7 @@ func _land(blade: Blade, limb: Array, foe: Node3D, by: Person = null) -> void:
 ## Those that blades and arrows meet limb by limb, and not as the round things that people bump into.
 func bodies() -> Array[RID]:
     var out: Array[RID] = []
-    for who: Node3D in get_tree().get_nodes_in_group(&"fighters") + get_tree().get_nodes_in_group(&"beast"):
+    for who: Node3D in get_tree().get_nodes_in_group(&"fighters") + get_tree().get_nodes_in_group(&"beast") + get_tree().get_nodes_in_group(&"folk"):
         if who.solid:
             out.append(who.solid.get_rid())
     return out

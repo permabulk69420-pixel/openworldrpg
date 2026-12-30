@@ -6,14 +6,20 @@ var target: Node3D
 var near := 0. # 0 not looking, 1 looking
 var aim := Vector2.ZERO # yaw and pitch that the head has now
 var head := -1
+var chest := -1
+var bent := Vector3.ZERO # how far a blow has bent him: pitch, yaw and roll in degrees, and
+var bends := Vector3.ZERO # how fast that changes
 var neck := -1
 
 func _ready() -> void:
     head = get_skeleton().find_bone("head")
     neck = get_skeleton().find_bone("neck_01")
+    chest = get_skeleton().find_bone("spine_02")
 
 func _process_modification_with_delta(delta: float) -> void:
     var s := get_skeleton()
+    if bent != Vector3.ZERO:
+        _shake(s, minf(delta, .05))
     var want := Vector2.ZERO
     if target:
         var at := s.get_bone_global_pose(head).origin
@@ -27,6 +33,23 @@ func _process_modification_with_delta(delta: float) -> void:
         return
     _turn(s, neck, aim * NECK)
     _turn(s, head, aim * (1. - NECK))
+
+## A blow, as a push on his back and his head. It swings back by itself.
+func jolt(by: Vector3) -> void:
+    bends += by
+    bent += Vector3(.01, 0, 0)
+
+func _shake(s: Skeleton3D, delta: float) -> void:
+    bends += (-bent * 88. - bends * 10.) * delta
+    bent += bends * delta
+    if bent.length() < .2 and bends.length() < 2.:
+        bent = Vector3.ZERO
+        bends = Vector3.ZERO
+        return
+    for part: Array in [[chest, 1.], [head, .5]]:
+        var pose := s.get_bone_global_pose(part[0])
+        pose.basis = Basis.from_euler(bent * float(part[1]) * PI / 180.) * pose.basis
+        s.set_bone_global_pose(part[0], pose)
 
 func _turn(s: Skeleton3D, bone: int, by: Vector2) -> void:
     var pose := s.get_bone_global_pose(bone)

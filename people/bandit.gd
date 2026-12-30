@@ -20,8 +20,9 @@ const WAYS := {
 }
 const GIVES_UP := .38 # the last of them runs when he has less left than this
 
-var camp: Node3D # camp.gd
-var mood := CALM
+var camp: Node3D # camp.gd, or law.gd for a guard
+var iron_kind := &"messer" # what he fights with
+var mood: int = CALM
 var mood_for := 0.
 var life := 1.
 var place := Vector3.ZERO # his, in the camp, and
@@ -65,10 +66,10 @@ func _iron(bone: String, at: Transform3D) -> BoneAttachment3D:
     var on := BoneAttachment3D.new()
     skeleton.add_child(on)
     on.bone_name = bone
-    var iron: Node3D = preload("res://combat/messer.glb").instantiate()
+    var iron: Node3D = load("res://combat/%s.glb" % iron_kind).instantiate()
     iron.transform = at
     on.add_child(iron)
-    var m: ShaderMaterial = preload("res://combat/combat.gd").paint_of(&"messer")
+    var m: ShaderMaterial = preload("res://combat/combat.gd").paint_of(iron_kind)
     irons.append(m)
     for mesh: MeshInstance3D in iron.find_children("*", "MeshInstance3D", true, false):
         mesh.material_override = m
@@ -353,24 +354,7 @@ func _lie(delta: float) -> void:
         camp.noise.play("thump", global_position + Vector3.UP * .2, 1., .7)
     if was < 2.2 and fell >= 2.2:
         camp.blood.drop(global_position + global_basis.z * .95 * fell_way, 1.)
-    # The ground under him may slope.
-    var y: float = world.height_at(global_position.x, global_position.z)
-    if is_nan(y):
-        return
-    var over := func(d: Vector3) -> float:
-        var h: float = world.height_at(global_position.x + d.x, global_position.z + d.z)
-        return h if not is_nan(h) else y
-    var x := global_basis.x
-    var z := global_basis.z
-    var lies := z * .9 * fell_way # his head is that way
-    var up: Vector3 = (z * fell_way * 1.6 + Vector3.UP * (over.call(z * fell_way * 1.6) - y)).cross(x * .8 * fell_way + Vector3.UP * (over.call(x * .4 * fell_way) - over.call(-x * .4 * fell_way))).normalized()
-    var to := Quaternion(Vector3.UP, (global_basis.inverse() * up).normalized())
-    var b: Node3D = get_child(0)
-    b.basis = Basis(b.basis.get_rotation_quaternion().slerp(to, 1. - exp(-delta * 6.)))
-    global_position.y = y
-    var long := lies.normalized()
-    shadow.global_transform = Transform3D(Basis(long * .74, up, long.cross(up)), global_position + up * .025)
-    (shadow.material_override as ShaderMaterial).set_shader_parameter("sun", .75)
+    lie(fell_way, delta)
 
 ## Another day, another man.
 func again() -> void:

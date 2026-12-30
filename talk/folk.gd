@@ -149,6 +149,16 @@ const PASSING := {
     "tenant": ["I can't stop, sorry.", "Good day."],
     "elder": ["Good day to you."],
 }
+# What somebody says whom you have hit: at once, when a guard is there already, and as long as it has not been settled.
+const HIT := ["What's wrong with you? Guard!", "Guard! Over here!", "Stay away from me."]
+# And what the guards say, all of them.
+const GUARD := {
+    "stop": ["That's enough. You don't hit people in this town. Pay the fine, or you spend the night in a cell.", "Stop, criminal scum! Pay the fine, or you spend the night in a cell."],
+    "paid": "Keep your hands to yourself.",
+    "taken": "Then you're coming with me.",
+    "refused": "Then pay with your blood!",
+    "walks": "Stop, or I'll drag you there.",
+}
 # Said by the game itself, whatever has been asked.
 const MORE := {
     "innkeeper": ["You don't have enough for a bed. Come back when you do.", "Anything else?", "Is that all?"],

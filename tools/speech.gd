@@ -19,6 +19,15 @@ func _initialize() -> void:
     for who: String in Folk.MORE:
         for words: String in Folk.MORE[who]:
             add(who, words)
+    # Everybody who can be hit cries out, and those who can be talked to will not be, for a while.
+    for who: String in ["smith", "farmer", "butcher", "maid", "breadwife", "clothier", "grower", "loader", "goodwife", "matron", "tenant", "elder", "innkeeper", "carter", "widow", "oldman", "herbalist", "landlord", "drover", "tanner"]:
+        add(who, Folk.HIT[0])
+        add(who, Folk.HIT[1])
+        if Folk.FOLK.has(who):
+            add(who, Folk.HIT[2])
+    for who: String in ["guard_a", "guard_b", "watch_a", "watch_b", "watch_c", "watch_d"]:
+        for words: String in Folk.GUARD.stop + [Folk.GUARD.paid, Folk.GUARD.taken, Folk.GUARD.refused, Folk.GUARD.walks]:
+            add(who, words)
     for who: String in Folk.PASSING:
         for words: String in Folk.PASSING[who]:
             add(who, words)

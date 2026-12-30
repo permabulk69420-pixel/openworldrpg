@@ -23,6 +23,7 @@ const SIDES := 48
 @export var combat: Node3D
 @export var things: Node3D
 @export var wear: Node
+@export var law: Node3D
 
 var wounds := 0. # 1 is as much as you can take
 var spared := 0.
@@ -132,12 +133,16 @@ func _fall() -> void:
     await get_tree().create_timer(.22).timeout
     await doors.fade(1.)
     await get_tree().create_timer(1.6).timeout
+    var caught: bool = law.catches()
     get_tree().call_group(&"foes", &"forget")
     player.stand_up()
     var bed := preload("res://talk/opening.gd")
     var inn: Array = doors.outside.filter(func(d: Object) -> bool: return d.room == "inn")
-    day.skip_to(bed.HOUR)
-    if inn and not doors.room:
+    if caught:
+        await law.out() # it was a guard
+    else:
+        day.skip_to(bed.HOUR)
+    if inn and not doors.room and not caught:
         await doors._go_in(inn[0])
         doors._stand(doors.room.to_global(bed.BED), doors.room.global_basis * Vector3(-1., 0., -.33).normalized())
     wounds = 0.
