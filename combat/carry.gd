@@ -13,6 +13,7 @@ var holds: Array[StringName] = [&"", &""]
 var closed: Array[bool] = [false, false]
 var just: Array[bool] = [false, false] # closed in this frame
 var seen: Array[bool] = [false, false]
+var reins: Array[bool] = [false, false] # on a horse, and the hand is where the reins are: they come first
 var fists := false # a closed hand is a fist, and takes hold of nothing
 var yaw := NAN # which way the body faces, in the space the player walks round in
 

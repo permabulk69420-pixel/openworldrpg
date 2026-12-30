@@ -213,8 +213,8 @@ func _hands(_delta: float) -> void:
         var in_reach := Vector3(where.affine_inverse() * controllers[i].global_position)
         var y := clampf(in_reach.y, -.19, .03)
         var gap := in_reach.distance_to(Vector3(0, y, 0))
-        var reach: float = Feel.SECOND if state == HELD else (Feel.REACH if state == RACK else .30)
-        var can: bool = gap < reach or (state == HIP and carry.at_hip(i) == hip)
+        var reach: float = Feel.SECOND if state == HELD else ({RACK: Feel.REACH, HIP: Feel.TAKES}.get(state, Feel.LIES))
+        var can: bool = gap < reach and not (state == HIP and carry.reins[i])
         if can and not near[i] and state != HELD:
             carry.buzz(i, .12, .02)
         near[i] = can

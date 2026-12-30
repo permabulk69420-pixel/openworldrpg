@@ -6,6 +6,7 @@ const Feel := preload("feel.gd")
 const Loose := preload("loose.gd")
 const Combat := preload("combat.gd")
 const HANDLE := Vector3(0, 0, .08) # from the middle of the board to the grip behind it
+const TAKES := .24 # a hand this near its middle can take it from your side
 const WIDE := .345 # from the middle to the rim, and a finger more
 const RACKED := Vector3(-.47, -.33, .235) # from where the practice sword hangs: along the rack, up, and out from it
 
@@ -119,7 +120,8 @@ func _hands() -> void:
         var can := false
         if state == SIDE:
             # A sword at the same hip hangs above it.
-            can = carry.at_hip(i) == side and (combat.state != combat.HIP or combat.hip != side or carry.at(i).y < pose.origin.y + .12)
+            var p: Vector3 = pose.affine_inverse() * carry.at(i)
+            can = Vector2(p.x, p.y).length() < TAKES and absf(p.z) < .16 and not carry.reins[i] and (combat.state != combat.HIP or combat.hip != side or carry.at(i).y < pose.origin.y + .12)
         else:
             var p: Vector3 = (pose if state == STAND else fallen.global_transform).affine_inverse() * carry.at(i)
             can = Vector2(p.x, p.y).length() < WIDE + .05 and absf(p.z) < .20

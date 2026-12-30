@@ -21,7 +21,8 @@ const EASES := 1.3 # with nobody at the reins
 const TURN := 1.25 # radians a second where he stands. The faster he is the wider he turns
 const BEND := [.05, .24] # by so much one hand has to be behind the other
 const PULL := 16.
-const REINS := AABB(Vector3(-.44, -1., -.85), Vector3(.88, .76, .70)) # where they can be taken hold of, seen from the neck
+const REINS := AABB(Vector3(-.44, -1., -.85), Vector3(.88, .76, .81)) # where they can be taken hold of, seen from the neck: right up to the belly
+const BELT := Vector2(.21, .24) # but further out than this and not so far ahead, a hand may be after what hangs on the belt
 const STIRRUP := Vector3(.41, .80, -.05) # the sole of the foot
 const BESIDE := .98 # where one gets off
 const SLACK := .30 # metres that one may wander about on the floor at home before the saddle comes along
@@ -201,6 +202,7 @@ func _leave() -> void:
         if carry.holds[i] == &"rein":
             carry.holds[i] = &""
         horse.held[i] = null
+        carry.reins[i] = false
     remove_collision_exception_with(horse.solid)
     horse.mounted(false)
     horse = null
@@ -235,7 +237,11 @@ func _reins() -> void:
                 continue
             hands.grasp[i] = GRIPS["left" if i == 0 else "right"].bunch.bends
             continue
-        var can: bool = not doors.busy and carry.seen[i] and carry.holds[i] == &"" and REINS.has_point(_from_neck(i))
+        var p := _from_neck(i)
+        var there := REINS.has_point(p) and (absf(p.x) < BELT.x or -p.z > .15)
+        # The sword and the shield look for a hand before this does, and leave it alone here.
+        carry.reins[i] = REINS.has_point(p) and (absf(p.x) < BELT.x or -p.z > BELT.y)
+        var can: bool = not doors.busy and carry.seen[i] and carry.holds[i] == &"" and there
         if can and not near[i]:
             carry.buzz(i, .12, .02)
         near[i] = can
