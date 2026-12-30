@@ -1,7 +1,7 @@
 extends CharacterBody3D
 ## Riding. Hold a hand on the saddle and close it, and you are up. The reins are in front of you: close a hand on them.
-## Shake them, both hands down and up again, and he goes one pace faster: walk, trot, canter, gallop. Draw them back a bit and
-## he goes one pace slower, hold them there and he stops. Wherever else the hands are he keeps the pace he has. Draw one of
+## Shake them, both hands down and up again, and he goes one pace faster: walk, trot, canter, gallop. Tug them back, both
+## together, and he goes one pace slower, keep them there and he stops. Wherever else the hands are he keeps the pace he has. Draw one of
 ## them back and he turns that way, and so he does if both go to one side.
 ## Without a hand on the reins he comes to a stop by himself, and both hands are free. Once he stands, push the stick to get off.
 ## After the riding that was made with the horse, on the `horse` branch.
@@ -19,9 +19,13 @@ const SHAKE := .8 # metres a second downwards. Slower than this is no shake,
 const DEEP := .045 # and neither is less than this
 const TOGETHER := .22 # seconds that one hand may be later than the other
 const AGAIN := .5 # seconds until the next one counts
-const BACK := .10 # drawn back by this much from where they were
-const STILL := .6 # seconds held back until he stops altogether
-const SETTLES := 1.0 # and until a hand that has just taken the rein is where it wants to be
+const TUG := .7 # metres a second backwards. Slower than this is no tug, only hands that go somewhere,
+const LONG := .11 # and neither is less than this in one go
+const ALIKE := .65 # both do the same in a tug. Where one does less than this of what the other does, it is a turn
+const GIVES := .05 # as far forward again and the tug is over
+const APART := .10 # and so it is if one goes on by itself
+const STILL := .9 # seconds held back until he stops altogether
+const SETTLES := .5 # and until a hand that has just taken the rein is where it wants to be
 const SLOWER := 7.
 const EASES := 1.3 # with nobody at the reins
 const TURN := 1.25 # radians a second where he stands. The faster he is the wider he turns
@@ -57,12 +61,18 @@ var turned := 0. # from the way you look to the way he does, in your room
 var middle := Vector3.ZERO # where your neck was in it when you got up, and how high your eyes are
 var clock := 0.
 var since: Array[float] = [0., 0.] # how long each hand has had its rein,
-var rest: Array[float] = [0., 0.] # where it is usually, along him,
 var was: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO] # where it was a moment ago,
 var fast: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO] # how it moves,
 var sunk: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO] # how far down and back it has come in one go,
 var most: Array[float] = [0., 0.] # the fastest it was in that, and
 var shaken: Array[float] = [-1., -1.] # when it was last shaken
+var hand: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO] # the hand itself, a moment ago,
+var goes: Array[float] = [0., 0.] # how fast it goes back,
+var run: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO] # how far it has come in one go, and
+var hard: Array[float] = [0., 0.] # the fastest it was in that
+var tugged: Array[float] = [-1., -1.] # when it was last tugged,
+var length: Array[float] = [0., 0.] # how far, and
+var far: Array[float] = [0., 0.] # the furthest back it has been since
 var ready_at := 0. # for another shake
 var drawn := 0. # how long both have been held back. 0 if they are not
 var near: Array[bool] = [false, false]
@@ -244,6 +254,8 @@ func _take(i: int) -> void:
     since[i] = 0.
     was[i] = Vector3.INF
     shaken[i] = -1.
+    tugged[i] = -1.
+    drawn = 0.
     combat.noise.play("grab", carry.at(i), .6)
     carry.buzz(i, .3, .04)
 
@@ -288,16 +300,16 @@ func _feel(delta: float) -> void:
         drawn = 0.
         return
     var room := Basis(Vector3.UP, turned)
-    var back := true
-    var off := true
     for i in held:
         var ahead: Vector3 = -(carry.controllers[i].global_basis.orthonormalized() * (hands.grip_to_forward[i] as Basis)).z
         var now := room * player.to_local(carry.at(i) + ahead * TIP)
-        var out := -(room * player.to_local(carry.at(i))).z
+        var at := room * player.to_local(carry.at(i))
         if was[i] == Vector3.INF:
             was[i] = now
             fast[i] = Vector3.ZERO
-            rest[i] = out
+            hand[i] = at
+            goes[i] = 0.
+            run[i] = Vector3.ZERO
         since[i] += delta
         fast[i] = fast[i].lerp((now - was[i]) / delta, .5)
         if fast[i].y < -.2:
@@ -309,32 +321,50 @@ func _feel(delta: float) -> void:
         was[i] = now
         if most[i] > SHAKE and sunk[i].x > DEEP and sunk[i].y < sunk[i].x:
             shaken[i] = clock
-        if drawn <= 0.:
-            rest[i] = lerpf(rest[i], out, 1. - exp(-delta * (.45 if since[i] > SETTLES else 5.)))
-        back = back and since[i] > SETTLES and out < rest[i] - BACK
-        off = off and out > rest[i] - BACK * .5
+        # A tug goes back, and not up, down or to one side.
+        goes[i] = lerpf(goes[i], (at.z - hand[i].z) / delta, .5)
+        if goes[i] > .2:
+            run[i] += at - hand[i]
+            hard[i] = maxf(hard[i], goes[i])
+        else:
+            run[i] = Vector3.ZERO
+            hard[i] = 0.
+        hand[i] = at
+        if since[i] > SETTLES and hard[i] > TUG and run[i].z > LONG and Vector2(run[i].x, run[i].y).length() < run[i].z * .7:
+            tugged[i] = clock
+            length[i] = run[i].z
+            far[i] = at.z
     if held.all(func(i: int) -> bool: return shaken[i] >= 0. and clock - shaken[i] < TOGETHER) and clock > ready_at:
         ready_at = clock + AGAIN
         drawn = 0.
         for i in held:
             shaken[i] = -1.
-            rest[i] = -(room * player.to_local(carry.at(i))).z
+            tugged[i] = -1.
             carry.buzz(i, .7, .05)
         combat.noise.play("swish", horse.global_position + Vector3.UP * 1.5, .5, 1.35)
         combat.noise.play("grab", horse.global_position + Vector3.UP * 1.5, .5, 1.2)
         _pace(1)
-    elif back:
-        if drawn <= 0.:
+    elif drawn <= 0.:
+        # Where one has gone forward again while the other comes back, they are going over to the other side.
+        if clock > ready_at and held.all(func(i: int) -> bool: return tugged[i] >= 0. and clock - tugged[i] < TOGETHER and hand[i].z > far[i] - GIVES) \
+                and (held.size() < 2 or minf(length[0], length[1]) > maxf(length[0], length[1]) * ALIKE):
+            ready_at = clock + AGAIN * .6
+            drawn = delta
             for i in held:
+                tugged[i] = -1.
+                far[i] = hand[i].z
+                length[i] = hand[i].z
                 carry.buzz(i, .4, .05)
             _pace(-1)
+    else:
         drawn += delta
-        if drawn > STILL:
+        for i in held:
+            far[i] = maxf(far[i], hand[i].z)
+        if held.any(func(i: int) -> bool: return hand[i].z < far[i] - GIVES) \
+                or (held.size() == 2 and absf((hand[0].z - length[0]) - (hand[1].z - length[1])) > APART):
+            drawn = 0.
+        elif drawn > STILL:
             goal = 0.
-    elif off:
-        drawn = 0.
-    elif drawn > 0.:
-        drawn += delta
 
 ## One faster, or one slower.
 func _pace(by: int) -> void:
