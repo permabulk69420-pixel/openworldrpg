@@ -734,6 +734,9 @@ func _solid(from: Vector3, to: Vector3) -> Dictionary:
     var bodies: Array[RID] = combat.bodies()
     if theirs:
         bodies.append(combat.shield.player.get_rid()) # he has been asked already, limb by limb
+    else:
+        for his: Node3D in get_tree().get_nodes_in_group(&"ridden"):
+            bodies.append(his.solid.get_rid()) # not the neck of the horse that you sit on
     for n in 6:
         var ray := PhysicsRayQueryParameters3D.create(start, to, 1)
         ray.exclude = bodies

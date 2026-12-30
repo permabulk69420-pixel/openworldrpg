@@ -3,7 +3,8 @@ extends CharacterBody3D
 ## Shake them, both hands down and up again, and he goes one pace faster: walk, trot, canter, gallop. Tug them back, both
 ## together, and he goes one pace slower, keep them there and he stops. Wherever else the hands are he keeps the pace he has. Draw one of
 ## them back and he turns that way, and so he does if both go to one side.
-## Without a hand on the reins he comes to a stop by himself, and both hands are free. Once he stands, push the stick to get off.
+## The left stick turns him as well, with or without the reins. Let go of them and he keeps his pace, so that both hands are
+## free for a bow. Standing or at a walk, the button for jumping gets you off.
 ## After the riding that was made with the horse, on the `horse` branch.
 ## What moves is this body, a round one lying along the ground. The horse and the rider are put where it has got to.
 
@@ -27,7 +28,6 @@ const APART := .10 # and so it is if one goes on by itself
 const STILL := .9 # seconds held back until he stops altogether
 const SETTLES := .5 # and until a hand that has just taken the rein is where it wants to be
 const SLOWER := 7.
-const EASES := 1.3 # with nobody at the reins
 const TURN := 1.25 # radians a second where he stands. The faster he is the wider he turns
 const BEND := [.05, .24] # by so much one hand has to be behind the other
 const PULL := 16.
@@ -77,7 +77,6 @@ var ready_at := 0. # for another shake
 var drawn := 0. # how long both have been held back. 0 if they are not
 var near: Array[bool] = [false, false]
 var close: Node3D # one whose saddle a hand is at
-var let_go := false # the stick has been in the middle since
 var gait := 0
 
 func _ready() -> void:
@@ -98,6 +97,7 @@ func _ready() -> void:
     add_collision_exception_with(player)
     set_physics_process(false)
     life.fell.connect(_fell)
+    player.right.button_pressed.connect(_pressed)
 
 ## Him, seen the way he looks: -z is ahead and x is to the right.
 func _frame() -> Transform3D:
@@ -145,6 +145,7 @@ func _up(h: Node3D) -> void:
     player.stand_up()
     horse = h
     horse.mounted(true)
+    horse.add_to_group(&"ridden")
     add_collision_exception_with(horse.solid)
     doors.riding = true
     high = horse.global_position.y
@@ -157,7 +158,6 @@ func _up(h: Node3D) -> void:
     lean = -horse.lean
     bank = 0.
     rides = Vector2(lean, 0.)
-    let_go = false
     # What he looks at now is straight ahead from here on.
     var look: Vector3 = player.global_basis.inverse() * -head.global_basis.z
     if Vector2(look.x, look.z).length() < .35:
@@ -220,9 +220,19 @@ func _off() -> void:
         doors.busy = false
         return
     # No room to get down.
+    _no()
+
+func _no() -> void:
     for i in 2:
         carry.buzz(i, .5, .08)
-    let_go = false
+
+func _pressed(button: StringName) -> void:
+    if button != &"ax_button" or not horse or doors.busy or get_tree().paused:
+        return
+    if speed > GAITS[1] + .3:
+        _no()
+    else:
+        _off()
 
 func _leave() -> void:
     for i in 2:
@@ -232,6 +242,7 @@ func _leave() -> void:
         carry.reins[i] = false
     remove_collision_exception_with(horse.solid)
     horse.mounted(false)
+    horse.remove_from_group(&"ridden")
     horse = null
     body.astride = []
     doors.riding = false
@@ -382,9 +393,6 @@ func _pace(by: int) -> void:
 
 func _ask(delta: float) -> float:
     var held := _held()
-    if held.is_empty():
-        goal = move_toward(minf(goal, speed + .3), 0., delta * EASES)
-        return 0.
     var turn := 0.
     for i in held:
         var p := _from_neck(i)
@@ -398,18 +406,15 @@ func _ask(delta: float) -> float:
         if absf(g - goal) < absf(best - goal):
             best = g
     goal = move_toward(goal, best, delta * .9)
-    return signf(turn) * pow(_part(BEND[0], BEND[1], absf(turn)), 1.3)
+    var side: float = player.stick(player.left.get_vector2("primary")).x
+    return clampf(signf(turn) * pow(_part(BEND[0], BEND[1], absf(turn)), 1.3) - signf(side) * pow(absf(side), 1.5), -1., 1.)
 
 # ------------------------------------------------------------------ over the land
 
 func _physics_process(delta: float) -> void:
-    var push: Vector2 = player.stick(player.left.get_vector2("primary"))
-    let_go = let_go or push.length() < .1
     var asks := 0.
     if not doors.busy:
         asks = _ask(delta)
-        if let_go and push.length() > .5 and speed < .5:
-            _off()
     var ahead := global_basis.z
     # Where the land has not been loaded yet he does not go.
     if is_nan(world.height_at(global_position.x + ahead.x * 14., global_position.z + ahead.z * 14.)):
