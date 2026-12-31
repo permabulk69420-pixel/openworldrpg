@@ -16,7 +16,7 @@ const KINDS := {
     &"sword": {"name": "Practice sword", "what": "Ash wood and leather", "words": "Heavy enough to hurt, but it has no edge. The swordmaster has one just like it.", "sort": "Weapons", "worth": 8},
     &"messer": {"name": "War knives", "one": "War knife", "what": "Iron, with one sharp edge", "words": "As long as a sword, and made for two hands. There's rust on it, but it cuts.", "sort": "Weapons", "worth": 35, "arm": true,
         "grip": "sword", "solid": [[Vector3(.05, .85, .03), Vector3(0, .46, 0)], [Vector3(.19, .03, .03), Vector3(0, .064, 0)], [Vector3(.036, .24, .036), Vector3(0, -.09, 0)]], "shine": .4},
-    &"arming": {"name": "Arming swords", "one": "Arming sword", "what": "Steel, with a leather grip", "words": "Light enough for one hand, with a good edge on both sides. Bohdan's own work.", "sort": "Weapons", "worth": 48, "arm": true,
+    &"arming": {"name": "Arming swords", "one": "Arming sword", "what": "Steel, with a leather grip", "words": "Light enough for one hand, with a good edge on both sides. Bohdan's own work.", "sort": "Weapons", "worth": 192, "arm": true,
         "grip": "sword", "solid": [[Vector3(.05, .85, .03), Vector3(0, .46, 0)], [Vector3(.22, .03, .03), Vector3(0, .064, 0)], [Vector3(.036, .20, .036), Vector3(0, -.05, 0)]], "shine": .5},
     &"old": {"name": "Old sword", "what": "Rusty iron with no tip", "words": "The edges are full of notches. Bohdan lent it to you.", "sort": "Weapons", "worth": 6, "arm": true,
         "grip": "sword", "solid": [[Vector3(.05, .82, .03), Vector3(0, .45, 0)], [Vector3(.22, .03, .03), Vector3(0, .064, 0)], [Vector3(.036, .20, .036), Vector3(0, -.05, 0)]], "shine": .3},
@@ -62,6 +62,8 @@ const KINDS := {
     &"boots": {"name": "Leather boots", "what": "Cowhide, up to the knee", "words": "Worn in, and still good for a lot of walking.", "sort": "Armour", "worth": 6, "wear": &"feet"},
     &"picks": {"name": "Lockpicks", "one": "Lockpick", "what": "Thin iron, bound with cord", "words": "Left hand: roll it until it hums, and hold it there. Right hand: tilt it up until it pulses, and wait for the click.", "sort": "Misc", "worth": 2,
         "shine": .3, "stays": true}, # they come to a hand by themselves, at a keyhole
+    &"key": {"name": "Iron keys", "one": "Iron key", "what": "Iron, on a ring", "words": "It hung from the belt of one of the men by the lake. Hold it to the lock of their chest.", "sort": "Misc", "worth": 1,
+        "grip": "bunch", "solid": [[Vector3(.030, .13, .008), Vector3(.004, .020, 0)]], "shine": .35, "tint": Vector3(1.8, 1.8, 1.8)},
     &"whetstone": {"name": "Whetstone", "what": "Grey slate on a cord", "words": "For putting an edge back on a blade.", "sort": "Misc", "worth": 5,
         "grip": "bunch", "solid": [[Vector3(.035, .14, .022), Vector3.ZERO]], "shine": .10},
     &"horseshoe": {"name": "Horseshoe", "what": "Lost on the north road", "words": "Worn thin on one side. Bohdan can use the iron.", "sort": "Misc", "worth": 3,

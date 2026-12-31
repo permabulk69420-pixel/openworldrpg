@@ -47,6 +47,7 @@ var busy := false
 var riding := false # nobody goes in on a horse
 var locks: Node3D # locks.gd, which knows what is locked and who has gone home
 var voice: AudioStreamPlayer
+var away := {} # guests who have gone out
 signal went(where: String)
 
 func _ready() -> void:
@@ -271,7 +272,7 @@ func _go_in(through: Door) -> void:
     people.process_mode = Node.PROCESS_MODE_DISABLED
     world.indoors = room
     for guest: Dictionary in places.get("guests", []):
-        if locks and locks.gone(through.room, guest.who):
+        if away.has(guest.who) or locks and locks.gone(through.room, guest.who):
             continue
         room.seat(guest.who, room.spot(guest.at), guest.faces, guest.does, head)
     _stand(room.to_global(room.spot(places.door.stand)), inside.out)

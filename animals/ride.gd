@@ -119,7 +119,7 @@ func _process(delta: float) -> void:
 func _look() -> void:
     close = null
     for h: Node3D in horses.get_children():
-        if h.saddled and h.settled and h.away < 4.:
+        if h.saddled and not h.tied and h.settled and h.away < 4.:
             close = h
     for i in 2:
         var can: bool = close != null and carry.seen[i] and carry.holds[i] == &"" and _at_saddle(close, carry.at(i))

@@ -42,6 +42,7 @@
 [ext_resource type="Script" path="res://player/wear.gd" id="38"]
 [ext_resource type="Script" path="res://world/locks.gd" id="39"]
 [ext_resource type="Script" path="res://people/law.gd" id="40"]
+[ext_resource type="Script" path="res://animals/stolen.gd" id="41"]
 
 [sub_resource type="ShaderMaterial" id="SkyPaint"]
 shader = ExtResource("5")
@@ -391,6 +392,24 @@ talk = NodePath("../Talk")
 book = NodePath("../Player/Origin/Book")
 wild = NodePath("../World/Wild")
 rest = NodePath("../Rest")
+
+[node name="Stolen" type="Node3D" parent="." node_paths=PackedStringArray("world", "head", "hands", "carry", "combat", "doors", "people", "horses", "ride", "camp", "life", "talk", "law", "book", "things")]
+script = ExtResource("41")
+things = NodePath("../Things")
+world = NodePath("../World")
+head = NodePath("../Player/Origin/Head")
+hands = NodePath("../Player/Origin/Hands")
+carry = NodePath("../Carry")
+combat = NodePath("../Combat")
+doors = NodePath("../Doors")
+people = NodePath("../People")
+horses = NodePath("../World/Horses")
+ride = NodePath("../Ride")
+camp = NodePath("../World/Camp")
+life = NodePath("../Life")
+talk = NodePath("../Talk")
+law = NodePath("../Law")
+book = NodePath("../Player/Origin/Book")
 
 [node name="Steps" type="Node3D" parent="." node_paths=PackedStringArray("world", "doors", "player")]
 script = ExtResource("22")

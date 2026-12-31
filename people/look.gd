@@ -10,6 +10,9 @@ var chest := -1
 var bent := Vector3.ZERO # how far a blow has bent him: pitch, yaw and roll in degrees, and
 var bends := Vector3.ZERO # how fast that changes
 var neck := -1
+var nod := 0. # how far his head has sunk, asleep
+var drops := 0.
+var breath := 0.
 
 func _ready() -> void:
     head = get_skeleton().find_bone("head")
@@ -28,6 +31,11 @@ func _process_modification_with_delta(delta: float) -> void:
         var pitch := atan2(to.y - .06, Vector2(to.x, to.z).length())
         if absf(yaw) < 1.45:
             want = Vector2(clampf(yaw, -.95, .95), clampf(pitch, -.5, .4)) * near
+    # It goes down slowly, comes up again a little, and moves with his breath.
+    drops = lerpf(drops, nod, 1. - exp(-delta * (1.1 if nod > drops else 7.)))
+    if drops > .01:
+        breath = fmod(breath + delta, 23.)
+        want = Vector2(.16 * drops, -drops * (1. + .055 * sin(breath * TAU / 4.6) - .30 * exp(-pow((breath - 20.) / .5, 2.))))
     aim = aim.lerp(want, 1. - exp(-delta * 4.5))
     if aim.length() < .002:
         return

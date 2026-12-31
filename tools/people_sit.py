@@ -11,7 +11,7 @@ import people_bake as B
 import people_anim as A
 import people_hair as H
 from people_wear import Person, Part, high_of, box, roll, DIRT
-from people_cast import v, TAU, folds, neck_cut, hem_cut, seams, coif_paint, chin_strap, wimple, opening
+from people_cast import v, TAU, garment, belt, folds, neck_cut, hem_cut, seams, coif_paint, chin_strap, wimple, opening
 from people_folk import (mix, surface, soften_corners, scalp_hair, beard_shell, scalp_cards, beard_cards, brow_cards)
 
 norm, sstep = G.norm, G.sstep
@@ -532,7 +532,19 @@ def carter(base):
     sit = Sit(p, spine=22, feet=(0.16, -0.40))
     lh, lV, lW, wz = lap(sit, "lap", lap_sh, waist, end=0.82, ntri=850, seed=62)
     strap = p.cloth((0.17, 0.105, 0.065), "brown_leather", 0.1, 0.55, 0.9, 0.2, grime=0.3, seed=67)
-    sash(sit, "belt", lh, wz - 0.012, strap)
+    sash(sit, "sash", lh, wz - 0.012, strap)
+    # What the tunic looks like from the belt down when he is on his feet. Only one of the two is ever seen.
+    at = p.J["pelvis"][2] + 0.075
+    whole, Vg, Wg = garment(p, "skirt", (brown, "rough_linen", 0.19), at, 0.60, p.ease(0.022, 0.019, 0.012, 0.014), flare=0.04, sleeve=0.055, tris=2000,
+                            contrast=0.7, bump=1.2, paint=seams(p, 0.6, dusty), seed=61, grime=0.35, stain=0.18)
+    belt(p, whole, (Vg, Wg), at, (0.17, 0.105, 0.065), pouch=True, buckle=True)
+    low = next(x for x in p.parts if x.name == "skirt")
+    keep = [f for f in low.F if low.V[f, 2].mean() < at + 0.012]
+    used = np.unique(np.concatenate([np.asarray(f) for f in keep]))
+    to = -np.ones(len(low.V), int)
+    to[used] = np.arange(len(used))
+    low.V, low.W, low.F = low.V[used], low.W[used], [[int(to[k]) for k in f] for f in keep]
+    p.loose = {"mug": ("mug", "hoops"), "sits": ("lap", "sash"), "stands": ("skirt", "belt", "buckle", "strap", "pouch")}
 
     # a little hair under the hat, at the sides and the nape
     mask = lambda P: scalp(P) * sstep(p.eye_z + 0.070, p.eye_z + 0.045, P[:, 2] - 0.025 * sstep(0.0, -0.05, P[:, 1] - p.head_j[1]))
@@ -542,6 +554,9 @@ def carter(base):
     brow_cards(p, cards, head_high, "eyebrow001", 0.0044, 0.009, 0.004)
     cards.part("cards")
     p.hair_atlas = lambda path: H.atlas(path, (0.14, 0.09, 0.05), (0.50, 0.34, 0.19), (0.60, 0.52, 0.40), 0.06)
+    for x in p.parts:
+        x.slot = next((slot for slot, names in p.loose.items() if x.name in names), "")
+    p.shades = {"": ("mug",), "mug": ("",), "sits": ("",), "stands": ("",)}
     p.clips = carter_clips(sit, c, u)
     return p
 

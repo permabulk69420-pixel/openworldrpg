@@ -37,6 +37,7 @@ var stages := {} # how far it is with what each of them asked for
 var practised := false # he has been in the ring with the swordmaster since Bohdan told him to
 var drawn := false # and has had Bohdan's sword in his hand
 var owned := false # he had a bow before Tomas lent him one
+var proofs := {} # what has been done for somebody who does not want a thing brought
 var mouth := AudioStreamPlayer3D.new()
 var ends := false # it has been said, and they part
 var after := Callable() # and what comes of it
@@ -122,7 +123,7 @@ func _process(delta: float) -> void:
         elif speaks > 0.:
             speaks -= delta
             if speaks <= 0.:
-                who.minding = folk.clips[0]
+                who.minding = _clip(0)
                 if ends:
                     had = true
                     var then: Callable = after
@@ -176,7 +177,7 @@ func _nearest(within: float) -> Node3D:
     var all: Array = doors.room.seats if doors.room else people.get_children()
     var best: Node3D
     for p: Node3D in all:
-        if Folk.FOLK.has(p.kind) and not p.home and p.visible and not p.scare and _level(p) < within and absf(p.global_position.y - head.global_position.y + 1.6) < 1.:
+        if Folk.FOLK.has(p.kind) and not p.home and p.visible and not p.scare and not p.get_meta("silent", false) and _level(p) < within and absf(p.global_position.y - head.global_position.y + 1.6) < 1.:
             within = _level(p)
             best = p
     return best
@@ -212,7 +213,7 @@ func _greet(p: Node3D) -> void:
     path.clear()
     ends = false
     over = [-1, -1]
-    var hello: String = folk.first if folk.has("first") and not met.has(name_) else folk.hello.pick_random()
+    var hello: String = folk.first if folk.has("first") and not met.has(name_) else (folk.later if folk.has("later") and stage(name_) == DONE else folk.hello).pick_random()
     if folk.has("asks"):
         if stage(name_) == MADE:
             stages[name_] = DONE
@@ -228,9 +229,13 @@ func _greet(p: Node3D) -> void:
 
 func _say(words: String) -> void:
     says = words
-    who.minding = folk.clips[1]
+    who.minding = _clip(1)
     speaks = speak(who, words)
     _size()
+
+## What he does while he listens, 0, and while he talks, 1. Who can be met sitting and standing brings his own.
+func _clip(which: int) -> String:
+    return who.get_meta("clips", folk.clips)[which]
 
 ## Said aloud, if there is a recording. How many seconds it takes.
 func speak(p: Node3D, words: String) -> float:
@@ -267,7 +272,7 @@ func _brings() -> String:
     stages[who.kind] = BROUGHT
     if folk.has("pays"):
         stages[who.kind] = DONE
-        for kind: StringName in folk.needs:
+        for kind: StringName in folk.get("needs", {}):
             book.things.give(kind)
         book.coins += folk.pays
         book.chink()
@@ -288,6 +293,8 @@ func _lend() -> void:
 
 ## Everything that was asked for, in the bag or in the hands.
 func _has_all() -> bool:
+    if folk.has("proof"):
+        return proofs.get(folk.proof, false)
     for kind: StringName in folk.needs:
         if book.things.has(kind) < folk.needs[kind]:
             return false
@@ -545,7 +552,7 @@ func stock(kind: String) -> Dictionary:
 
 func _trade() -> void:
     _hide_now()
-    who.minding = folk.clips[0]
+    who.minding = _clip(0)
     speaks = 0.
     book.trade_with(folk, stock(who.kind))
     await book.closed

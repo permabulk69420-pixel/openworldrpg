@@ -739,86 +739,6 @@ def log_seat(b):
 # ------------------------------------------------------------------ the loot
 
 
-def chest(b):
-    """An iron bound chest with its lid thrown back; 0.74 wide, 0.44 deep, about its own origin."""
-    w, d, h = 0.74, 0.44, 0.38
-    x, z = w / 2, d / 2
-    iron = dict(mat="iron", tone=0.55, ch=0.0)
-    if b.lod:
-        plank(b, (-x, h / 2 + 0.02, 0), (x, h / 2 + 0.02, 0), d, h, mat="boards", tone=0.4, ch=0.0)
-    else:
-        for s in (-1, 1):
-            for i, y in enumerate((0.095, 0.287)):
-                plank(b, (-x, y, s * (z - 0.018)), (x, y, s * (z - 0.018)), 0.036, 0.188, up=(0, 1, 0), mat="plank",
-                      tone=0.22 + 0.1 * i, ch=0.005, key=("chest", s, i))
-            plank(b, (s * (x - 0.018), 0.2, -z + 0.036), (s * (x - 0.018), 0.2, z - 0.036), 0.036, 0.374, mat="plank", tone=0.2, ch=0.0)
-            for t in (-1, 1):  # corner irons and feet
-                plank(b, (s * (x - 0.02), 0.0, t * (z - 0.02)), (s * (x - 0.02), h + 0.006, t * (z - 0.02)), 0.056, 0.056, up=(0, 0, 1), **iron)
-        quad(b, [(-x + 0.03, 0.2, -z + 0.03), (x - 0.03, 0.2, -z + 0.03), (x - 0.03, 0.2, z - 0.03), (-x + 0.03, 0.2, z - 0.03)],
-             "boards", tone=0.1, grime=0.3, want=UP)
-        for u in (-0.2, 0.2):
-            plank(b, (u, 0.02, z + 0.004), (u, h + 0.004, z + 0.004), 0.045, 0.008, up=(0, 0, 1), **iron)
-            for yy in (0.05, 0.14, 0.26, 0.35):
-                timber_nail(b, (u, yy, z + 0.009), (0, 0, 1))
-        plank(b, (0, 0.27, z + 0.01), (0, 0.375, z + 0.01), 0.075, 0.012, up=(0, 0, 1), **iron)  # the lock plate, forced
-    # the lid, hinged at the back and leaning past upright
-    tip = math.radians(-108)
-    with b.at(0, h + 0.012, -z):
-        old = b.m
-        b.m = b.m @ Matrix.Translation((0, 0.012, 0.04)) @ Matrix.Rotation(tip, 4, "X")
-        if b.lod:
-            plank(b, (-x, 0.03, z), (x, 0.03, z), d, 0.05, mat="boards", tone=0.35, ch=0.0)
-        else:
-            for i, (zz, lift) in enumerate(((0.074, 0.028), (0.22, 0.047), (0.366, 0.028))):
-                plank(b, (-x, lift, zz), (x, lift, zz), 0.146, 0.034, mat="plank", tone=0.25 + 0.06 * i, ch=0.008, key=("lid", i))
-            for u in (-0.2, 0.2):
-                for a, c in (((u, 0.047, 0.0), (u, 0.072, 0.22)), ((u, 0.072, 0.22), (u, 0.047, d))):
-                    plank(b, a, c, 0.045, 0.008, **iron)
-            for s in (-1, 1):
-                plank(b, (s * (x - 0.014), 0.012, 0.01), (s * (x - 0.014), 0.012, d - 0.01), 0.028, 0.034, mat="boards", tone=0.3, ch=0.0)
-        b.m = old
-    if b.lod == 2:
-        return
-    # a length of dyed cloth dragged half out over the front
-    nu = 6 if b.lod == 0 else 2
-    prof = [(0.25, -0.04), (0.372, 0.06), (0.405, z - 0.05), (0.4, z + 0.012), (0.33, z + 0.035), (0.21, z + 0.03), (0.1, z + 0.045)]
-    grid = []
-    for i in range(nu + 1):
-        u = i / nu
-        row = []
-        for j, (yy, zz) in enumerate(prof):
-            fold = math.sin(u * 13 + j * 0.4) * 0.018 * smooth(1, 4, j)
-            row.append(V((-0.14 + u * (0.34 - 0.012 * j) + 0.012 * j, yy + (0.06 * math.sin(u * 4 + 1) if j == 6 else 0) + 0.012 * (j < 2) * math.sin(u * 9),
-                          zz + fold)))
-        grid.append(row)
-    drape_dyed(b, grid)
-
-
-def drape_dyed(b, grid):
-    """cloth() over a plain patch of the painted sheet, so that its pictures stay off it."""
-    nrm = normals_of(grid, lambda p: (0, 1, 1))
-    ni, nj = len(grid), len(grid[0])
-    u0, v0, u1, v1 = goods.MADDER
-    for i in range(ni - 1):
-        for j in range(nj - 1):
-            c = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)]
-            for tri in ((c[0], c[1], c[2]), (c[0], c[2], c[3])):
-                pts = [grid[a][e] for a, e in tri]
-                ns = [nrm[a][e] for a, e in tri]
-                uv = [(u0 + (u1 - u0) * a / (ni - 1), v0 + (v1 - v0) * e / (nj - 1)) for a, e in tri]
-                quad(b, pts, "painted", ns, uv, tone=0.34, grime=0.85)
-                quad(b, [p - n * 0.006 for p, n in zip(pts, ns)], "painted", [-n for n in ns], uv, tone=0.3, grime=0.6)
-
-
-def timber_nail(b, p, n):
-    if b.lod:
-        return
-    p, n = V(p), V(n)
-    ring = [p + V((math.cos(q) * 0.011, math.sin(q) * 0.011, 0)) for q in (0.5, 2.6, 4.7)]
-    for i in range(3):
-        quad(b, [ring[i], ring[(i + 1) % 3], p + n * 0.006], "iron", tone=0.75, want=n)
-
-
 def small_cask(b, r, h):
     n = {0: 12, 1: 8, 2: 6}[b.lod]
     fs = (0.0, 0.14, 0.36, 0.64, 0.86, 1.0) if b.lod == 0 else (0.0, 0.5, 1.0)
@@ -887,8 +807,7 @@ def bag(b, r, h, key, lying=False):
 
 
 def camp_loot(b):
-    with Tilt(b, (-0.45, 0, -0.14), 0.12):
-        chest(b)
+    # Their chest stands here too, at (-0.45, -0.14) and turned by 0.12: that one opens, and the game puts it there.
     with b.at(0.2, -0.008, -0.27):
         small_cask(b, 0.19, 0.46)
     with Tilt(b, (0.64, 0, -0.2), -0.7):
@@ -919,7 +838,6 @@ def camp_loot(b):
                 for x in (-0.11, 0.1):
                     rope(b, [(x, 0.01, 0.157), (x, 0.102, 0.155), (x, 0.11, 0.078), (x, 0.178, 0.052), (x, 0.205, 0), (x, 0.178, -0.052),
                              (x, 0.11, -0.078), (x, 0.102, -0.155), (x, 0.01, -0.157)], 0.006, 0.15, sides=3, caps=(False, False))
-    b.col_box(-0.83, -0.07, 0.0, 0.42, -0.4, 0.1)
     b.col_box(0.0, 0.4, 0.0, 0.46, -0.46, -0.08)
     b.col_box(0.43, 0.86, 0.0, 0.55, -0.4, 0.0)
     b.col_box(-0.86, -0.34, 0.0, 0.24, 0.14, 0.48)

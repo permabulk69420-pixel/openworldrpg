@@ -80,8 +80,13 @@ func _put(kind: String) -> void:
         p.set_meta("way", way)
     p.setup(kind, world, head)
 
-## Hammers at the anvil, and the anvil rings when the hammer lands.
+## Hammers at the anvil, and the anvil rings when the hammer lands. He stops for whoever comes up to him, and goes on when
+## that one has been gone for a moment.
 class Smith extends "res://people/person.gd":
+    const STOPS := 3.4 # metres
+    const GOES_ON := 4.6
+    const BREATH := 1.6 # seconds
+    var stopped := 0. # until he goes on
     var hand := -1
     var last := Vector2.ZERO # where the hammer hand was, and how fast it moved
     var ring: AudioStreamPlayer3D
@@ -100,6 +105,13 @@ class Smith extends "res://people/person.gd":
             hand = skeleton.find_bone("hand_r")
             for m in paints:
                 m.set_shader_parameter("fire", to_global(Vector3(-1.9, 1., -1.2)).direction_to(to_global(Vector3.ZERO)) * -.2)
+        if away < (GOES_ON if stopped > 0. else STOPS):
+            stopped = BREATH
+        stopped -= delta
+        if stopped > 0.:
+            play("idle")
+            last = Vector2.ZERO
+            return
         play("work")
         var y := skeleton.get_bone_global_pose(hand).origin.y
         var speed := (y - last.x) / maxf(delta, .001)

@@ -4,6 +4,7 @@ extends Node3D
 const Pace := preload("pace.gd")
 const FULL := 9. # metres within which the detailed body is drawn
 const GONE := 110.
+const LOOSE := ["spear", "hilt", "mug", "sits", "stands"] # meshes that are not always seen
 
 var kind: String
 var world: Node3D
@@ -50,11 +51,12 @@ func setup(name_: String, world_: Node3D, player_: Node3D) -> void:
             mesh.set_surface_override_material(i, m)
             paints.append(m)
         var far := String(mesh.name).ends_with("LOD1")
-        var loose := String(mesh.name) in ["spear", "hilt"]
+        var loose := String(mesh.name) in LOOSE
         if loose:
             pieces[String(mesh.name)] = mesh
         mesh.visibility_range_begin = FULL if far else 0.
         mesh.visibility_range_end = GONE if far or loose else FULL
+    stands(false)
     look = preload("look.gd").new()
     look.target = player
     skeleton.add_child(look)
@@ -82,6 +84,12 @@ func setup(name_: String, world_: Node3D, player_: Node3D) -> void:
     solid.add_child(shape)
     add_child(solid)
     play("idle", randf() * 4.)
+
+## One who mostly sits has his clothes made for that, and others for standing. Without his mug, too.
+func stands(on: bool) -> void:
+    for piece: String in pieces:
+        if piece in ["mug", "sits", "stands"]:
+            (pieces[piece] as Node3D).visible = (piece == "stands") == on
 
 func play(clip: String, from := -1.) -> void:
     if clips.has_animation(clip) and clips.current_animation != clip:
@@ -135,11 +143,11 @@ func shot(where: String, way: Vector3, fast: float) -> void:
 
 ## Lies where he fell, on ground that may slope. `fell_way` is -1 on his back and 1 on his face.
 func lie(fell_way: float, delta: float) -> void:
-    var y: float = world.height_at(global_position.x, global_position.z)
+    var y: float = world.floor_at(global_position.x, global_position.z)
     if is_nan(y):
         return
     var over := func(d: Vector3) -> float:
-        var h: float = world.height_at(global_position.x + d.x, global_position.z + d.z)
+        var h: float = world.floor_at(global_position.x + d.x, global_position.z + d.z)
         return h if not is_nan(h) else y
     var x := global_basis.x
     var z := global_basis.z
@@ -160,7 +168,7 @@ func unlie(delta: float) -> void:
 
 ## Put the feet on the ground, take the light of the place, and lay the shadow down. False while the land is not there.
 func settle(floor_ := 0.) -> bool:
-    var y: float = world.height_at(global_position.x, global_position.z)
+    var y: float = world.floor_at(global_position.x, global_position.z)
     if is_nan(y):
         return false
     global_position.y = y + floor_
@@ -174,8 +182,8 @@ func settle(floor_ := 0.) -> bool:
     out = out.normalized()
     var tip := global_position + out * 2.
     var side := global_position + out.cross(Vector3.UP) * .5
-    var rise: float = world.height_at(tip.x, tip.z)
-    var lean: float = world.height_at(side.x, side.z)
+    var rise: float = world.floor_at(tip.x, tip.z)
+    var lean: float = world.floor_at(side.x, side.z)
     var x := (Vector3(tip.x, rise + floor_, tip.z) - global_position).normalized() if not is_nan(rise) else out
     var z := (Vector3(side.x, lean + floor_, side.z) - global_position).normalized() if not is_nan(lean) else out.cross(Vector3.UP)
     var up := z.cross(x).normalized()
@@ -216,11 +224,13 @@ func _process(delta: float) -> void:
         return
     if not sharp:
         Pace.keep(clips, away, delta)
+    elif clips.callback_mode_process != AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE:
+        clips.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE # he may have been slowed down before
     next_light -= delta
     if not settled or next_light < 0.:
         next_light = .5 # the light changes with the hour
         settled = settle(get_meta("floor", 0.)) or settled
-    look.active = away < 14.
+    look.active = away < 14. or look.nod > 0.
     look.near = smoothstep(5.5, 3.2, away)
     if scare:
         scare.act(delta)

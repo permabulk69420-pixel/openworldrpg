@@ -965,6 +965,32 @@ def iron(fine):
     return out
 
 
+def key(fine):
+    """A plain iron key as long as a hand is wide: a ring to hang it by, a stem with a collar, and a bit with a ward cut out of it."""
+    m = mottled("key", (0.088, 0.082, 0.078), (0.120, 0.070, 0.042), 120, 0.5)
+    n = 28 if fine else 18
+    ring = [(0.0175 * math.sin(a) * (1 + 0.10 * math.cos(a) ** 2), 0.0, -0.034 - 0.0150 * math.cos(a), 1.0 + 0.12 * math.cos(a)) for a in np.linspace(0, TAU, n, endpoint=False)]
+    stem = [(0, 0, z, r) for z, r in ((-0.021, 1.25), (-0.016, 1.0), (0.030, 0.96), (0.078, 0.94), (0.087, 0.90))]
+    prof = [(0.0036, -0.016), (0.0062, -0.0150), (0.0066, -0.0125), (0.0046, -0.0105), (0.0058, -0.0085), (0.0056, -0.0060), (0.0036, -0.0045)]
+    out = [tube("ring", ring, 0.0031, m, True, 2 if fine else 1), tube("stem", stem, 0.0038, m, fine=2 if fine else 1), lathe("collar", prof, m, 14)]
+    side = [(0.002, 0.054), (0.0235, 0.053), (0.0240, 0.0605), (0.0120, 0.0610), (0.0120, 0.0655), (0.0240, 0.0660), (0.0238, 0.0745), (0.0170, 0.0750), (0.0165, 0.0790), (0.002, 0.0785)]
+    t = 0.0020
+    front, back = [(x, -t, z) for x, z in side], [(x, t, z) for x, z in side]
+    k = len(side)
+    v = [tuple(p) for p in front + back]
+    f = [tuple(range(k)), tuple(range(2 * k - 1, k - 1, -1))] + [(i, i + k, (i + 1) % k + k, (i + 1) % k) for i in range(k)]
+    bit = mesh("bit", v, f, m)
+    bm = bmesh.new()
+    bm.from_mesh(bit.data)
+    bmesh.ops.triangulate(bm, faces=[q for q in bm.faces if len(q.verts) > 4])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(bit.data)
+    bm.free()
+    for p in bit.data.polygons:
+        p.use_smooth = False
+    return out + [bit]
+
+
 def nettles(fine):
     """Five stems, toothed leaves in pairs."""
     stem = look("stem", col=(0.15, 0.20, 0.060))
@@ -1002,7 +1028,7 @@ def nettles(fine):
 # Which way it is looked at from, what is up, and how far it is turned.
 THINGS = {
     "bow": (bow, (1, 0, 0), (0, 0, 1), -40), "arrows": (arrows, (0, 0, 1), (0, 1, 0), -20), "sword": (lambda _: ours("sword", 0.38), (0, -1, 0), (0, 0, 1), -42), "messer": (lambda _: ours("messer", 0.45), (0, -1, 0), (0, 0, 1), -42),
-    "old": (lambda _: ours("old", 0.75, "old"), (0, -1, 0), (0, 0, 1), -42), "iron": (iron, (0.30, -1, 0.22), (0, 0, 1), -40),
+    "old": (lambda _: ours("old", 0.75, "old"), (0, -1, 0), (0, 0, 1), -42), "iron": (iron, (0.30, -1, 0.22), (0, 0, 1), -40), "key": (key, (0.12, -1, 0.10), (0, 0, 1), -46),
     "arming": (lambda _: ours("arming", 0.40, "arms"), (0, -1, 0), (0, 0, 1), -42), "round": (lambda _: ours("round", 0.55, "arms"), (0.28, 1, 0.10), (0, 0, 1), 0),
     "apples": (apples, (0.2, -1, 0.55), (0, 0, 1), 0), "loaf": (loaf, (0.55, -1, 0.62), (0, 0, 1), 0), "flask": (flask, (0.2, -1, 0.28), (0, 0, 1), 0), "herbs": (herbs, (0, 0, 1), (0, 1, 0), -12),
     "cheese": (cheese, (0.80, 0.55, -0.30), (0, 1, 0), -18), "ale": (ale, (0.1, -1, 0.62), (0, 0, 1), 0), "knife": (knife, (0.12, -1, 0.06), (0, 0, 1), -40),
@@ -1043,7 +1069,7 @@ WARE_VIEWS = {"plate": (0.2, -1, 1.1), "board": (0.35, -1, 1.0), "bowl": (0.2, -
 WARE_ROLLS = {"spoon": -35, "pan": -35, "board": -20}
 for _n in ("jug", "bottle", "beaker", "tankard", "goblet", "bowl", "plate", "spoon", "board", "onion", "pear", "roll", "candlestick", "crock", "pan"):
     THINGS[_n] = (lambda _, n=_n: ware(n), WARE_VIEWS.get(_n, (0.3, -1, 0.42)), (0, 0, 1), WARE_ROLLS.get(_n, 0))
-MODELS = ("apples", "loaf", "flask", "herbs", "cheese", "ale", "knife", "whetstone", "horseshoe", "salve", "draught", "poppies", "chamomile", "nettles", "torch", "sausage", "bacon", "venison", "hide", "mug", "pelt", "iron")
+MODELS = ("apples", "loaf", "flask", "herbs", "cheese", "ale", "knife", "whetstone", "horseshoe", "salve", "draught", "poppies", "chamomile", "nettles", "torch", "sausage", "bacon", "venison", "hide", "mug", "pelt", "iron", "key")
 ACROSS, DOWN = 4, 6  # squares of the sheet, filled in the order of MODELS
 
 

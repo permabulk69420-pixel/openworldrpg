@@ -17,7 +17,7 @@ from scipy import signal
 # Which voice, how fast, and how much lower than it comes.
 WHO = {"innkeeper": ("bf_isabella", 0.93, 0.96), "herbalist": ("bf_lily", 0.96, 1.0), "farmer": ("bm_fable", 0.95, 0.96), "smith": ("bm_george", 0.94, 0.91), "butcher": ("bm_lewis", 1.0, 0.96), "landlord": ("bm_daniel", 0.96, 0.89), "drover": ("bm_lewis", 0.90, 0.88), "tanner": ("am_michael", 0.98, 0.94),
        "breadwife": ("bf_emma", 1.0, 0.98), "goodwife": ("bf_alice", 1.0, 1.02), "matron": ("bf_lily", 0.92, 0.92), "clothier": ("bm_daniel", 1.0, 1.0), "grower": ("bm_fable", 0.96, 0.91), "loader": ("bm_lewis", 1.04, 1.05), "tenant": ("bm_george", 1.04, 1.0), "elder": ("bm_fable", 0.86, 0.93),
-       "maid": ("bf_emma", 1.04, 1.04), "carter": ("am_michael", 0.96, 0.91), "widow": ("bf_alice", 0.90, 0.93), "oldman": ("bm_fable", 0.88, 0.89), "guard_a": ("bm_daniel", 0.98, 0.88), "guard_b": ("am_michael", 1.02, 1.0),
+       "maid": ("bf_emma", 1.04, 1.04), "carter": ("bm_fable", 0.94, 0.90), "widow": ("bf_alice", 0.90, 0.93), "oldman": ("bm_fable", 0.88, 0.89), "guard_a": ("bm_daniel", 0.98, 0.88), "guard_b": ("am_michael", 1.02, 1.0),
        "watch_a": ("bm_george", 0.98, 0.86), "watch_b": ("bm_lewis", 1.0, 0.92), "watch_c": ("bm_daniel", 1.0, 0.93), "watch_d": ("bm_fable", 1.0, 0.87),
        "bandit_a": ("am_onyx", 1.02, 0.90), "bandit_b": ("bm_daniel", 1.05, 0.95), "bandit_c": ("bm_lewis", 1.08, 1.03), "bandit_d": ("am_michael", 0.98, 0.88)}
 OUT = Path("talk/voice")

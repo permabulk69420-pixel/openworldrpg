@@ -6,7 +6,11 @@ const Bandit := preload("bandit.gd")
 const Archer := preload("archer.gd")
 const BOWS := ["bandit_c"] # who has one
 const Fire := preload("res://world/fire.gd")
-const LEASH := 48. # how far from the fire they go after somebody
+const Torch := preload("res://things/torch.gd")
+const LEASH := 48. # how far from the fire they go after somebody,
+const LEASH_RIDER := 95. # and after somebody who is off with a horse of theirs
+const ROUSED := 1.1 # seconds until they are after him
+const DOZE := [22.3, 4.7] # between these hours only the one who walks is awake
 const PURSE := Vector2i(4, 9)
 const DAYS := 3 # until others have taken their place
 const HEARS := Vector2(2.4, 11.) # how far off, somebody who stands still and somebody who runs
@@ -16,6 +20,9 @@ const CRIES := 5.5 # who falls without a word is still heard falling this near
 const MEN := [["bandit_a", Vector2(-.15, 2.28), PI, "sit"], ["bandit_b", Vector2(-2.42, -.62), 1.45, "sit"], ["bandit_c", Vector2(-8.5, 3.5), -1.4, "walk"]]
 const BEAT := [Vector2(-8.5, 3.5), Vector2(-9., -5.), Vector2(-3., -10.5)]
 # What stands in the way, and how wide it is.
+const Coffer := preload("res://world/coffer.gd")
+const CHEST := [Vector2(6.3, 1.9), -1.86, Vector3(-.45, 0, -.14), .12] # where the loot lies and how it is turned, and the chest in that
+const KEEPER := "bandit_a" # has the key to it
 const ROUND := [[Vector2.ZERO, 1.05], [Vector2(0, 2.45), .85], [Vector2(-2.7, -.6), .85], [Vector2(5.6, -3.6), 1.9], [Vector2(-4.9, -6.3), 1.7], [Vector2(6.3, 1.9), 1.15], [Vector2(-6.4, 3.6), .8], [Vector2(1.5, -7.), 1.1]]
 
 @export var world: Node3D
@@ -39,6 +46,9 @@ var warned := 0. # seconds since they first said something
 var calm := 0.
 var doubts := {} # how sure each of them is that there is somebody
 var laid := false
+var leash := LEASH
+var rouses := 0. # they have been called, and are getting to their feet
+var coffer: Node3D
 var clock := 0.
 var dark := 0. # 1 at night
 var fire: Node3D
@@ -64,13 +74,44 @@ func _ready() -> void:
         b.place = spot(m[1])
         b.place_way = m[2]
         b.does = m[3]
-        if m[3] == "walk":
-            b.beat = PackedVector3Array(BEAT.map(func(p: Vector2) -> Vector3: return spot(p)))
         b.global_position = b.place
         b.rotation.y = m[2]
         b.setup(m[0], world, head)
         b.swung.connect(func() -> void: noise.play("swish", b.sword.point(.6), .9, 1.05))
         men.append(b)
+        if m[0] == KEEPER:
+            b.keeps_key()
+    walks(BEAT)
+
+## Where the one on watch goes up and down.
+func walks(way_: Array) -> void:
+    for m in men:
+        if m.does == "walk":
+            m.beat = PackedVector3Array(way_.map(func(p: Vector2) -> Vector3: return spot(p)))
+            m.next = 0
+
+## Whoever fell here before has been replaced.
+func anew() -> void:
+    for m in men:
+        if not m.alive():
+            m.again()
+
+func dozes(m: Node3D) -> bool:
+    return m.does == "sit" and m.mood == m.CALM and (world.hour > DOZE[0] or world.hour < DOZE[1])
+
+## Somebody is on the back of a horse that is theirs, more or less.
+func robbed() -> void:
+    leash = LEASH_RIDER
+    var up := living()
+    if up.is_empty() or up.any(func(m: Node3D) -> bool: return m.mood in [m.CHASE, m.FIGHT]):
+        return
+    up.sort_custom(func(a: Node3D, b: Node3D) -> bool: return int(dozes(a)) * 100. + a.away < int(dozes(b)) * 100. + b.away)
+    _speak(up[0], 3)
+    warned = 0.
+    calm = 0.
+    rouses = ROUSED
+    for m: Node3D in up:
+        m.feel(m.WARN)
 
 func _lies() -> Vector3:
     return world.far.get_meta("camp", Vector3.ZERO)
@@ -112,6 +153,7 @@ func _process(delta: float) -> void:
     if not laid and not is_nan(world.height_at(global_position.x, global_position.z)):
         _lay()
     turn_for -= delta
+    _key()
     _purses()
     var up := living()
     if up.is_empty():
@@ -120,12 +162,17 @@ func _process(delta: float) -> void:
     if hot:
         if turn == null or not turn.alive() or turn_for < 0. and not turn.busy_with_it():
             _next(up)
-        var lost: bool = far > LEASH or life.down
+        var lost: bool = far > leash or life.down
         calm = calm + delta if lost else 0.
         if calm > 1.5:
             _stand_down(up)
         return
     var wary: bool = up.any(func(m: Node3D) -> bool: return m.mood == m.WARN)
+    if wary and rouses > 0.:
+        rouses -= delta
+        if rouses <= 0.:
+            _attack(up)
+        return
     if wary:
         warned += delta
         var near: float = up.map(func(m: Node3D) -> float: return m.away).min()
@@ -149,12 +196,17 @@ func _sees(m: Node3D) -> bool:
     if m.away > 30. or life.down:
         return false
     var low: bool = life.player.is_low()
-    if m.away < lerpf(HEARS.x, HEARS.y, wild.rush) * (HEARS_LOW if low else 1.):
+    var asleep := dozes(m)
+    if m.away < lerpf(HEARS.x, HEARS.y, wild.rush) * (HEARS_LOW if low else 1.) * (.6 if asleep else 1.):
         return true
+    if asleep:
+        return false
     var to: Vector3 = head.global_position - (m.global_position + Vector3.UP * 1.5)
     var far := 18. * smoothstep(.05, .6, to.normalized().dot(m.global_basis.z)) * lerpf(.78, 1.2, wild.rush) * (.6 if low else 1.)
     if world.hour < 5.5 or world.hour > 20.5:
-        far *= 1.5 if things.held(0, &"torch") or things.held(1, &"torch") else .55
+        # Whoever stands by a torch is seen nearly as well as by day.
+        var by := head.global_position.distance_to(Vector3(Torch.light.x, Torch.light.y, Torch.light.z)) if Torch.light.w > .3 else INF
+        far *= 1.5 if things.held(0, &"torch") or things.held(1, &"torch") else lerpf(.95, .55, smoothstep(3.5, 7., by))
     if m.away > far:
         return false
     var ray := PhysicsRayQueryParameters3D.create(m.global_position + Vector3.UP * 1.5, head.global_position, 1)
@@ -184,6 +236,7 @@ func _attack(up: Array) -> void:
     _next(up)
 
 func _stand_down(up: Array) -> void:
+    leash = LEASH
     calm = 0.
     warned = 0.
     if not life.down:
@@ -213,6 +266,8 @@ func astir() -> bool:
 
 ## The player is down, and they go back to their fire.
 func forget() -> void:
+    leash = LEASH
+    rouses = 0.
     for m: Node3D in living():
         m.feel(m.HOME)
         m.feel(m.CALM)
@@ -315,6 +370,8 @@ func clear_of(who: Node3D, p: Vector3) -> Vector3:
 ## Something to eat stands by the fire.
 func _lay() -> void:
     laid = true
+    coffer = Coffer.new(life.doors.locks, self, CHEST)
+    add_child(coffer)
     for t: Array in [[&"loaf", Vector3(.62, .47, 2.42), .4], [&"sausage", Vector3(.38, .43, 2.50), 1.2], [&"ale", Vector3(-3.6, .05, .25), 0.], [&"bacon", Vector3(-2.68, .47, .02), 1.6]]:
         var at := global_position + t[1] as Vector3
         at.y = world.height_at(at.x, at.z) + t[1].y
@@ -322,6 +379,19 @@ func _lay() -> void:
 
 func dropped(at: Transform3D, speed: Vector3) -> void:
     things.leave(&"messer", at, speed)
+
+## The key can be taken from him when he is dead, and by a quiet hand while he dozes. Then it is in that hand.
+func _key() -> void:
+    for m in men:
+        if not m.has_key() or m.away > 3. or not (dozes(m) or not m.alive() and m.fell > 2.):
+            continue
+        var it: Vector3 = m.key.get_child(0).global_position
+        for i in 2:
+            if combat.carry.just[i] and combat.carry.holds[i] == &"" and combat.carry.at(i).distance_to(it) < (.14 if m.alive() else .34):
+                m.key.visible = false
+                things.bag[&"key"] = things.bag.get(&"key", 0) + 1
+                things.take(&"key", i)
+                return
 
 ## Close a hand at the belt of one who is dead, and his money is yours.
 func _purses() -> void:

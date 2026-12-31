@@ -45,6 +45,7 @@ class Lock:
     var level := 0
     var shut := true
     var spare := false # what snaps in this one is not missed
+    var key := &"" # the thing that opens it, if there is one
     var ring := Vector3.INF # a ring beside it, which a hand may want instead
     var plate: MeshInstance3D
     var paint: ShaderMaterial
@@ -128,7 +129,7 @@ func _went(where: String) -> void:
         box.position = Strongbox.WHERE[where][0]
         box.rotation.y = Strongbox.WHERE[where][1]
         doors.room.add_child(box)
-    all = all.filter(func(l: Lock) -> bool: return is_instance_valid(l.plate) and (l.plate.get_parent() == self or doors.room and doors.room.is_ancestor_of(l.plate)))
+    all = all.filter(func(l: Lock) -> bool: return is_instance_valid(l.plate) and (l.plate.get_parent() == self or not l.plate.get_parent().bolts or doors.room and doors.room.is_ancestor_of(l.plate)))
 
 # ------------------------------------------------------------------ doors
 
@@ -171,6 +172,10 @@ func _process(delta: float) -> void:
 
 func _look() -> void:
     for i in 2:
+        if carry.holds[i] == &"thing" and not lock:
+            for l in all:
+                if l.key and l.shut and l.plate.visible and carry.at(i).distance_to(l.at.origin) < NEAR and things.held(i, l.key):
+                    _turn_key(l, i)
         var found: Lock
         if carry.seen[i] and carry.holds[i] == &"" and not doors.busy and not doors.riding:
             for l in all:
@@ -180,6 +185,9 @@ func _look() -> void:
         if found and not near[i]:
             carry.buzz(i, .12, .02)
         near[i] = found != null
+        if found and found.key and things.bag.get(found.key, 0) > 0 and carry.just[i]:
+            _turn_key(found, i)
+            continue
         if not found or not carry.just[i]:
             continue
         if not found.spare and things.bag.get(&"picks", 0) < 1:
@@ -206,6 +214,13 @@ func _look() -> void:
             held = 0.
             felt = 0.
             strain = 0.
+
+func _turn_key(l: Lock, i: int) -> void:
+    l.shut = false
+    carry.buzz(i, .9, .16)
+    combat.noise.play("scratch", l.at.origin, .6)
+    combat.noise.play("bolt", l.at.origin, 1.)
+    l.opened.emit()
 
 func _begin() -> void:
     pins = 0

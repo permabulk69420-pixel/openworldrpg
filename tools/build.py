@@ -148,6 +148,8 @@ for name in JOINED:
         continue
     lo, hi = low.min(0), low.max(0)
     lo, hi = lo * 0.92, hi * 0.92
+    if name == "camp_loot":  # and nothing hangs over the edge of the chest that the game puts there, and that opens
+        lo, hi = lo - 0.45, hi + 0.25
     for m in houses(name, where[name])[0]:
         for k in GROWS:
             i = np.array(feet[k].query_ball_point(m[[0, 2], 3], np.hypot(*np.maximum(-lo, hi)[[0, 2]])), int)
@@ -166,6 +168,24 @@ for name, r in where.items():
 light.ready()
 say("light scene")
 
+under = RegularGridInterpolator((az[::2], ax[::2]), h[::2, ::2], bounds_error=False, fill_value=-1e3)
+
+
+def spots(cx, cz, n, up=0.0):
+    """The middle of every texel of a map of a chunk's land."""
+    a = (np.arange(n) + 0.5) * C / n
+    x, z = np.meshgrid(cx * C + a, cz * C + a)
+    return np.dstack([x, L.ground(x, z) + up, z]).astype(np.float32).reshape(-1, 3)
+
+
+def rested(p):
+    """The land that the light meets is coarser than the ground. Where that is steep, as in the ditch before the walled town,
+    much of it would lie under that land and be black: nothing may."""
+    p = np.array(p, np.float32)
+    p[:, 1] = np.maximum(p[:, 1], under(p[:, [2, 0]]))
+    return p
+
+
 # The sky over the whole land on a grid of a metre, and the sun on it, kept between runs.
 dx, dz = np.arange(L.X0 + 0.5, L.X1, 1.0), np.arange(L.Z0 + 0.5, L.Z1, 1.0)
 DX, DZ = np.meshgrid(dx, dz)
@@ -179,15 +199,8 @@ else:
 for cx, cz in DOING:
     s = np.s_[(cz - L.CZ[0]) * C : (cz - L.CZ[0] + 1) * C, (cx - L.CX[0]) * C : (cx - L.CX[0] + 1) * C]
     # Some always filters down.
-    sky[s] = 0.20 + 0.80 * light.sky(np.dstack([DX[s], DY[s], DZ[s]]).reshape(-1, 3), 24 if DRAFT else 72, reach=45).reshape(C, C)
+    sky[s] = 0.20 + 0.80 * light.sky(rested(np.dstack([DX[s], DY[s], DZ[s]]).reshape(-1, 3)), 24 if DRAFT else 72, reach=45).reshape(C, C)
 say("sky on the ground", round(float(sky.mean()), 3))
-
-
-def spots(cx, cz, n, up=0.0):
-    """The middle of every texel of a map of a chunk's land."""
-    a = (np.arange(n) + 0.5) * C / n
-    x, z = np.meshgrid(cx * C + a, cz * C + a)
-    return np.dstack([x, L.ground(x, z) + up, z]).astype(np.float32).reshape(-1, 3)
 
 
 def square(cx, cz):
@@ -197,7 +210,7 @@ def square(cx, cz):
 def sun_on(cx, cz, which):
     """One of the suns on a chunk's land. Low suns cast softer shadows, which need no more than half as fine a map."""
     n = LIT if which < 3 else LIT // 2
-    out = light.sun(spots(cx, cz, n), SUNS[which], 6 if DRAFT else 14).reshape(n, n)
+    out = light.sun(rested(spots(cx, cz, n)), SUNS[which], 6 if DRAFT else 14).reshape(n, n)
     coarse[square(cx, cz)][..., which] = cv2.resize(out, (C, C), interpolation=cv2.INTER_AREA)
     return out
 
@@ -460,7 +473,7 @@ def underfoot(x0, z0):
         return out
     j, i = np.nonzero(cv2.dilate(touched, np.ones((13, 13), np.uint8)))
     x, z = x0 + (i + 0.5) * C / LIT, z0 + (j + 0.5) * C / LIT
-    p = np.c_[x, L.ground(x, z) + 0.03, z].astype(np.float32)
+    p = rested(np.c_[x, L.ground(x, z), z]) + np.float32([0, 0.03, 0])
     out[j, i] = light.facing(p, np.tile(np.float32([0, 1, 0]), (len(p), 1)), 16 if DRAFT else 48, 2.5)
     return cv2.GaussianBlur(out, (0, 0), 0.8)
 
@@ -538,9 +551,7 @@ for cx, cz in DOING:
     low = [sun_on(cx, cz, k) for k in (3, 4)]
     fires, lamps = glow_near(x0, z0, C), lamps_near(x0, z0, C, 4 if DRAFT else 14)
     if fires or lamps:
-        p = spots(cx, cz, LIT)
-        # Lamps are low, and the land that the light meets is coarser than the ground: nothing may lie under it.
-        p[:, 1] = np.maximum(p[:, 1], RegularGridInterpolator((az[::2], ax[::2]), h[::2, ::2], bounds_error=False, fill_value=-1e3)(p[:, [2, 0]])) + 0.02
+        p = rested(spots(cx, cz, LIT)) + np.float32([0, 0.02, 0])
         n_ = np.tile(np.float32([0, 1, 0]), (len(p), 1))
         burn = [one(p, n_).reshape(LIT, LIT) if one else np.zeros((LIT, LIT), np.float32) for one in (fires, lamps)]
         coarse_lamps[square(cx, cz)] = cv2.resize(burn[1], (C, C), interpolation=cv2.INTER_AREA)

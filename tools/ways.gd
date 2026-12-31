@@ -57,8 +57,8 @@ func go() -> void:
                 for i in range(maxi(0, floori(px * PATCH / STEP)), mini(size.x, ceili((px + 1) * PATCH / STEP))):
                     for j in range(maxi(0, floori(pz * PATCH / STEP)), mini(size.y, ceili((pz + 1) * PATCH / STEP))):
                         var p := r.position + (Vector2(i, j) + Vector2(.5, .5)) * STEP
-                        var y: float = world.height_at(p.x, p.y)
-                        if is_nan(y) or world.wet(p.x, p.y):
+                        var y: float = world.floor_at(p.x, p.y)
+                        if is_nan(y) or world.wet(p.x, p.y) and is_nan(world.deck_at(p.x, p.y)):
                             continue
                         q.transform = Transform3D(Basis.IDENTITY, Vector3(p.x, y + .30 + .75, p.y))
                         full[j * size.x + i] = 0 if space.intersect_shape(q, 1).is_empty() else 1

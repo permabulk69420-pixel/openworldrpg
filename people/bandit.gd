@@ -18,6 +18,7 @@ const WAYS := {
     # Slow, tired and no fighter: the first that somebody new to it meets.
     "bandit_d": {"wind": 1.22, "chains": [.78, .22, 0.], "heavy": .10, "feint": 0., "parries": .24, "riposte": .15, "rest": [1.3, 2.7], "poise": .05, "heft": 1.4, "spent": 1.3, "life": .80},
 }
+const KEY := Vector3(-.265, .04, .04) # where that is, from the middle of his hips
 const GIVES_UP := .38 # the last of them runs when he has less left than this
 
 var camp: Node3D # camp.gd, or law.gd for a guard
@@ -34,6 +35,7 @@ var pause := 3.
 var in_hand: BoneAttachment3D
 var at_hip: BoneAttachment3D
 var irons: Array[ShaderMaterial] = []
+var key: BoneAttachment3D # at his belt, if he is the one who has it
 var fell := 0.
 var fell_way := -1. # -1 on his back, 1 on his face
 var died := 0
@@ -76,6 +78,27 @@ func _iron(bone: String, at: Transform3D) -> BoneAttachment3D:
         mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
         mesh.visibility_range_end = 45.
     return on
+
+## The key to their chest hangs at his belt, its ring uppermost.
+func keeps_key() -> void:
+    key = BoneAttachment3D.new()
+    skeleton.add_child(key)
+    key.bone_name = "pelvis"
+    var m := ShaderMaterial.new()
+    m.shader = preload("res://things/thing.gdshader")
+    m.set_shader_parameter("albedo", load("res://things/things_albedo.jpg"))
+    m.set_shader_parameter("shine", .35)
+    m.set_shader_parameter("tint", Vector3.ONE * 1.8)
+    irons.append(m)
+    var it: Node3D = preload("res://things/things.gd").model(&"key", m)
+    var rest := skeleton.get_bone_global_rest(skeleton.find_bone("pelvis"))
+    var y := Vector3(-.30, -.95, .02).normalized()
+    var x := (Vector3(.10, 0, .99) - y * Vector3(.10, 0, .99).dot(y)).normalized()
+    it.transform = rest.affine_inverse() * Transform3D(Basis(x, y, x.cross(y)), rest.origin + KEY)
+    key.add_child(it)
+
+func has_key() -> bool:
+    return key != null and key.visible
 
 ## How a grip lies in his right hand, by the same measure as fighter.gd closes the hand on it.
 func _grip() -> Transform3D:
@@ -121,6 +144,7 @@ func feel(what: int) -> void:
     mood = what
     mood_for = 0.
     look.active = what != DEAD
+    look.nod = 0.
     in_hand.visible = what in [WARN, CHASE, FIGHT, RUN]
     at_hip.visible = not in_hand.visible
     solid.get_child(0).set_deferred("disabled", what == DEAD)
@@ -226,6 +250,7 @@ func _at_it(delta: float, far: float) -> void:
 func _live(delta: float) -> void:
     if does in ["sit", "search"]:
         play(does)
+        look.nod = .62 if camp.has_method("dozes") and camp.dozes(self) else 0.
         global_position = Vector3(place.x, global_position.y, place.z)
         _turn(place_way, delta, 4.)
         return
@@ -326,7 +351,7 @@ func _loses(much: float, way: Vector3, bleeds: bool) -> void:
     if mood == RUN:
         return
     camp.alarm(self)
-    if life < GIVES_UP and camp.living().size() == 1 and mood in [CHASE, FIGHT] and not has_meta("stays"):
+    if life < GIVES_UP and camp.living().size() == 1 and mood in [CHASE, FIGHT] and not has_meta("stays") and not has_key():
         # The last of them, and in a bad way. Most run.
         if randf() < .65:
             feel(RUN)
@@ -363,6 +388,9 @@ func again() -> void:
     quietly = false
     remove_meta("stays")
     robbed = false
+    # Whoever takes his place has another, as long as there is a use for it.
+    if key and camp.coffer and camp.coffer.lock.shut and not camp.things.has(&"key"):
+        key.visible = true
     visible = true
     mood = HOME
     get_child(0).basis = Basis.IDENTITY

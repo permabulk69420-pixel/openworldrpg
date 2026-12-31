@@ -8,7 +8,8 @@ extends RefCounted
 ##     ["Words", "trade"], "bed", "nap", "back" or "bye"  something is done, and nothing said
 ## `first` is what they say the first time, `hello` any other time.
 ## Somebody who wants a thing done has `asks`, a line like the others that is there until it is done, `needs`, what has to be
-## brought, `brought` and `made`, what they say to that, and `after`, what they sell only then. Where the asking ends in "yes"
+## brought, `brought` and `made`, what they say to that, and `after`, what they sell only then. Where nothing is brought but
+## something has to be done, `proof` is its name in talk.gd, and `later` what he greets you with afterwards. Where the asking ends in "yes"
 ## or "no" there is also `again`, what stands in its place after a no, and `asked`, after a yes. Who `pays` takes what was
 ## brought, and `lends` is what he gives along. If you have a bow already he says `own` and `brought_own` in place of the others.
 
@@ -97,6 +98,24 @@ const FOLK := {
         "buys": [&"venison", &"hide", &"pelt", &"sausage", &"bacon"],
         "clips": ["idle", "idle"],
     },
+    # At his table in the inn, and before its door once his mare is back.
+    "carter": {
+        "name": "Havel",
+        "first": "Sit down if you like. I'm not much company today.",
+        "hello": ["What is it?", "Yes?"],
+        "later": ["She's eating again. We'll be off when she's rested.", "You need something?"],
+        "asks": ["Is something wrong?", "Somebody took my mare last night, from right outside. She pulls my cart. I'm stuck here without her.", [
+            ["Do you know who?", "There's a camp across the lake. Three men, and one of them has a bow. I can't take on three men.", [
+                ["I'll get her back.", "Then go after dark. You don't have to fight them. Just get her loose and ride.", "yes"],
+                ["Not now.", "All right.", "no"]]]]],
+        "again": ["I'll get your mare back.", "Then go after dark. You don't have to fight them. Just get her loose and ride.", "yes"],
+        "asked": ["Where's the camp?", "Take the south road down to the lake, and follow the shore round to the far side. You'll see their fire."],
+        "proof": "mare",
+        "pays": 60,
+        "brought": "That's her. I didn't think I'd see her again. Here, you've earned it.",
+        "says": [["What do you carry?", "Salt and cloth, mostly. Iron for Bohdan. I go between here and the town on the hill."], ["Goodbye.", "bye"]],
+        "clips": ["drink", "talk"],
+    },
     # The rough tavern in the walled town.
     "landlord": {
         "name": "Vilem",
@@ -167,9 +186,9 @@ const MORE := {
     "butcher": ["Anything else?", "Is that all?"],
     "landlord": ["Anything else?", "Is that all?"],
     # The men in the camp across the lake: when they see somebody, when they have had enough, and when he goes.
-    "bandit_a": ["That's close enough. Turn around.", "You were told.", "Go on, walk away."],
-    "bandit_b": ["Who's that?", "Get him!", "Don't come back."],
-    "bandit_c": ["Somebody's coming.", "Take his purse.", "He's leaving."],
+    "bandit_a": ["That's close enough. Turn around.", "You were told.", "Go on, walk away.", "The horse! Get up!"],
+    "bandit_b": ["Who's that?", "Get him!", "Don't come back.", "He's got the horse!"],
+    "bandit_c": ["Somebody's coming.", "Take his purse.", "He's leaving.", "Wake up! He's taking the horse!"],
     # And the one at the boxes past the glade.
     "bandit_d": ["These are mine. Keep walking.", "Have it your way.", "That's it. Keep going."],
 }

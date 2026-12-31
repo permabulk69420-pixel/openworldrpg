@@ -38,6 +38,8 @@ var saddled := false
 var big := 1.
 var solid := AnimatableBody3D.new()
 var ridden := false
+var tied := false # nobody gets up as long as he is,
+var stays := false # and this one waits where he was left
 var stall := Transform3D.IDENTITY # where he belongs
 var left_at := NAN # how high the ground is where he was left, which may be a bridge
 var held: Array[Node3D] = [null, null] # what has hold of each rein
@@ -183,7 +185,7 @@ func _process(delta: float) -> void:
     if ridden:
         _ridden(delta)
         return
-    if away > GONE and saddled and global_position.distance_squared_to(stall.origin) > 9.:
+    if away > GONE and saddled and not stays and global_position.distance_squared_to(stall.origin) > 9.:
         home()
     var y: float = world.height_at(global_position.x, global_position.z) if away < GONE else NAN
     if is_nan(y):

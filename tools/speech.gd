@@ -7,7 +7,7 @@ func _initialize() -> void:
     for kind: String in Folk.FOLK:
         var f: Dictionary = Folk.FOLK[kind]
         var who: String = f.get("speaks", kind)
-        for words: String in f.hello + ([f.first] if f.has("first") else []):
+        for words: String in f.hello + f.get("later", []) + ([f.first] if f.has("first") else []):
             add(who, words)
         walk(who, f.says)
         for part: String in ["asks", "again", "asked"]:

@@ -140,6 +140,9 @@ func about(what: String) -> Variant:
         return (m.mesh.surface_get_material(0) as ShaderMaterial).get_shader_parameter(what)
     return null
 
+func floor_at(x: float, z: float) -> float:
+    return height_at(x, z)
+
 func height_at(_x: float, _z: float) -> float:
     return global_position.y + places.get("floor", 0.)
 

@@ -4,10 +4,6 @@ extends Node3D
 ## is what it is made of.
 
 const WHERE := {"inn": [Vector3(-1.86, 3.04, 4.20), PI]}
-const STANDS := .70 # how high the cask is
-const TALL := .165
-const DEEP := .23
-const HOLE := .099 # the keyhole, from the bottom of the box
 const NEAR := .15
 const LOST := .50
 const AJAR := deg_to_rad(15.)
@@ -15,6 +11,12 @@ const OPEN := deg_to_rad(112.) # it leans back this far,
 const STAYS := deg_to_rad(80.) # and from here on it does so by itself
 const FALLS := 11.
 
+var wide := .34
+var tall := .165
+var deep := .23
+var hole := .099 # the keyhole, from the bottom of the box
+var stands := .70 # how high the cask is
+var bolts := true # falls into the lock again when it is shut
 var locks: Node3D
 var doors: Node3D
 var carry: Node3D
@@ -40,6 +42,16 @@ func _init(by: Node3D) -> void:
 
 func _ready() -> void:
     process_priority = 12
+    _build()
+    lock = locks.make(global_transform * Transform3D(Basis.IDENTITY, Vector3(0, stands + hole, deep / 2. + .0002)), _level(), self)
+    lock.spare = bolts
+    lock.opened.connect(func() -> void: springs = true)
+    _solid()
+
+func _level() -> int:
+    return 0
+
+func _build() -> void:
     var cask: Node3D = preload("res://world/cask.glb").instantiate()
     add_child(cask)
     var paint: ShaderMaterial = locks.paint.duplicate()
@@ -50,26 +62,31 @@ func _ready() -> void:
         m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     var box: MeshInstance3D = locks.part("box")
     add_child(box)
-    box.position.y = STANDS
+    box.position.y = stands
     lid = locks.part("lid")
     add_child(lid)
-    lid.position = Vector3(0, STANDS + TALL, -DEEP / 2.)
+    lid.position = Vector3(0, stands + tall, -deep / 2.)
     paints = [paint, box.material_override, lid.material_override]
     for p in paints.slice(1):
         p.set_shader_parameter("shine", .12)
-    lock = locks.make(global_transform * Transform3D(Basis.IDENTITY, Vector3(0, STANDS + HOLE, DEEP / 2. + .0002)), 0, self)
-    lock.spare = true
-    lock.opened.connect(func() -> void: springs = true)
+    _dark(Vector3(.74, 1., .74))
+
+func _solid() -> void:
     var solid := StaticBody3D.new()
-    for s: Array in [[Vector3(.42, STANDS, .42), STANDS / 2.], [Vector3(.34, TALL + .02, DEEP), STANDS + TALL / 2. + .01]]:
+    for s: Array in _walls():
         var shape := CollisionShape3D.new()
         var b := BoxShape3D.new()
         b.size = s[0]
         shape.shape = b
-        shape.position.y = s[1]
+        shape.position = s[1]
         solid.add_child(shape)
     add_child(solid)
-    # The dark on the floor beneath it.
+
+func _walls() -> Array:
+    return [[Vector3(.42, stands, .42), Vector3.UP * stands / 2.], [Vector3(wide, tall + .02, deep), Vector3.UP * (stands + tall / 2. + .01)]]
+
+## The dark on the floor beneath it.
+func _dark(size: Vector3) -> void:
     var many := MultiMesh.new()
     many.transform_format = MultiMesh.TRANSFORM_3D
     many.use_custom_data = true
@@ -77,7 +94,7 @@ func _ready() -> void:
     quad.size = Vector2.ONE
     many.mesh = quad
     many.instance_count = 1
-    many.set_instance_transform(0, Transform3D(Basis.from_scale(Vector3(.74, 1., .74)), Vector3(0, .006, 0)))
+    many.set_instance_transform(0, Transform3D(Basis.from_scale(size), Vector3(0, .006, 0)))
     many.set_instance_custom_data(0, Color(.85, 0, 0, 0))
     var under := MultiMeshInstance3D.new()
     under.multimesh = many
@@ -106,22 +123,23 @@ func _process(delta: float) -> void:
         if up <= 0.:
             up = 0.
             combat.noise.play("knock", lid.global_position, clampf(speed * .2, .15, .8), .85)
-            combat.noise.play("bolt", lid.global_position, .5, 1.15)
             speed = 0.
-            lock.shut = true
+            if bolts:
+                combat.noise.play("bolt", lid.global_position, .5, 1.15)
+                lock.shut = true
     if hand < 0:
         _look()
     if absf(up - creaked) > .32:
         combat.noise.play("creak", lid.global_position, .18, 1.15)
         creaked = up
     lid.basis = Basis(Vector3.RIGHT, -up)
-    var light: Vector3 = world.light_at(global_position + Vector3.UP * .9 + global_basis.z * .15)
+    var light: Vector3 = world.light_at(global_position + Vector3.UP * (stands + .2) + global_basis.z * .15)
     for p in paints:
         p.set_shader_parameter("shade", light)
 
 func _look() -> void:
     for i in 2:
-        var can: bool = not lock.shut and up > 0. and carry.seen[i] and carry.holds[i] == &"" and not doors.busy and _far(i) < NEAR
+        var can: bool = not lock.shut and (up > 0. or not bolts) and carry.seen[i] and carry.holds[i] == &"" and not doors.busy and _far(i) < NEAR
         if can and not near[i]:
             carry.buzz(i, .12, .02)
         near[i] = can
@@ -135,12 +153,12 @@ func _look() -> void:
             return
 
 func _edge() -> Vector3:
-    return lid.to_global(Vector3(0, .011, DEEP))
+    return lid.to_global(Vector3(0, .011, deep))
 
 ## How far a hand is from the front edge, wherever along it.
 func _far(i: int) -> float:
     var p := lid.to_local(carry.at(i))
-    return p.distance_to(Vector3(clampf(p.x, -.17, .17), .011, DEEP))
+    return p.distance_to(Vector3(clampf(p.x, -wide / 2., wide / 2.), .011, deep))
 
 func _way(i: int) -> float:
     var p: Vector3 = global_basis.orthonormalized().inverse() * (carry.at(i) - lid.global_position)

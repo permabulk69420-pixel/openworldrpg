@@ -94,7 +94,7 @@ func setup(name_: String, world_: Node3D, player_: Node3D) -> void:
     super(name_, world_, player_)
     add_to_group(&"fighters")
     fighter = _limbs()
-    fighter.ground = world.height_at
+    fighter.ground = world.floor_at
     fighter.influence = 0.
     fighter.active = false
     skeleton.add_child(fighter)

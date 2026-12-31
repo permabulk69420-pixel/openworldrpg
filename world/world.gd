@@ -432,6 +432,23 @@ func height_at(x: float, z: float) -> float:
     var k := j * map.map_width + i
     return lerpf(lerpf(h[k], h[k + 1], u - i), lerpf(h[k + map.map_width], h[k + map.map_width + 1], u - i), v - j) * step
 
+## The two bridges, by their middle and how they are turned. tools/works.py says how they are humped.
+const BRIDGES := [[Vector3(30.6, -12.22, 409.), 0.], [Vector3(0, -30.72, 1138.), -.6]]
+
+## How high the roadway of a bridge is there, or NAN where there is none.
+func deck_at(x: float, z: float) -> float:
+    for b: Array in BRIDGES:
+        var p := Basis(Vector3.UP, b[1]).inverse() * (Vector3(x, 0, z) - (b[0] as Vector3) * Vector3(1, 0, 1))
+        if absf(p.x) < 7.2 and absf(p.z) < 1.62:
+            return b[0].y + .7 * pow(cos(PI * minf(absf(p.x) / 14., .5)), 2.)
+    return NAN
+
+## What somebody stands on: the ground, or a bridge over it.
+func floor_at(x: float, z: float) -> float:
+    var y := height_at(x, z)
+    var deck := deck_at(x, z)
+    return y if is_nan(deck) or is_nan(y) else maxf(y, deck)
+
 ## Is there water there, too deep to walk in dry?
 func wet(x: float, z: float) -> bool:
     var p := Vector2(x, z)

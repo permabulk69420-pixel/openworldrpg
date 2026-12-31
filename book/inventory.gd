@@ -36,6 +36,7 @@ const HANGS := {
     &"arming": [.44, Vector3(0, 14, 42), Vector3(0, .36, 0), .08, [Vector3(0, -.14, 0), Vector3(0, .1, 0), Vector3(0, .88, 0), .022]],
     &"old": [.44, Vector3(0, 14, 42), Vector3(0, .36, 0), .08, [Vector3(0, -.14, 0), Vector3(0, .1, 0), Vector3(0, .86, 0), .022]],
     &"picks": [1.45, Vector3(68, 0, 0), Vector3(0, 0, .085), .08, [Vector3(0, 0, 0), Vector3(0, 0, .085), Vector3(0, 0, .17), .022]],
+    &"key": [1.75, Vector3(0, 18, -42), Vector3(.004, .018, 0), .08, [Vector3(0, -.045, 0), Vector3(0, .02, 0), Vector3(.012, .075, 0), .012]],
     &"iron": [.95, Vector3(0, 24, 42), Vector3.ZERO, .08, [Vector3(0, -.2, 0), Vector3.ZERO, Vector3(0, .2, 0), .020]],
     &"shield": [.45, Vector3(8, 162, 0), Vector3.ZERO, .10, [Vector3(0, -.12, 0), Vector3.ZERO, Vector3(0, .12, 0), .20]],
     &"mug": [1.9, Vector3(20, -25, -10), Vector3(0, .016, 0), .13, [Vector3(0, -.01, 0), Vector3(0, .02, 0), Vector3(0, .055, 0), .036]],

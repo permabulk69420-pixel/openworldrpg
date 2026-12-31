@@ -6,7 +6,8 @@ extends SceneTree
 const FROM := "bandit_a"
 const WOMEN := ["maid", "goodwife", "matron", "breadwife"]
 const GUARDS := ["guard_a", "guard_b", "watch_a", "watch_b", "watch_c", "watch_d"]
-const ALL := ["smith", "farmer", "butcher", "maid", "breadwife", "clothier", "grower", "loader", "goodwife", "matron", "tenant", "elder"]
+const ALL := ["smith", "farmer", "butcher", "maid", "breadwife", "clothier", "grower", "loader", "goodwife", "matron", "tenant", "elder", "carter"]
+const STANDS := {"carter": "loader"} # who only ever sat, and from whom he learns to stand and to walk
 const ARM := ["clavicle", "upperarm", "lowerarm", "hand", "thumb", "index", "middle", "ring", "pinky"]
 const MIRROR := Basis(Vector3(-1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, 1))
 
@@ -66,7 +67,11 @@ func _initialize() -> void:
         else:
             var half := from.player.get_animation("run").length / 6.
             lib.add_animation("run", _turned(from, to, "run", tall, 24., func(t: float) -> Dictionary: return _both(from, t, half, .78 if kind in WOMEN else 1.)))
-            if not to.player.has_animation("walk"):
+            if STANDS.has(kind):
+                var other := Body.new(STANDS[kind])
+                for clip: String in ["idle", "walk"]:
+                    lib.add_animation(clip, _turned(other, to, clip, _hip(to) / _hip(other), 16., func(t: float) -> Dictionary: return other.at(clip, t)))
+            elif not to.player.has_animation("walk"):
                 lib.add_animation("walk", _turned(from, to, "walk", tall, 16., func(t: float) -> Dictionary: return from.at("walk", t)))
         ResourceSaver.save(lib, "res://people/moves/%s.res" % kind, ResourceSaver.FLAG_COMPRESS)
         print("MOVES ", kind, " ", lib.get_animation_list(), " ", FileAccess.open("res://people/moves/%s.res" % kind, FileAccess.READ).get_length() / 1024, " KB")
@@ -105,7 +110,7 @@ func _turned(from: Body, to: Body, clip: String, tall: float, fps: float, pose: 
     var was := from.player.get_animation(clip)
     var a := Animation.new()
     a.length = was.length
-    a.loop_mode = Animation.LOOP_LINEAR if clip in ["run", "walk", "guard"] else Animation.LOOP_NONE
+    a.loop_mode = Animation.LOOP_LINEAR if clip in ["run", "walk", "guard", "idle"] else Animation.LOOP_NONE
     var n := maxi(2, ceili(was.length * fps) + 1)
     var keys := {}
     var hips := []
