@@ -97,7 +97,22 @@ def gauntlets(p, leather):
 
 
 def glove_leather(p):
-    return p.cloth((0.150, 0.088, 0.048), "brown_leather", 0.16, 0.6, 1.1, 0.25, grime=0.5, seed=77, stain=0.3)
+    """Tan, like the gloves on your own hands (player/hand.gdshader), with a row of pale stitches near either end of the cuff."""
+    w = {s: (p.J["hand_" + s], norm(p.J["lowerarm_" + s] - p.J["hand_" + s])) for s in "lr"}
+
+    def paint(P, N, col):
+        for at, up in w.values():
+            t = (P - at) @ up
+            near = np.linalg.norm(P - at - t[:, None] * up, axis=1) < 0.12
+            x = norm(np.cross(up, (0, 1, 0)))
+            a = np.arctan2((P - at) @ np.cross(up, x), (P - at) @ x)
+            for d in (0.104, 0.108, 0.000):
+                row = np.exp(-((t - d) / 0.0009) ** 2) * (np.sin(a * 78) > -0.25) * near
+                col = col * (1 - row[:, None]) + v(0.74, 0.65, 0.50) * row[:, None]
+            edge = np.exp(-((t - 0.1175) / 0.004) ** 2) * near
+            col = col * (1 - 0.45 * edge[:, None])
+        return col
+    return p.cloth((0.341, 0.220, 0.133), "brown_leather", 0.16, 0.6, 1.1, 0.25, grime=0.45, seed=77, stain=0.25, paint=paint)
 
 
 def with_the_wrists(p):

@@ -8,15 +8,23 @@ global uniform vec3 shade_here;
 uniform float glove = 0.; // with a leather glove on
 uniform sampler2D albedo : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D normal : hint_normal, filter_linear_mipmap, repeat_disable;
+const vec3 LEATHER = vec3(.262, .160, .080);
+const vec3 THREAD = vec3(.46, .37, .23);
 uniform sampler2D roughness : filter_linear_mipmap_anisotropic, repeat_disable; // green and blue are the slopes of the glove
 
 const vec3 BLOOD = vec3(.17, .035, .016); // the light that comes out again next to where it went in
 
+void vertex() {
+    VERTEX += NORMAL * .0017 * glove; // it is thicker than skin
+}
+
 void fragment() {
-    vec3 t = texture(albedo, UV).rgb;
+    vec4 colours = texture(albedo, UV);
+    vec3 t = colours.rgb;
     vec3 r = texture(roughness, UV).rgb;
     vec2 hide = r.gb * 2. - 1.;
-    t = mix(t * .66, vec3(.098, .055, .029) * (1. - 1.1 * min(length(hide), .75)), glove);
+    vec3 leather = mix(LEATHER * mix(.26, 1., smoothstep(0., .46, colours.a)), THREAD, smoothstep(.56, .84, colours.a));
+    t = mix(t * .66, leather * (1. - .8 * min(length(hide), .75)), glove);
     vec2 b = mix(texture(normal, UV).rg * 2. - 1., hide, glove);
     vec3 n = normalize(mat3(TANGENT, BINORMAL, NORMAL) * vec3(b, sqrt(max(0., 1. - dot(b, b)))));
     n = mat3(INV_VIEW_MATRIX) * n;

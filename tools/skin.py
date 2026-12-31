@@ -6,7 +6,8 @@ Writes player/hands/skin/<left|right>_<albedo|normal|roughness>.png for the two 
 photo: every spot of the picture knows where on the hand it is, how far along which finger and on which side of it, and from
 that come wrinkles over the joints, the creases of the palm, tendons, veins, nails and the fine net that all skin has.
 Heights are in metres. A leather glove is on the same model and has a surface of its own: its slopes are the green and the
-blue of the picture whose red is how rough the skin is.
+blue of the picture whose red is how rough the skin is. How opaque the picture of the colours is says how dark the leather is,
+up to a half, and beyond that where there is thread.
 """
 
 import math
@@ -137,7 +138,15 @@ def painted(side):
     crease = np.zeros(len(p))  # where skin folds,
     red = np.zeros(len(p))
     nail, moon, edge, quick = (np.zeros(len(p)) for _ in range(4))
-    hide = np.zeros(len(p))  # the glove
+    hide, worn, thread = (np.zeros(len(p)) for _ in range(3))  # the glove
+
+    def sewn(k, d, along, mask, deep=1.0):
+        """A seam in the glove: `d` is how far off it a spot is, to either side, and `along` how far down it. Metres."""
+        hide[k] += mask * deep * (0.34 * MM * bell(abs(d) - 1.1 * MM, 0.62 * MM) - 0.50 * MM * bell(d, 0.40 * MM))
+        stitch = smooth(0.62, 0.34, abs((along / (3.6 * MM)) % 1 - 0.5) * 2) * bell(abs(d) - 2.5 * MM, 0.46 * MM) * mask
+        hide[k] += 0.22 * MM * stitch - mask * 0.16 * MM * bell(abs(d) - 2.5 * MM, 0.95 * MM)
+        thread[k] = np.maximum(thread[k], smooth(0.25, 0.6, stitch))
+        worn[k] = np.maximum(worn[k], 0.55 * mask * bell(d, 0.7 * MM))
 
     # Which finger each spot belongs to: the nearest, from its knuckle on.
     chains = {f: np.array([at[f + "1"], at[f + "2"], at[f + "3"], at[f + "_ignore"]]) for f in FINGERS}
@@ -206,10 +215,8 @@ def painted(side):
             for m, much in ((-1.35, 0.7), (0.1, 1.0), (1.5, 0.6)):
                 x = sw - j - m * 2.3 * MM * size - 0.10 * m * np.minimum(phi**2, 2.0) * wide + 0.9 * MM * noise(q + m, 6 * MM, 2)
                 hide[k] -= 0.34 * MM * much * bell(x, 0.95 * MM) * np.maximum(top, 0.55 * under) * np.clip(0.7 + 0.7 * noise(q + j + m, 7 * MM, 2), 0.1, 1.1)
-        x = (abs(phi) - 1.52) * wide
-        long_ = smooth(joints[1] * 0.45, joints[1] * 0.7, s)
-        hide[k] += long_ * (0.30 * MM * bell(abs(x) - 0.95 * MM, 0.55 * MM) - 0.42 * MM * bell(x, 0.34 * MM))
-        hide[k] -= long_ * 0.30 * MM * bell(abs(x) - 1.9 * MM, 0.26 * MM) * (np.sin(s / (0.52 * MM)) > -0.2)
+        sewn(k, (abs(phi) - 1.42) * wide, s, smooth(joints[1] * 0.40, joints[1] * 0.62, s))
+        worn[k] = np.maximum(worn[k], 0.75 * smooth(end - 16 * MM, end - 4 * MM, s) * (0.45 + 0.55 * under))
 
         # The nail: how far from its middle, along and across, with round corners.
         long, broad = (12.6 * MM, 6.9 * MM) if f == "thumb" else (10.6 * MM * size**0.7, 5.6 * MM * size)
@@ -245,11 +252,15 @@ def painted(side):
     for j, w in zip(ridge, (1.0, 1.15, 0.95, 0.65)):
         d, t = off_line(p[:, :2], curve([wrist + (j[:2] - wrist) * [0.42, 0.10], wrist + (j[:2] - wrist) * [0.72, 0.52], j[:2] - [0, 6 * MM]]))
         high += 0.46 * MM * w * bell(d, 2.7 * MM) * smooth(0.02, 0.30, t) * smooth(1.0, 0.86, t) * back
-    # Three rows of stitches down the back of the glove, and what the hand in it stretches.
-    for j in ridge[:3]:
-        d, t = off_line(p[:, :2], curve([j[:2] * [0.45, 0.42], j[:2] * [0.80, 0.70], j[:2] - [0, 5 * MM]]))
-        runs = smooth(0.02, 0.06, t) * smooth(1.0, 0.95, t) * back
-        hide += runs * (0.34 * MM * bell(d, 0.75 * MM) - 0.24 * MM * bell(d - 1.35 * MM, 0.40 * MM) - 0.30 * MM * bell(d, 0.40 * MM) * (np.sin(t * 95) > 0.35))
+    # The glove is of three pieces: one for the thumb, and one for the knuckles that is set on across the back.
+    every = np.arange(len(p))
+    for points, mask in (([(38, 74), (29, 66), (22, 50), (19, 30), (20, 8), (21, -14)], back), ([(-40, 57), (-24, 63), (-6, 66), (12, 65), (29, 60)], back)):
+        line = curve(np.array(points) * MM)
+        run = np.linalg.norm(np.diff(line, axis=0), axis=1).sum()
+        near, t = off_line(p[:, :2] + 0.4 * MM * warp[:, :2], line)
+        side_ = np.sign((p[:, 0] - line[:, 0].mean()) if abs(points[0][0] - points[-1][0]) < 30 else (p[:, 1] - line[:, 1].mean()))
+        sewn(every, near * np.where(side_ == 0, 1, side_), t * run, mask * smooth(0.0, 0.03, t) * smooth(1.0, 0.985, t))
+    for j in ridge:
         hide += 0.9 * MM * bell(np.hypot((p[:, 0] - j[0]) / 0.92, (p[:, 1] - j[1] + 1.5 * MM) / 1.15), 9 * MM) * back
     # And veins, which take ways of their own.
     veins = [[(-24, 14), (-20, 34), (-24, 52), (-21, 72), (-22, 84)], [(-20, 34), (-10, 46), (-3, 58), (1, 74), (3, 86)], [(6, 10), (12, 28), (9, 44), (16, 58), (24, 70), (26, 84)],
@@ -294,6 +305,9 @@ def painted(side):
     high += skin * 0.030 * MM * noise(p, 1.1 * MM, 2) + 0.16 * MM * noise(p, 14 * MM, 2) * skin
 
     pores = net(p + 0.5 * MM * warp, 1.7 * MM, 5)
+    # Dark where things are held, and where it folds; paler over the knuckles.
+    worn = np.maximum(worn, palm * (0.50 + 0.35 * noise(p + 0.4, 18 * MM, 3)))
+    worn = np.clip(worn + 0.22 * noise(p + 0.6, 9 * MM, 3) + 0.10 * noise(p + 0.1, 2.5 * MM, 2) - 0.16 * red * back, 0, 1)
     hide += (pores - 0.5) * 0.075 * MM + (fine - 0.5) * 0.030 * MM + 0.30 * MM * noise(p, 10 * MM, 3)
 
     # ---- the slope of it, by how large the hand is laid out at each spot
@@ -363,6 +377,12 @@ def painted(side):
         Image.fromarray((whole.clip(0, 1) * 255 + 0.5).astype(np.uint8)).save(f"{FOLDER}skin/{side}_{name}.png")
 
     saved("albedo", c, False)
+    leather_ = np.full((SIZE, SIZE), 0.36)
+    leather_[on] = np.maximum(0.46 * (1 - 0.8 * worn), 0.54 + 0.46 * thread * (thread > 0.02) - (thread <= 0.02))
+    leather_ = leather_[tuple(gone)]
+    seen = Image.open(f"{FOLDER}skin/{side}_albedo.png")
+    seen.putalpha(Image.fromarray((leather_.clip(0, 1) * 255 + 0.5).astype(np.uint8)))
+    seen.save(f"{FOLDER}skin/{side}_albedo.png")
     Image.fromarray(((nrm * 0.5 + 0.5) * 255 + 0.5).astype(np.uint8)).save(f"{FOLDER}skin/{side}_normal.png")
     both = leather * 0.5 + 0.5
     both = both[..., [2, 0, 1]]
